@@ -11,6 +11,7 @@ import {
   Light,
   MathUtils,
   Mesh,
+  MOUSE,
   type Object3D,
   OrthographicCamera,
   PerspectiveCamera,
@@ -31,7 +32,9 @@ import { buildLightRig } from '../lighting/rig.js'
 import { PostPipeline } from '../post/pipeline.js'
 import { assignOutlineIds } from '../post/outline.js'
 import { pixelWorldSize } from '../post/outlineMath.js'
-import { azimuthOf, illustrationTones, isoDirection, lightDirection } from '../lighting/illustration.js'
+import { azimuthOf, boundsWithShadow, illustrationTones, isoDirection, lightDirection } from '../lighting/illustration.js'
+import { PartMotion } from '../rig/entry.js'
+import { ZEE_ROOT_NAME } from '../rig/motions.js'
 import { autoDarkTone, type Look, resolveLook } from '../schema/look.js'
 import { createLookUniforms, type LookUniforms } from '../shaders/lookUniforms.js'
 import { LookShadows } from './lookShadows.js'
@@ -79,10 +82,11 @@ import { renderGif as encodeGif } from '../render/renderGif.js'
 import {
   type FrameSource,
   renderVideo as encodeVideo,
+  type TurntableControl,
   type VideoRenderOptions,
   type VideoResult,
 } from '../render/renderVideo.js'
-import type { VideoPreset } from '../render/videoPresets.js'
+import { DEFAULT_OBJECT_VIDEO_SECONDS, type VideoPreset } from '../render/videoPresets.js'
 
 export interface StageOptions {
   canvas: HTMLCanvasElement
@@ -183,6 +187,8 @@ interface ObjectRuntime {
   /** JSON of the mesh source the object was loaded from. */
   meshKey: string
   baseUrl: string
+  /** `model` meshes: module version the mesh was built from (see `SetObjectOptions.modelVersion`). */
+  modelVersion: number
   /** JSON of `[rig, animations]` the player was built from. */
   rigKey: string
   player: RigPlayer | null
@@ -218,6 +224,10 @@ interface InstanceEntry {
   animationIds: string[]
   /** mesh → original geometry, for meshes the object's deformers replaced. */
   originals: Map<Mesh, BufferGeometry>
+  /** `model` meshes: module version the mesh was built from. */
+  modelVersion: number
+  /** Idle of the object's parts, posed from the scene time (scenes play no entry); null without `motion.idle`. */
+  motion: PartMotion | null
 }
 
 interface PreparedInstance {
@@ -239,6 +249,53 @@ type Mode = 'object' | 'scene'
 export interface SetObjectOptions {
   /** Keep the camera where it is when the object is loaded (no re-framing). */
   keepCamera?: boolean
+  /**
+   * Version of the `*.model.js` modules (bump when one changes on disk, like `applyMaterials`' `moduleVersion`):
+   * a `model` mesh loaded at another version is rebuilt instead of kept. Omitted keeps the last version passed.
+   */
+  modelVersion?: number
+}
+
+/** Background of the interactive viewport (`setViewOptions`); renders keep the stage or look background. */
+export type ViewBackground = 'default' | 'light' | 'transparent' | { color: string }
+
+/** What a primary-button drag on the canvas does. */
+export type NavigateTool = 'orbit' | 'pan' | 'zoom'
+
+/** Interactive-viewport options: never part of a render or export. */
+export interface ViewOptions {
+  /** The editor grid (renders and exports always hide it). Default true. */
+  grid: boolean
+  /** Object mode: viewport background where the look has no explicit background. Default 'default' (#1e1e1e). */
+  background: ViewBackground
+  /** A soft contact shadow under content that has no look (a look's own `shadow` wins). Default false. */
+  contactShadow: boolean
+}
+
+/** `light` view background: the illustration biscuit ground. */
+export const VIEW_LIGHT_BACKGROUND = '#F4F1ED'
+
+const NAVIGATE_BUTTON: Record<NavigateTool, MOUSE> = { orbit: MOUSE.ROTATE, pan: MOUSE.PAN, zoom: MOUSE.DOLLY }
+
+/** Motion state of the object-mode object (`motion` in the object file). */
+export interface MotionState {
+  entry: boolean
+  idle: boolean
+  /** Seconds the entry takes; idle time starts there (0 without entry). */
+  entryDuration: number
+  /** Current motion time in seconds. */
+  time: number
+  playing: boolean
+}
+
+/** The content node part motion runs on: the single child of the `zeeRoot` motion node, or null. */
+function motionRoot(outer: Object3D): Object3D | null {
+  const zr = outer.getObjectByName(ZEE_ROOT_NAME)
+  return zr && zr.children.length === 1 ? zr.children[0]! : null
+}
+
+function motionKey(file: ObjectFile): string {
+  return JSON.stringify(file.motion ?? null)
 }
 
 /** Whether a fresh `setObject` load frames the view. */
@@ -307,6 +364,16 @@ export class Stage {
   private lookAutoOrtho = false
   private renderSupersample = 1
   private readonly sun: DirectionalLight
+  /** Version of `*.model.js` modules last passed (`SetObjectOptions.modelVersion` / `SceneDeps.modelVersion`). */
+  private modelVersion = 0
+  private motion: PartMotion | null = null
+  private motionKeyValue = 'null'
+  private motionClock = 0
+  private motionPlaying = false
+  private lastMotionTick: number | null = null
+  private view: ViewOptions = { grid: true, background: 'default', contactShadow: false }
+  private readonly viewBackgroundColor = new Color()
+  private navigateTool: NavigateTool = 'orbit'
 
   // Selection and gizmo
   private selectedId: string | null = null
@@ -414,7 +481,8 @@ export class Stage {
               : [{ player: this.objectRuntime?.player ?? null }],
           )
         : undefined)
-    return exportRoot(root, format, animations ? { ...opts, animations } : opts)
+    // The clone is taken synchronously at the start of exportRoot, so the file gets the parts' rest pose.
+    return this.atRest(() => exportRoot(root, format, animations ? { ...opts, animations } : opts))
   }
 
   // -------------------------------------------------------------------------------------------
@@ -432,12 +500,16 @@ export class Stage {
   async setObject(file: ObjectFile, baseUrl: string, opts?: SetObjectOptions): Promise<MaterialReport> {
     const token = ++this.loadToken
     this.sceneToken++ // supersedes an unfinished setScene
+    if (opts?.modelVersion !== undefined) this.modelVersion = opts.modelVersion
+    const modelVersion = this.modelVersion
     const meshKey = JSON.stringify(file.mesh)
     const rt = this.objectRuntime
-    if (this.modeValue === 'object' && this.object && rt && file.mesh.kind !== 'glb' && rt.meshKey === meshKey && rt.baseUrl === baseUrl) {
+    // GLB files and model modules can change on disk under the same JSON: a GLB always reloads, a model when its version moved.
+    const sameSource = file.mesh.kind !== 'glb' && (file.mesh.kind !== 'model' || rt?.modelVersion === modelVersion)
+    if (this.modeValue === 'object' && this.object && rt && sameSource && rt.meshKey === meshKey && rt.baseUrl === baseUrl) {
       return this.updateObject(file, this.object, rt, token)
     }
-    const next = wrapInZeeRoot(await loadMesh(file.mesh, baseUrl))
+    const next = wrapInZeeRoot(await loadMesh(file.mesh, baseUrl, { modelVersion }))
     if (token !== this.loadToken || this.disposed) {
       disposeObject(next)
       return { warnings: [], error: null }
@@ -457,6 +529,7 @@ export class Stage {
     this.objectRuntime = {
       meshKey,
       baseUrl,
+      modelVersion,
       rigKey: JSON.stringify([file.rig, file.animations]),
       player,
       problems,
@@ -474,6 +547,7 @@ export class Stage {
       this.applyLookCamera()
       this.frameObject()
     }
+    this.setupMotion(file)
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings], error: report.error }, problems)
   }
@@ -524,6 +598,93 @@ export class Stage {
   /** Object mode: true while an animation plays in the render loop. */
   get animationPlaying(): boolean {
     return this.modeValue === 'object' && this.animPlaying
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Part motion (entry and idle, rig/entry.ts)
+  // -------------------------------------------------------------------------------------------
+
+  /** Object mode: entry and idle of the loaded object's parts; null when its file has no `motion` (and in scene mode). */
+  get motionState(): MotionState | null {
+    const m = this.modeValue === 'object' ? this.motion : null
+    if (!m) return null
+    return { entry: m.flags.entry, idle: m.flags.idle, entryDuration: m.entryDuration, time: this.motionClock, playing: this.motionPlaying }
+  }
+
+  /** Object mode: plays the entry again from the start, then the idle (a fresh `setObject` does this too). */
+  replayEntry(): void {
+    if (this.modeValue !== 'object' || !this.motion) return
+    this.motionClock = 0
+    this.lastMotionTick = null
+    this.motionPlaying = true
+    this.motion.pose(0)
+  }
+
+  /** Object mode: poses entry/idle at motion time `t` (seconds; deterministic) and pauses it; `replayEntry` resumes. */
+  setMotionTime(t: number): void {
+    if (this.modeValue !== 'object' || !this.motion) return
+    this.motionPlaying = false
+    this.lastMotionTick = null
+    this.motionClock = Number.isFinite(t) ? Math.max(0, t) : 0
+    this.motion.pose(this.motionClock)
+  }
+
+  /** (Re)builds the part motion from the file's `motion`; the entry starts from 0. */
+  private setupMotion(file: ObjectFile): void {
+    this.motion?.restPose()
+    this.motion = null
+    this.motionKeyValue = motionKey(file)
+    this.motionClock = 0
+    this.lastMotionTick = null
+    this.motionPlaying = false
+    const flags = file.motion
+    const root = this.object ? motionRoot(this.object) : null
+    if (!flags || !root || (!flags.entry && !flags.idle)) return
+    this.motion = new PartMotion(root, flags)
+    this.motionPlaying = true
+    this.motion.pose(0)
+  }
+
+  /** Object mode loop: advances the motion clock by real elapsed seconds (a step is capped at 0.1 s). */
+  private advanceMotion(now: number): void {
+    const m = this.motion
+    if (!this.motionPlaying || !m) {
+      this.lastMotionTick = null
+      return
+    }
+    const last = this.lastMotionTick
+    this.lastMotionTick = now
+    if (last === null) return
+    this.motionClock += Math.min(0.1, Math.max(0, (now - last) / 1000))
+    if (!m.flags.idle && this.motionClock >= m.entryDuration) {
+      this.motionClock = m.entryDuration
+      this.motionPlaying = false
+    }
+    m.pose(this.motionClock)
+  }
+
+  /** Poses the object-mode object at time `t` for an export frame: part motion and the active animation. */
+  private poseObjectAt(t: number): void {
+    this.motion?.pose(t)
+    this.objectRuntime?.player?.pose(t) // loops wrap inside the player
+  }
+
+  /** Runs `fn` with every part motion at its rest pose (bounds, ground, export), then poses them back. */
+  private atRest<T>(fn: () => T): T {
+    const motions =
+      this.modeValue === 'scene'
+        ? [...this.instances.values()].flatMap((e) => (e.motion ? [e.motion] : []))
+        : this.motion
+          ? [this.motion]
+          : []
+    if (motions.length === 0) return fn()
+    for (const m of motions) m.restPose()
+    try {
+      return fn()
+    } finally {
+      if (this.modeValue === 'scene') for (const m of motions) m.pose(this.timeValue)
+      else this.motion?.pose(this.motionClock)
+    }
   }
 
   /**
@@ -578,6 +739,7 @@ export class Stage {
     this.lookValue = file.look ? resolveLook(file.look) : null
     this.applyLook()
     this.refreshLookContent()
+    if (motionKey(file) !== this.motionKeyValue) this.setupMotion(file)
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(obj), ...deformWarnings, ...report.warnings], error: report.error }, rt.problems)
   }
@@ -621,6 +783,11 @@ export class Stage {
     this.lastAnimTick = null
     this.animClock = 0
     rt?.player?.dispose()
+    this.motion = null
+    this.motionKeyValue = 'null'
+    this.motionPlaying = false
+    this.motionClock = 0
+    this.lastMotionTick = null
     this.lookShadows.setContent([], 0)
     if (this.object) {
       this.materials.detach()
@@ -643,6 +810,7 @@ export class Stage {
   async setScene(file: SceneFile, scenePath: string, deps: SceneDeps): Promise<SceneReport> {
     const token = ++this.sceneToken
     this.loadToken++ // supersedes an unfinished setObject
+    if (deps.modelVersion !== undefined) this.modelVersion = deps.modelVersion
     const sameScene = this.modeValue === 'scene' && this.sceneFile?.id === file.id && this.scenePath === scenePath
     const prev = this.modeValue === 'scene' ? new Map(this.instances) : new Map<string, InstanceEntry>()
 
@@ -847,7 +1015,7 @@ export class Stage {
     this.lastFrame = null
     this.lastTick = null
     this.lastAnimTick = null
-    this.rafId = globalThis.requestAnimationFrame(this.frame)
+    this.rafId = globalThis.requestAnimationFrame(this.tick)
   }
 
   stop(): void {
@@ -862,12 +1030,72 @@ export class Stage {
   /** Draws one frame into the canvas synchronously, through the post pipeline when effects are active. */
   renderFrame(): void {
     this.updateLookFrame()
+    if (this.exporting) this.post.nextFrame() // export frames come faster than the browser's
     this.post.render()
   }
 
   // -------------------------------------------------------------------------------------------
   // Look
   // -------------------------------------------------------------------------------------------
+
+  /** Interactive-viewport options in effect. */
+  get viewOptions(): ViewOptions {
+    const b = this.view.background
+    return { ...this.view, background: typeof b === 'object' ? { ...b } : b }
+  }
+
+  /**
+   * Interactive-viewport options: grid, background (object mode, where the look has no explicit background;
+   * `transparent` clears to alpha 0 so the page shows through) and a contact shadow for content without a look.
+   * None of them reaches a render or export: during one the grid is hidden and the stage or look background and
+   * shadow are used, so render output does not depend on the view. Missing fields keep their value.
+   */
+  setViewOptions(options: Partial<ViewOptions>): void {
+    this.view = { ...this.view, ...options }
+    this.applyViewOptions()
+  }
+
+  /** What a primary-button drag does: orbit (default), pan or zoom; the other buttons and the wheel keep theirs. */
+  setNavigateTool(tool: NavigateTool): void {
+    this.navigateTool = tool
+    this.controls.mouseButtons.LEFT = NAVIGATE_BUTTON[tool]
+  }
+
+  get navigate(): NavigateTool {
+    return this.navigateTool
+  }
+
+  /**
+   * Fits the view to the content along the current view direction: the object (with its flat look shadow) in
+   * object mode; the selected instance, or every instance when none is selected, in scene mode.
+   */
+  frame(): void {
+    if (this.modeValue === 'object') {
+      this.frameObject()
+      return
+    }
+    const sel = this.selectedId !== null ? this.instances.get(this.selectedId) : undefined
+    const roots = sel ? [sel.root] : [...this.instances.values()].filter((e) => e.root.visible).map((e) => e.root)
+    const box = this.atRest(() => {
+      const b = new Box3()
+      for (const r of roots) b.expandByObject(r)
+      return b
+    })
+    this.frameBox(box, this.perspective.fov)
+  }
+
+  /** Grid visibility, view background and the no-look contact shadow, for the viewport or (exporting) a render. */
+  private applyViewOptions(): void {
+    this.syncGrid()
+    if (!this.lookValue) this.lookShadows.setMode(this.view.contactShadow && !this.exporting ? 'contact' : 'none')
+    this.applyLookBackground()
+  }
+
+  /** The grid shows when the view asks for it, outside renders, and never under an illustration look (flat ground). */
+  private syncGrid(): void {
+    const grid = this.helpers.find((h) => h instanceof GridHelper)
+    if (grid) grid.visible = this.view.grid && !this.exporting && this.lookValue?.style !== 'illustration'
+  }
 
   /** The look in effect (from the file or the last `setLook`), every field resolved; null when none. */
   get look(): Look | null {
@@ -889,7 +1117,13 @@ export class Stage {
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
   renderImage(preset: RenderPreset): Promise<RenderResult> {
     const restore = this.hideEditorHelpers()
-    return renderImage(this.exportHooks(), preset).finally(restore)
+    // A playing part motion renders its settled pose (entry done, idle at 0); a paused one (setMotionTime) renders as posed.
+    const m = this.modeValue === 'object' && this.motionPlaying ? this.motion : null
+    m?.pose(m.entryDuration)
+    return renderImage(this.exportHooks(), preset).finally(() => {
+      m?.pose(this.motionClock)
+      restore()
+    })
   }
 
   /**
@@ -897,12 +1131,45 @@ export class Stage {
    * or, for GIF presets, an animated GIF. Playback and the current time are restored afterwards.
    */
   renderVideo(preset: VideoPreset, opts?: VideoRenderOptions): Promise<VideoResult> {
-    const file = this.sceneFile
-    if (this.modeValue !== 'scene' || !file) return Promise.reject(new Error('renderVideo needs a scene; call setScene first'))
-    const source: FrameSource = { ...this.exportHooks(), setTime: (t) => this.setTime(t) }
+    let timeline: { duration: number }
+    let setTime: (t: number) => void
+    if (this.modeValue === 'scene' && this.sceneFile) {
+      timeline = this.sceneFile.timeline
+      setTime = (t) => this.setTime(t)
+    } else if (this.modeValue === 'object' && this.object) {
+      timeline = { duration: DEFAULT_OBJECT_VIDEO_SECONDS }
+      setTime = (t) => this.poseObjectAt(t)
+    } else {
+      return Promise.reject(new Error('renderVideo needs an object or a scene; call setObject or setScene first'))
+    }
+    const source: FrameSource = { ...this.exportHooks(), setTime, turntable: () => this.turntable() }
     const restore = this.hideEditorHelpers()
-    const run = preset.container === 'gif' ? encodeGif(source, file.timeline, preset, opts) : encodeVideo(source, file.timeline, preset, opts)
+    const run = preset.container === 'gif' ? encodeGif(source, timeline, preset, opts) : encodeVideo(source, timeline, preset, opts)
     return run.finally(restore)
+  }
+
+  /** Orbits the camera about world +Y through the orbit target, from where it is now; `restore` puts it back. */
+  private turntable(): TurntableControl {
+    const cam = this.camera
+    const target = this.controls.target.clone()
+    const offset = cam.position.clone().sub(target)
+    const saved = { position: cam.position.clone(), quaternion: cam.quaternion.clone(), up: cam.up.clone() }
+    const o = new Vector3()
+    return {
+      set: (degrees) => {
+        o.copy(offset).applyAxisAngle(WORLD_UP, MathUtils.degToRad(degrees))
+        cam.position.copy(target).add(o)
+        cam.up.copy(WORLD_UP)
+        cam.lookAt(target)
+        cam.updateMatrixWorld()
+      },
+      restore: () => {
+        cam.position.copy(saved.position)
+        cam.quaternion.copy(saved.quaternion)
+        cam.up.copy(saved.up)
+        cam.updateMatrixWorld()
+      },
+    }
   }
 
   resize(width: number, height: number): void {
@@ -941,16 +1208,19 @@ export class Stage {
     this.renderer.dispose()
   }
 
-  private readonly frame = (): void => {
+  private readonly tick = (): void => {
     if (!this.running) return
     const now = globalThis.performance.now()
     if (this.lastFrame !== null) this.stats.push(now - this.lastFrame)
     this.lastFrame = now
     if (this.isPlaying) this.advance(now)
-    if (this.modeValue === 'object') this.advanceAnimation(now)
+    if (this.modeValue === 'object') {
+      this.advanceAnimation(now)
+      this.advanceMotion(now)
+    }
     this.controls.update()
     this.renderFrame()
-    if (this.running) this.rafId = globalThis.requestAnimationFrame(this.frame)
+    if (this.running) this.rafId = globalThis.requestAnimationFrame(this.tick)
   }
 
   private advance(now: number): void {
@@ -980,15 +1250,29 @@ export class Stage {
         const wasRunning = this.running
         const wasPlaying = this.isPlaying
         const time = this.timeValue
+        const anim = { clock: this.animClock, playing: this.animPlaying }
+        const motion = { clock: this.motionClock, playing: this.motionPlaying }
         this.stop()
         this.isPlaying = false
         this.exporting = true
+        this.renderer.setClearAlpha(1)
+        this.applyLook() // render background, tones and shadow, independent of the view options
+        this.applyViewOptions()
         return () => {
           this.exporting = false
-          // The video renderers leave the scene at the last frame time.
+          this.applyLook()
+          this.applyViewOptions()
+          // The video renderers leave the scene (or the object) at the last frame time.
           if (this.modeValue === 'scene') {
             this.timeValue = time
             this.applyTime()
+          } else {
+            this.animClock = anim.clock
+            this.animPlaying = anim.playing
+            this.objectRuntime?.player?.pose(anim.clock)
+            this.motionClock = motion.clock
+            this.motionPlaying = motion.playing
+            this.motion?.pose(motion.clock)
           }
           this.isPlaying = wasPlaying
           if (wasRunning) this.start()
@@ -1056,7 +1340,9 @@ export class Stage {
     if (objectFile) {
       const text = objectFileText(objectFile)
       const materials = inst.materials ?? objectFile.materials
-      if (prev && prev.binder && prev.path === path && prev.text === text) {
+      const modelVersion = this.modelVersion
+      const sameModel = objectFile.mesh.kind !== 'model' || prev?.modelVersion === modelVersion
+      if (prev && prev.binder && prev.path === path && prev.text === text && sameModel) {
         const report = await prev.binder.apply(materials)
         const problems = [...prev.problems, ...instanceAnimationProblems(inst, prev)]
         return {
@@ -1069,13 +1355,14 @@ export class Stage {
       const baseUrl = deps.objectBaseUrl(path)
       let content: Object3D | null = null
       try {
-        content = wrapInZeeRoot(await loadMesh(objectFile.mesh, baseUrl))
+        content = wrapInZeeRoot(await loadMesh(objectFile.mesh, baseUrl, { modelVersion }))
       } catch (err) {
         error = err instanceof Error ? err.message : String(err)
       }
       if (content) {
         const entry = this.makeEntry(inst.id, path, content)
         entry.text = text
+        entry.modelVersion = modelVersion
         entry.objectMaterials = objectFile.materials
         entry.warnings = [...meshWarnings(content), ...deformMeshes(content, objectFile.deformers, entry.originals)]
         const { player, problems } = await buildPlayer(objectFile, content)
@@ -1084,6 +1371,8 @@ export class Stage {
         entry.activeAnimation = objectFile.activeAnimation
         entry.animationIds = objectFile.animations.map((a) => a.id)
         setTransform(entry.inner, objectFile.transform)
+        const partsRoot = objectFile.motion?.idle ? motionRoot(content) : null
+        if (partsRoot) entry.motion = new PartMotion(partsRoot, { entry: false, idle: true })
         enableShadows(content)
         const binder = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl, look: this.lookUniforms })
         binder.setOwnStyle(this.ownStyle())
@@ -1133,6 +1422,8 @@ export class Stage {
       activeAnimation: null,
       animationIds: [],
       originals: new Map(),
+      modelVersion: 0,
+      motion: null,
     }
   }
 
@@ -1276,6 +1567,8 @@ export class Stage {
       setTransform(e.root, t)
       e.root.updateMatrixWorld(true)
     }
+    // Part idles of instances follow the scene time.
+    for (const e of this.instances.values()) e.motion?.pose(this.timeValue)
     // Characters: every instance clip is posed from the scene time (pure function of t, RF5).
     for (const inst of file.instances) {
       const e = this.instances.get(inst.id)
@@ -1389,6 +1682,9 @@ export class Stage {
     const look = this.lookValue
     if (look && look.background !== 'auto') return look.background.color
     if (this.modeValue === 'scene' && this.sceneFile) return this.sceneFile.environment.color
+    const view = this.view.background
+    if (!this.exporting && view === 'light') return VIEW_LIGHT_BACKGROUND
+    if (!this.exporting && typeof view === 'object') return view.color
     return `#${this.defaultBackground.getHexString()}`
   }
 
@@ -1396,11 +1692,14 @@ export class Stage {
   private applyLook(): void {
     const look = this.lookValue
     const style = this.ownStyle()
+    this.syncGrid()
     this.materials.setOwnStyle(style)
     for (const e of this.instances.values()) e.binder?.setOwnStyle(style)
     if (!look) {
       this.post.setOutline(null)
-      this.lookShadows.setMode('none')
+      const tones = illustrationTones(this.lookBaseColor(), autoDarkTone(this.lookBaseColor()))
+      this.lookShadows.setColors(tones.shadow, tones.dark)
+      this.lookShadows.setMode(this.view.contactShadow && !this.exporting ? 'contact' : 'none')
       this.sun.position.copy(SUN_POSITION)
       this.applyLookBackground()
       return
@@ -1421,7 +1720,15 @@ export class Stage {
     const look = this.lookValue
     const explicit = look && look.background !== 'auto' ? look.background.color : null
     if (this.modeValue === 'object') {
-      this.scene.background = explicit ? this.lookBackground.set(explicit) : this.defaultBackground
+      const view = this.exporting ? 'default' : this.view.background
+      let clearAlpha = 1
+      if (explicit) this.scene.background = this.lookBackground.set(explicit)
+      else if (view === 'default') this.scene.background = this.defaultBackground
+      else if (view === 'transparent') {
+        this.scene.background = null
+        clearAlpha = 0
+      } else this.scene.background = this.viewBackgroundColor.set(view === 'light' ? VIEW_LIGHT_BACKGROUND : view.color)
+      if (!this.exporting) this.renderer.setClearAlpha(clearAlpha)
     } else if (explicit && this.sceneFile?.environment.background === 'color') {
       this.scene.background = this.lookBackground.set(explicit)
     }
@@ -1429,6 +1736,10 @@ export class Stage {
 
   /** Outline ids and shadow casters for what is shown; object mode shadows fall on the object's lowest point. */
   private refreshLookContent(): void {
+    this.atRest(() => this.refreshLookContentAtRest())
+  }
+
+  private refreshLookContentAtRest(): void {
     if (this.modeValue === 'scene') {
       const roots = [...this.instances.values()].map((e) => e.content)
       assignOutlineIds(roots)
@@ -1495,14 +1806,32 @@ export class Stage {
   // Framing
   // -------------------------------------------------------------------------------------------
 
-  /** Points the camera at the object's bounding sphere, keeping the view direction, with ~20 % margin. */
+  /**
+   * Points the camera at the bounding sphere of the object (at rest) and, with a flat look shadow, of its cast
+   * shadow too, keeping the view direction, with ~20 % margin.
+   */
   private frameObject(): void {
-    if (!this.object) return
-    const box = new Box3().setFromObject(this.object)
+    const obj = this.object
+    if (!obj) return
+    const box = this.atRest(() => new Box3().setFromObject(obj))
+    if (box.isEmpty()) return
+    const look = this.lookValue
+    if (look && look.shadow === 'flat') {
+      const view = this.camera.position.clone().sub(this.controls.target)
+      const l = lightDirection(look.light, view.lengthSq() > 1e-12 ? azimuthOf(view.x, view.z) : undefined)
+      const b = boundsWithShadow(box.min.toArray(), box.max.toArray(), l, box.min.y)
+      box.min.fromArray(b.min)
+      box.max.fromArray(b.max)
+    }
+    this.frameBox(box, FOV)
+  }
+
+  /** Points the camera at the bounding sphere of `box` along the current view direction, with ~20 % margin. */
+  private frameBox(box: Box3, fov: number): void {
     if (box.isEmpty()) return
     const sphere = box.getBoundingSphere(new Sphere())
     const radius = Math.max(sphere.radius, 1e-3)
-    const halfFov = MathUtils.degToRad(FOV / 2)
+    const halfFov = MathUtils.degToRad(fov / 2)
     const distance = (radius * FRAME_MARGIN) / Math.sin(halfFov)
 
     const dir = this.camera.position.clone().sub(this.controls.target)

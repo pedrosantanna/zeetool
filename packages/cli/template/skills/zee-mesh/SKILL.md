@@ -167,6 +167,7 @@ export default function build(kit, params = {}) {
 - Build everything from `params` and constants: no randomness without a fixed seed, no `Date`, no DOM, no network. The same file and params always give the same object.
 - `userData.idle(root, t)` (on the returned group or on any part) poses the object for idle time `t` in seconds. It must depend only on `t` (set rotations and positions, never accumulate), so renders and videos are deterministic.
 - `userData.entryDelay` (seconds) on a part sets when it drops in during the entry animation. Set it with `kit.collect` or the `delay` option.
+- Entry and idle play only when the object file says so: `"motion": { "entry": true, "idle": true }` (either flag can be `false`; absent plays neither). The entry drops each part from 2.2 units above its place on a bouncy spring, starting at its delay, with a squash on landing; a part resting on an earlier part rides on it. It takes the last delay plus 1.5 s. Then the idle runs: every `userData.idle(node, t)`, or a gentle bob of the whole object when there is none. Without any `entryDelay`, the whole object drops in as one part. In scenes only the idle plays, on the scene time.
 
 ### The kit
 

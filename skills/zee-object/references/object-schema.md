@@ -17,6 +17,7 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | `animations` | object[] | no | `[]` | Animations available on this object. |
 | `activeAnimation` | string \| null | no | `null` | Id of the animation that plays by default, or null. Must match an animations[].id. |
 | `look` | object | no |  | View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance. |
+| `motion` | object | no |  | Entry and idle motion of the parts. Absent plays neither. Pure functions of time, so renders are deterministic. |
 
 ## mesh (kind `primitive`)
 
@@ -148,6 +149,15 @@ View look: style, background, key light, outlines and cast shadow. Absent keeps 
 | `light` | object | no | `{"azimuth":-30,"elevation":62,"followCamera":false}` | One key light by azimuth and elevation. |
 | `outline` | object | no | `{"enabled":true,"width":1.25,"crease":35,"color":"#1a1714"}` | Outlines from object id, normal creases and depth jumps. |
 | `shadow` | "flat" \| "contact" \| "none" | no | `"flat"` | Cast shadow: "flat" projects the meshes onto the ground in the background dark tone, "contact" is a soft blob, "none". |
+
+## motion
+
+Entry and idle motion of the parts. Absent plays neither. Pure functions of time, so renders are deterministic.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `entry` | boolean | no | `true` | Drop the parts in on a spring when the object is shown (parts tagged userData.entryDelay in a *.model.js; otherwise the whole object). |
+| `idle` | boolean | no | `true` | After the entry, play each node's userData.idle(node, t), or a gentle bob when the object has none. |
 
 ## mesh.root (op `primitive`)
 

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Vector2 } from 'three'
-import { getVideoPreset, type VideoPreset } from '../src/render/videoPresets.js'
+import { applyExportMode, getVideoPreset, turntableAngle, type VideoPreset } from '../src/render/videoPresets.js'
+
+const frameTimeOf = (i: number, fps: number) => i / fps
 import {
   CodecUnsupportedError,
   renderVideo,
@@ -367,5 +369,116 @@ describe('renderGif', () => {
 
   it('refuses a video preset', async () => {
     await expect(renderGif(fakeSource().source, { duration: 1 }, preset('webm-hd'), {})).rejects.toThrow(/renderVideo/)
+  })
+})
+
+describe('export modes in the frame loop', () => {
+  beforeEach(() => {
+    vi.stubGlobal('VideoEncoder', supportedVideoEncoder)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const opts = () => ({ encoder: stubEncoder().encoder, createCanvas: fakeCanvasFactory().createCanvas })
+
+  it("uses the preset's duration over the timeline's", async () => {
+    const f = fakeSource()
+    const r = await renderGif(f.source, { duration: 9 }, applyExportMode(preset('gif-square'), { duration: 3, fps: 30 }), opts())
+    expect(r.frames).toBe(90)
+    expect(f.times.at(-1)).toBeCloseTo(89 / 30, 12)
+  })
+
+  it('turntable: the first frame equals the last + 360° (one step later): a seamless 360° orbit', async () => {
+    const f = fakeSource()
+    const angles: number[] = []
+    let restored = 0
+    ;(f.source as { turntable?: unknown }).turntable = () => ({
+      set: (d: number) => angles.push(d),
+      restore: () => restored++,
+    })
+    const p = applyExportMode(preset('gif-square'), { duration: 3, fps: 30, camera: 'turntable' })
+    await renderGif(f.source, { duration: 1 }, p, opts())
+    expect(angles).toHaveLength(90)
+    expect(angles[0]).toBe(0)
+    const step = 360 / 90
+    // The frame after the last would be at 360°: the first frame again, so the loop is seamless.
+    expect(angles.at(-1)! + step).toBeCloseTo(360, 9)
+    expect(turntableAngle(frameTimeOf(90, 30), 3)).toBeCloseTo(angles[0]! + 360, 9)
+    expect(restored).toBe(1)
+  })
+
+  it('turntable without a source hook fails before rendering', async () => {
+    const f = fakeSource()
+    const p = applyExportMode(preset('gif-square'), { camera: 'turntable' })
+    await expect(renderGif(f.source, { duration: 1 }, p, opts())).rejects.toThrow(/turntable/)
+    expect(f.log).toEqual([])
+  })
+
+  it('quality supersamples the backing size, tells the source, and downscales to the preset size', async () => {
+    const f = fakeSource()
+    const c = fakeCanvasFactory()
+    const ss: number[] = []
+    ;(f.source as { setSupersample?: unknown }).setSupersample = (s: number) => {
+      ss.push(s)
+      return () => ss.push(-s)
+    }
+    const p = applyExportMode(preset('x-video'), { quality: 'max' })
+    await renderVideo(f.source, { duration: 0.1 }, p, { encoder: stubEncoder().encoder, createCanvas: c.createCanvas })
+    for (const r of f.renders) expect(r).toMatchObject({ w: 1280 * 4, h: 720 * 4, pr: 1 })
+    for (const d of c.draws) expect(d).toEqual({ w: 1280, h: 720, dw: 1280, dh: 720 })
+    expect(ss).toEqual([4, -4])
+    expect(f.state()).toEqual({ size: { x: 300, y: 200 }, pixelRatio: 2 })
+  })
+
+  it('transparent: clears to alpha 0 without a background, then restores both', async () => {
+    const f = fakeSource()
+    const scene = f.source.scene as unknown as { background: unknown }
+    scene.background = 'bg'
+    const clears: [string, number][] = []
+    const renderer = f.source.renderer as unknown as Record<string, unknown>
+    let alpha = 1
+    renderer.getClearColor = (c: { set(v: string): unknown }) => c
+    renderer.getClearAlpha = () => alpha
+    renderer.setClearColor = (_c: unknown, a: number) => {
+      alpha = a
+      clears.push(['set', a])
+    }
+    const seen: unknown[] = []
+    ;(f.source as { render?: unknown }).render = () => seen.push(scene.background)
+    const p = applyExportMode(preset('gif-square'), { transparent: true })
+    await renderGif(f.source, { duration: 0.1 }, p, opts())
+    expect(seen.every((b) => b === null)).toBe(true)
+    expect(clears).toEqual([
+      ['set', 0],
+      ['set', 1],
+    ])
+    expect(scene.background).toBe('bg')
+  })
+})
+
+describe('transparent GIF encoding', () => {
+  it('writes 1-bit transparency and restore-to-background disposal', async () => {
+    const { createGifEncoder } = await import('../src/render/renderGif.js')
+    const w = 8
+    const h = 8
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h; i++) {
+      const solid = i % w < w / 2
+      data.set(solid ? [200, 40, 40, 255] : [0, 0, 0, 0], i * 4)
+    }
+    const canvas = { width: w, height: h, getContext: () => ({ getImageData: () => ({ data }) }) }
+    const enc = createGifEncoder(applyExportMode(preset('gif-square'), { transparent: true }))
+    await enc.start()
+    await enc.addFrame(canvas as unknown as HTMLCanvasElement, 0, 0)
+    await enc.addFrame(canvas as unknown as HTMLCanvasElement, 1, 1 / 15)
+    const bytes = new Uint8Array(await (await enc.finish()).arrayBuffer())
+    const gce: number[] = []
+    for (let i = 0; i + 3 < bytes.length; i++) if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 4) gce.push(bytes[i + 3]!)
+    expect(gce.length).toBeGreaterThanOrEqual(2)
+    for (const packed of gce) {
+      expect(packed & 1).toBe(1) // transparent colour flag
+      expect((packed >> 2) & 7).toBe(2) // restore to background
+    }
   })
 })

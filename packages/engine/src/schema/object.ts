@@ -66,6 +66,18 @@ export interface ObjectFile {
   activeAnimation: string | null
   /** View look (style, background, light, outline, shadow); absent = the stage's default appearance */
   look?: Look
+  /** Entry and idle motion of the object's parts; absent = neither plays */
+  motion?: ObjectMotion
+}
+
+/**
+ * Part motion of an object (`rig/entry.ts`): `entry` drops the parts tagged `userData.entryDelay` in on a spring
+ * when the object is shown (the whole object when none is tagged); `idle` then plays each node's `userData.idle(node, t)`,
+ * or a gentle bob. Not the same as `animations[]` motion presets, which move the whole object root.
+ */
+export interface ObjectMotion {
+  entry: boolean
+  idle: boolean
 }
 
 const COLOR_HEX = /^#[0-9a-fA-F]{6}$/
@@ -258,6 +270,20 @@ export const objectFileSchema = z
       .default(null)
       .describe('Id of the animation that plays by default, or null. Must match an animations[].id.'),
     look: lookSchema.optional().describe('View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance.'),
+    motion: z
+      .object({
+        entry: z
+          .boolean()
+          .default(true)
+          .describe('Drop the parts in on a spring when the object is shown (parts tagged userData.entryDelay in a *.model.js; otherwise the whole object).'),
+        idle: z
+          .boolean()
+          .default(true)
+          .describe("After the entry, play each node's userData.idle(node, t), or a gentle bob when the object has none."),
+      })
+      .strict()
+      .optional()
+      .describe('Entry and idle motion of the parts. Absent plays neither. Pure functions of time, so renders are deterministic.'),
   })
   .strict()
   .superRefine((file, ctx) => {
@@ -316,6 +342,7 @@ export function serializeObjectFile(file: ObjectFile): string {
     animations: file.animations,
     activeAnimation: file.activeAnimation,
     ...(file.look ? { look: file.look } : {}),
+    ...(file.motion ? { motion: file.motion } : {}),
   }
   return JSON.stringify(ordered, null, 2) + '\n'
 }

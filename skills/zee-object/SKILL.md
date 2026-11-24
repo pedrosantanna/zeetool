@@ -31,6 +31,7 @@ Full field list: `references/object-schema.md`.
 - `transform.rotation` is in degrees, not radians.
 - `materials` is `[]` (the GLB's own materials, or the default grey PBR) or a list of shader materials. `materials[0]` applies to the whole object; extra entries are ignored. A material is `{ "id", "preset", "params" }` with a preset of `pbr`, `toon`, `pixel`, `matcap`, `clay` or `glass`, or `{ "id", "module", "params" }` with a custom `*.tsl.js` module. See the `zee-shader` skill for params and modules.
 - `rig`, `deformers`, `animations` and `activeAnimation` default to `null`, `[]`, `[]` and `null`. A `kind: "character"` mesh needs `rig: { "kind": "procedural" }`; `activeAnimation` must match an `animations[].id`. See the references for the shapes.
+- `motion` (optional) plays the entry and idle of code-modeled objects: `{ "entry": true, "idle": true }`; absent plays neither (see the `zee-mesh` skill).
 - `version` is `3`. Version 1 and 2 files still load and are saved as version 3; never hand-edit `version`.
 - Unknown keys are rejected, so a typo like `colour` fails validation.
 - Write valid JSON: double quotes, no comments, no trailing commas.

@@ -23,7 +23,7 @@ export function gifFrameDelayMs(index: number, fps: number): number {
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-/** GIF via gifenc: per-frame palette (`quantize` to `maxColors`, `applyPalette`), loops forever. */
+/** GIF via gifenc: per-frame palette (`quantize` to `maxColors`, `applyPalette`), loops forever; `transparent` uses 1-bit alpha. */
 export function createGifEncoder(preset: VideoPreset): FrameEncoder {
   let gifenc: Gifenc | undefined
   let gif: GifEncoderStream | undefined
@@ -40,13 +40,25 @@ export function createGifEncoder(preset: VideoPreset): FrameEncoder {
       if (!ctx) throw new Error('2D canvas is unavailable')
       const { width, height } = canvas
       const rgba = ctx.getImageData(0, 0, width, height).data
+      const delay = gifFrameDelayMs(index, preset.fps)
+      const repeat = index === 0 ? { repeat: 0 } : {}
+      if (preset.transparent) {
+        // 1-bit alpha: one palette entry is fully transparent; each frame clears to the background (dispose 2).
+        const palette = gifenc.quantize(rgba, maxColors, { format: 'rgba4444', oneBitAlpha: true })
+        const indexed = gifenc.applyPalette(rgba, palette, 'rgba4444')
+        const transparentIndex = palette.findIndex((c) => c[3] === 0)
+        gif.writeFrame(indexed, width, height, {
+          palette,
+          delay,
+          dispose: 2,
+          ...(transparentIndex >= 0 ? { transparent: true, transparentIndex } : {}),
+          ...repeat,
+        })
+        return
+      }
       const palette = gifenc.quantize(rgba, maxColors)
       const indexed = gifenc.applyPalette(rgba, palette)
-      gif.writeFrame(indexed, width, height, {
-        palette,
-        delay: gifFrameDelayMs(index, preset.fps),
-        ...(index === 0 ? { repeat: 0 } : {}),
-      })
+      gif.writeFrame(indexed, width, height, { palette, delay, ...repeat })
     },
     async finish() {
       if (!gif) throw new Error('Encoder not started')

@@ -1,6 +1,6 @@
 ---
 name: zee-render
-description: Render a Zee Tool object to an image file (PNG, WebP or JPG) with a named preset, from the CLI or the app's Render dialog.
+description: Render a Zee Tool object or scene to an image file (PNG, WebP or JPG), a video (MP4, WebM) or a GIF with a named preset, from the CLI or the app; videos can turn the camera around the object (turntable).
 ---
 
 # zee-render
@@ -31,7 +31,7 @@ The app has a Render dialog with the same presets, for the human to tweak and ex
 
 ## Rules
 
-- Use only the options listed above: `--preset` (required), `--out`, `--camera`, `--software`. Do not invent others.
+- Use only the options listed in this skill: `--preset` (required), `--out`, `--camera`, `--software`, `--time`, and for videos the export-mode flags below. Do not invent others.
 - `--camera` picks the viewpoint: `front`, `back`, `left`, `right`, `top`, `bottom` or `iso` (three-quarter view).
 - `--out <file>` overrides the output path. Keep the file extension equal to the preset's format.
 - Rendering needs Chromium. Install it once with `npx playwright install chromium`, or point `ZEE_CHROMIUM_PATH` at an existing Chromium or Chrome binary.
@@ -41,6 +41,26 @@ The app has a Render dialog with the same presets, for the human to tweak and ex
 - Supersampling draws at a larger size and scales down for clean edges. When the larger size would pass 8192 px, a lower factor is used automatically (the table shows it as effective supersample).
 - Render one preset at a time and check the result before rendering more.
 - Do not commit or delete files in `zee/renders/` unless the user asks.
+
+## Videos and GIFs
+
+Video presets (`hd-30`, `hd-60`, `square-video`, `reel`, `webm-hd`, ...) and GIF presets (`gif-square`, `gif-wide`) render an object or a scene frame by frame. A scene plays its timeline; an object plays its entry and idle motion (`motion` in the object file) and its active animation. Export-mode flags change the preset:
+
+| Flag | Values | Default |
+|---|---|---|
+| `--duration` | `3`, `5`, `10` seconds | the scene timeline; 5 s for an object |
+| `--orbit` | `static`, `turntable` (the camera goes once around the object, 360°, so the video loops) | `static` |
+| `--fps` | `30`, `60` | the preset's |
+| `--quality` | `normal`, `high`, `max` (supersample 1, 2, 4) | `normal` |
+| `--proportion` | `1:1`, `4:5`, `9:16`, `16:9` (short side 1080 px, GIF 480 px) | the preset's size |
+| `--transparent` | no background; WebM and GIF only (MP4 cannot be transparent) | off |
+
+```bash
+npx zee-tool render box --preset gif-square --duration 3 --orbit turntable --proportion 1:1
+# writes zee/renders/box-gif-square.gif
+```
+
+For a still of an object mid-motion, `--time <seconds>` poses its entry/idle at that time (an image otherwise shows the settled pose).
 
 ## Example: Instagram post
 

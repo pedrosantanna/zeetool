@@ -93,3 +93,28 @@ export function illustrationTones(
   const shadow = mix3(mul3(scale3(bg, shade), ambient), d, ks)
   return { hue, dark: d, ambient, shadow }
 }
+
+/**
+ * Bounds of a box together with its flat cast shadow: the box corners above the ground are projected along `l`
+ * (toward the light, l.y > 0) onto the plane y = `groundY`, and the result is the union with the box.
+ */
+export function boundsWithShadow(min: Vec3, max: Vec3, l: Vec3, groundY: number): { min: Vec3; max: Vec3 } {
+  const lo: Vec3 = [min[0], min[1], min[2]]
+  const hi: Vec3 = [max[0], max[1], max[2]]
+  const ly = Math.max(l[1], 1e-3)
+  for (let i = 0; i < 8; i++) {
+    const x = i & 1 ? max[0] : min[0]
+    const y = i & 2 ? max[1] : min[1]
+    const z = i & 4 ? max[2] : min[2]
+    const h = y - groundY
+    if (h <= 0) continue
+    const px = x - (l[0] / ly) * h
+    const pz = z - (l[2] / ly) * h
+    lo[0] = Math.min(lo[0], px)
+    hi[0] = Math.max(hi[0], px)
+    lo[1] = Math.min(lo[1], groundY)
+    lo[2] = Math.min(lo[2], pz)
+    hi[2] = Math.max(hi[2], pz)
+  }
+  return { min: lo, max: hi }
+}

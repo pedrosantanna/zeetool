@@ -169,6 +169,17 @@ export class PostPipeline {
     })
   }
 
+  /**
+   * Starts a new node frame. Pass nodes render once per node frame, and three advances the frame only in its own
+   * animation loop, so export loops that draw several frames within one browser frame call this before each one;
+   * otherwise every exported frame would reuse the first frame's passes (outlines, effects).
+   */
+  nextFrame(): void {
+    // three 0.187 keeps the NodeFrame on the private `_nodes` manager; there is no public way to advance it.
+    const nodes = (this.renderer as unknown as { _nodes?: { nodeFrame?: { update(): void } } })._nodes
+    nodes?.nodeFrame?.update()
+  }
+
   render(): void {
     if (this.outline) {
       const size = drawingBufferSize(this.renderer)

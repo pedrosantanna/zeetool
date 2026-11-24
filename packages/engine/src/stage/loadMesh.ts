@@ -42,12 +42,11 @@ export function bindKitColors(root: Object3D): void {
   })
 }
 
-/** Fetches a `*.model.js` module as text. The `v` query of `baseUrl` (the app's reload counter) is forwarded. */
-async function fetchModelSource(module: string, baseUrl: string): Promise<string> {
+/** Fetches a `*.model.js` module as text; `version` (the app's reload counter) goes in a `v` query so no cache answers. */
+async function fetchModelSource(module: string, baseUrl: string, version: number | undefined): Promise<string> {
   try {
     const url = new URL(module, baseUrl)
-    const version = new URL(baseUrl).searchParams.get('v')
-    if (version !== null) url.searchParams.set('v', version)
+    if (version !== undefined) url.searchParams.set('v', String(version))
     const res = await fetch(url.href, { cache: 'no-store' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return await res.text()
@@ -56,13 +55,18 @@ async function fetchModelSource(module: string, baseUrl: string): Promise<string
   }
 }
 
+export interface LoadMeshOptions {
+  /** `model` meshes: version of the module file (bumped when it changes on disk), sent as a `v` query. */
+  modelVersion?: number
+}
+
 /**
  * Loads a mesh source. Primitives and procedural trees are built synchronously; `glb` resolves `src`
  * against `baseUrl` (its animations go to `userData.zeeClips`); `character` builds the procedural mannequin. Procedural build warnings are stored in `object.userData.zeeWarnings`.
  * `model` fetches the module against `baseUrl` (a missing module is a `MeshLoadError`), rejects it when it has
  * imports and builds it with the kit (`ModelModuleError` for any module problem), then binds the kit colours.
  */
-export async function loadMesh(source: MeshSource, baseUrl: string): Promise<Object3D> {
+export async function loadMesh(source: MeshSource, baseUrl: string, opts: LoadMeshOptions = {}): Promise<Object3D> {
   if (source.kind === 'primitive') {
     const mesh = new Mesh(primitiveGeometry(source), new MeshStandardNodeMaterial({ color: PRIMITIVE_COLOR }))
     mesh.name = source.primitive
@@ -88,7 +92,7 @@ export async function loadMesh(source: MeshSource, baseUrl: string): Promise<Obj
     return mesh
   }
   if (source.kind === 'model') {
-    const text = await fetchModelSource(source.module, baseUrl)
+    const text = await fetchModelSource(source.module, baseUrl, opts.modelVersion)
     const root = await loadModelFromSource(text, { module: source.module, params: source.params })
     bindKitColors(root)
     return root

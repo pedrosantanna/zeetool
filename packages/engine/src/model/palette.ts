@@ -1,6 +1,7 @@
 // The illustration palette: the colour ramps of the Snuffle design system (docs/develop/design-system/colour.md
 // in the maintainer's reference), used by the code-modeled objects (`*.model.js`) through `kit.palette`.
 // Pure data, no three.js: exported from the engine root.
+import { LOOK_DARK_ON_DARK, LOOK_INK } from '../schema/look.js'
 
 /** Steps of every colour ramp, lightest (50) to darkest (900). */
 export const RAMP_STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const
@@ -56,8 +57,8 @@ export const PALETTE: Readonly<IllustrationPalette> = Object.freeze({
   }),
 })
 
-/** Outline ink of the illustration style. */
-export const INK = '#1a1714'
+/** Outline ink of the illustration style (the look's `LOOK_INK`). */
+export const INK = LOOK_INK
 
 /** A background for illustrations, with the dark tone of its own hue that shade and shadow mix toward. */
 export interface IllustrationBackground {
@@ -67,14 +68,24 @@ export interface IllustrationBackground {
   dark: string
 }
 
-/** The reference backgrounds, default first (Indigo 400). The reference's theme-following "Canvas" entry is left out. */
+/**
+ * The reference backgrounds, default first (Indigo 400): the one list of illustration backgrounds. Each entry is a
+ * ready `look.background` (`{ color, dark }`); the dark tones are the look's `LOOK_INK` and `LOOK_DARK_ON_DARK`
+ * (indigo 900) or the 800 step of the background's own hue. The reference's theme-following "Canvas" entry is left out.
+ */
 export const ILLUSTRATION_BACKGROUNDS: readonly IllustrationBackground[] = Object.freeze([
-  { id: 'indigo400', name: 'Indigo 400', color: PALETTE.indigo[400], dark: PALETTE.indigo[900] },
-  { id: 'biscuit', name: 'Biscuit', color: PALETTE.biscuit.bg, dark: INK },
+  { id: 'indigo400', name: 'Indigo 400', color: PALETTE.indigo[400], dark: LOOK_DARK_ON_DARK },
+  { id: 'biscuit', name: 'Biscuit', color: PALETTE.biscuit.bg, dark: LOOK_INK },
   { id: 'butter', name: 'Butter 100', color: PALETTE.butter[100], dark: PALETTE.butter[800] },
   { id: 'peach', name: 'Peach 100', color: PALETTE.peach[100], dark: PALETTE.peach[800] },
   { id: 'pistachio', name: 'Pistachio 200', color: PALETTE.pistachio[200], dark: PALETTE.pistachio[800] },
   { id: 'lavender', name: 'Lavender 200', color: PALETTE.lavender[200], dark: PALETTE.lavender[800] },
-  { id: 'indigo', name: 'Indigo 800', color: PALETTE.indigo[800], dark: PALETTE.indigo[900] },
-  { id: 'dark', name: 'Stone dark', color: PALETTE.biscuit.darkBg, dark: PALETTE.indigo[900] },
+  { id: 'indigo', name: 'Indigo 800', color: PALETTE.indigo[800], dark: LOOK_DARK_ON_DARK },
+  { id: 'dark', name: 'Stone dark', color: PALETTE.biscuit.darkBg, dark: LOOK_DARK_ON_DARK },
 ])
+
+/** The background with `id`, as a `look.background` value; undefined for an unknown id. */
+export function illustrationBackground(id: string): { color: string; dark: string } | undefined {
+  const b = ILLUSTRATION_BACKGROUNDS.find((x) => x.id === id)
+  return b ? { color: b.color, dark: b.dark } : undefined
+}

@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  EXPORT_CAMERAS,
+  EXPORT_DURATIONS,
+  EXPORT_FPS,
+  EXPORT_QUALITIES,
+  QUALITY_SUPERSAMPLE,
+  STAGE_PROPORTIONS,
   VIDEO_PRESETS,
+  applyExportMode,
+  exportModeFromQuery,
+  exportModeProblems,
+  exportModeToQuery,
   getVideoPreset,
+  turntableAngle,
+  videoSupersample,
   videoFileName,
   videoMimeType,
   type VideoPreset,
@@ -83,5 +95,64 @@ describe('videoFileName / videoMimeType', () => {
     expect(videoMimeType('mp4')).toBe('video/mp4')
     expect(videoMimeType('webm')).toBe('video/webm')
     expect(videoMimeType('gif')).toBe('image/gif')
+  })
+})
+
+describe('export modes', () => {
+  const base = () => getVideoPreset('gif-square')!
+  const mp4 = () => getVideoPreset('square-video')!
+
+  it('lists the choices of the Export tab', () => {
+    expect(EXPORT_DURATIONS).toEqual([3, 5, 10])
+    expect(EXPORT_CAMERAS).toEqual(['static', 'turntable'])
+    expect(EXPORT_FPS).toEqual([30, 60])
+    expect(EXPORT_QUALITIES).toEqual(['normal', 'high', 'max'])
+    expect(QUALITY_SUPERSAMPLE).toEqual({ normal: 1, high: 2, max: 4 })
+    expect(STAGE_PROPORTIONS).toEqual(['1:1', '4:5', '9:16', '16:9'])
+  })
+
+  it('sizes proportions from the short side (1080 video, 480 GIF), even sides', () => {
+    const size = (p: VideoPreset) => [p.width, p.height]
+    expect(size(applyExportMode(mp4(), { proportion: '1:1' }))).toEqual([1080, 1080])
+    expect(size(applyExportMode(mp4(), { proportion: '4:5' }))).toEqual([1080, 1350])
+    expect(size(applyExportMode(mp4(), { proportion: '9:16' }))).toEqual([1080, 1920])
+    expect(size(applyExportMode(mp4(), { proportion: '16:9' }))).toEqual([1920, 1080])
+    expect(size(applyExportMode(base(), { proportion: '16:9' }))).toEqual([854, 480])
+    expect(size(applyExportMode(base(), { proportion: '4:5' }))).toEqual([480, 600])
+  })
+
+  it('applies duration, camera, fps, quality and transparency without touching the built-in preset', () => {
+    const p = applyExportMode(base(), { duration: 10, camera: 'turntable', fps: 60, quality: 'high', transparent: true })
+    expect(p).toMatchObject({ duration: 10, camera: 'turntable', fps: 60, supersample: 2, transparent: true, width: 600, height: 600 })
+    expect(getVideoPreset('gif-square')).not.toHaveProperty('duration')
+    expect(applyExportMode(base(), {})).toEqual(base())
+  })
+
+  it('reports bad values and a transparent MP4', () => {
+    expect(exportModeProblems(base(), { duration: 7 as never })).toHaveLength(1)
+    expect(exportModeProblems(base(), { camera: 'spin' as never, fps: 24 as never, quality: 'ultra' as never, proportion: '3:2' as never })).toHaveLength(4)
+    expect(exportModeProblems(mp4(), { transparent: true })).toEqual(['MP4 (H.264) cannot be transparent; use a WebM or GIF preset'])
+    expect(exportModeProblems(getVideoPreset('webm-hd')!, { transparent: true })).toEqual([])
+    expect(() => applyExportMode(mp4(), { transparent: true })).toThrow(/cannot be transparent/)
+  })
+
+  it('round-trips through the render page query', () => {
+    const mode = { duration: 5, camera: 'turntable', fps: 30, quality: 'max', proportion: '9:16', transparent: true } as const
+    const q = new URLSearchParams(exportModeToQuery(mode))
+    expect(q.get('orbit')).toBe('turntable')
+    expect(exportModeFromQuery((k) => q.get(k))).toEqual(mode)
+    expect(exportModeFromQuery(() => null)).toEqual({})
+  })
+
+  it('turntable angle: 0 at the start, 360 at the duration', () => {
+    expect(turntableAngle(0, 5)).toBe(0)
+    expect(turntableAngle(2.5, 5)).toBe(180)
+    expect(turntableAngle(5, 5)).toBe(360)
+  })
+
+  it('caps the video supersample at the maximum render dimension', () => {
+    expect(videoSupersample({ width: 1920, height: 1080, supersample: 4 })).toBe(4)
+    expect(videoSupersample({ width: 3840, height: 2160, supersample: 4 })).toBe(2)
+    expect(videoSupersample({ width: 1920, height: 1080 })).toBe(1)
   })
 })

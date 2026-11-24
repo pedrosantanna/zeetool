@@ -3,6 +3,7 @@ import { uniform } from 'three/tsl'
 import type { UniformNode } from 'three/webgpu'
 import { illustrationTones, lightDirection } from '../lighting/illustration.js'
 import { LOOK_DEFAULTS, LOOK_INK } from '../schema/look.js'
+import { PALETTE } from '../model/palette.js'
 
 /**
  * Uniforms of the view look that every illustration-style material reads. The Stage owns one set and
@@ -27,7 +28,7 @@ export interface LookUniforms {
 }
 
 /** Background of the defaults when no Stage writes the uniforms (biscuit ground, ink dark tone). */
-const FALLBACK_BACKGROUND = '#f4f1ed'
+const FALLBACK_BACKGROUND = PALETTE.biscuit.bg
 
 export function createLookUniforms(): LookUniforms {
   const l = lightDirection(LOOK_DEFAULTS.light)

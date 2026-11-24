@@ -15,7 +15,7 @@ import {
   type BrowserName,
   type CameraPresetName,
 } from './commands/render.js'
-import { getRenderPreset, getVideoPreset } from '@zee-tool/engine'
+import { getRenderPreset, getVideoPreset, type ExportMode } from '@zee-tool/engine'
 import { WorkspaceNotFoundError } from './workspace/paths.js'
 
 export const CLI_VERSION = '0.0.0'
@@ -45,6 +45,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
       scene: { type: 'boolean' },
       time: { type: 'string' },
       browser: { type: 'string' },
+      duration: { type: 'string' },
+      orbit: { type: 'string' },
+      fps: { type: 'string' },
+      quality: { type: 'string' },
+      proportion: { type: 'string' },
+      transparent: { type: 'boolean' },
       'max-tris': { type: 'string' },
       'max-texture': { type: 'string' },
       json: { type: 'boolean' },
@@ -72,10 +78,16 @@ Commands:
 Options:
   --workspace <path>  Workspace folder (dev, validate, render)
   --port <n>          Port, 1-65535 (dev, default 3002)
-  --preset <id>       Render preset, e.g. instagram-post, hd; video/GIF presets (hd-30, gif-square) need a scene (render, required)
+  --preset <id>       Render preset, e.g. instagram-post, hd, or a video/GIF preset (hd-30, webm-hd, gif-square) (render, required)
   --out <file>        Output file (render, default zee/renders/<id>-<preset>.<ext>; export, default zee/exports/<id>.<ext>)
   --scene             Look the target up as a scene only (render)
-  --time <seconds>    Time on the scene timeline for an image render, default 0 (render)
+  --time <seconds>    Image render: time on the scene timeline (default 0), or into an object's entry/idle motion (render)
+  --duration <s>      Video/GIF: 3|5|10 seconds; default the scene timeline, 5 for objects (render)
+  --orbit <mode>      Video/GIF: static|turntable (360° around the target over the duration), default static (render)
+  --fps <n>           Video/GIF: 30|60, default from the preset (render)
+  --quality <q>       Video/GIF: normal|high|max (supersample 1, 2, 4), default normal (render)
+  --proportion <r>    Video/GIF: 1:1|4:5|9:16|16:9 (short side 1080, GIF 480), default the preset size (render)
+  --transparent       Video/GIF: no background (WebM and GIF only) (render)
   --browser <name>    chromium|chrome, default chromium; chrome uses Google Chrome (render)
   --camera <name>     front|back|left|right|top|bottom|iso (render)
   --software          Use software (SwiftShader) rendering (render)
@@ -180,6 +192,17 @@ export async function main(argv: string[]): Promise<number> {
         return 2
       }
       const time = typeof options.time === 'string' ? parseRenderTime(options.time) : undefined
+      const str = (k: string) => (typeof options[k] === 'string' ? (options[k] as string) : undefined)
+      const num = (k: string) => (str(k) === undefined ? undefined : Number(str(k)))
+      // Values are checked by runRender (exportModeProblems), which reports a usage error.
+      const mode = {
+        duration: num('duration'),
+        camera: str('orbit'),
+        fps: num('fps'),
+        quality: str('quality'),
+        proportion: str('proportion'),
+        transparent: options.transparent === true ? true : undefined,
+      } as ExportMode
       const r = await runRender({
         cwd: process.cwd(),
         workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
@@ -190,6 +213,7 @@ export async function main(argv: string[]): Promise<number> {
         software: options.software === true,
         scene: options.scene === true,
         time,
+        mode,
         browser: typeof browser === 'string' ? (browser as BrowserName) : undefined,
         log: (line) => console.error(line),
       })

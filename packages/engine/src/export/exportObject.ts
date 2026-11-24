@@ -153,9 +153,59 @@ function hasSkin(root: Object3D): boolean {
   return found
 }
 
-/** Clone of `root` without helpers, with every mesh material replaced by an export-only PBR copy. */
+function isPlainObject(v: object): boolean {
+  const proto = Object.getPrototypeOf(v)
+  return proto === Object.prototype || proto === null
+}
+
+/**
+ * The plain-JSON part of a `userData` value: strings, booleans, finite numbers, null, arrays and plain objects of
+ * those. Functions, class instances (Object3D refs, vectors, clips, materials), non-finite numbers and cycles are
+ * dropped, so GLB `extras` never carry scene-graph references (code-modeled objects keep some in `userData`).
+ */
+export function plainUserData(value: unknown): Record<string, unknown> {
+  const seen = new Set<object>()
+  const plain = (v: unknown): unknown => {
+    if (v === null || typeof v === 'string' || typeof v === 'boolean') return v
+    if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+    if (typeof v !== 'object' || seen.has(v)) return undefined
+    if (Array.isArray(v)) {
+      seen.add(v)
+      const out = v.map(plain).filter((x) => x !== undefined)
+      seen.delete(v)
+      return out
+    }
+    if (!isPlainObject(v)) return undefined
+    seen.add(v)
+    const out: Record<string, unknown> = {}
+    for (const [k, x] of Object.entries(v)) {
+      const p = plain(x)
+      if (p !== undefined) out[k] = p
+    }
+    seen.delete(v)
+    return out
+  }
+  const out = typeof value === 'object' && value !== null && !Array.isArray(value) ? plain(value) : undefined
+  return (out as Record<string, unknown> | undefined) ?? {}
+}
+
+/**
+ * Clone of `root` without helpers, with every mesh material replaced by an export-only PBR copy and every
+ * `userData` reduced to plain JSON (`plainUserData`). The live userData is swapped out only while cloning,
+ * because `Object3D.copy` deep-copies userData through JSON.
+ */
 function prepare(root: Object3D, opts: ExportOptions): { clone: Object3D; skinned: boolean } {
-  const clone = cloneSkinned(root)
+  const saved: [Object3D, Record<string, unknown>][] = []
+  root.traverse((node) => {
+    saved.push([node, node.userData])
+    node.userData = plainUserData(node.userData)
+  })
+  let clone: Object3D
+  try {
+    clone = cloneSkinned(root)
+  } finally {
+    for (const [node, data] of saved) node.userData = data
+  }
   const doomed: Object3D[] = []
   const cache = new Map<Material, Material>()
   const convert = (m: Material): Material => {

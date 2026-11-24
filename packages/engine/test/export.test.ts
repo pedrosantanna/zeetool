@@ -24,7 +24,7 @@ import {
 import { MeshPhysicalNodeMaterial, MeshToonNodeMaterial } from 'three/webgpu'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { EXPORT_FORMATS, exportFileName, isExportFormat } from '../src/export/formats.js'
-import { exportRoot, toExportMaterial } from '../src/export/exportObject.js'
+import { exportRoot, plainUserData, toExportMaterial } from '../src/export/exportObject.js'
 import { buildProcedural } from '../src/mesh/procedural.js'
 
 // GLTFExporter reads its buffers through FileReader; Node 22 has Blob but no FileReader.
@@ -372,5 +372,52 @@ describe('motion clips export (Phase 6)', () => {
     const anim = doc.getRoot().listAnimations()
     expect(anim.map((a) => a.getName())).toEqual(['spin'])
     expect(anim[0]!.listChannels()[0]!.getTargetNode()!.getName()).toBe('zeeRoot')
+  })
+})
+
+describe('export userData', () => {
+  it('plainUserData keeps plain JSON and drops functions, class instances, non-finite numbers and cycles', () => {
+    const ref = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const cyclic: Record<string, unknown> = { a: 1 }
+    cyclic.self = cyclic
+    const out = plainUserData({
+      part: 'tape',
+      n: 2,
+      ok: true,
+      nil: null,
+      nan: Number.NaN,
+      fn: () => 1,
+      strap: ref,
+      vec: new Color(),
+      nested: { a: [1, 'x', () => 2, ref, { b: Infinity, c: 3 }] },
+      cyclic,
+    })
+    expect(out).toEqual({ part: 'tape', n: 2, ok: true, nil: null, nested: { a: [1, 'x', { c: 3 }] }, cyclic: { a: 1 } })
+    expect(plainUserData(undefined)).toEqual({})
+    expect(plainUserData([1, 2])).toEqual({})
+  })
+
+  it.skipIf(!available)('strips scene-graph refs and functions from GLB extras and leaves the live userData alone', async () => {
+    const root = new Group()
+    root.name = 'model'
+    const strap = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    strap.name = 'strap'
+    const body = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    body.name = 'body'
+    root.add(body, strap)
+    const idle = (o: Object3D, t: number) => void (o.rotation.y = t)
+    root.userData = { idle, walk: { figs: [body, strap], speed: 1.5 }, groundY: 0.1 }
+    body.userData = { part: 'body', color: '#aabbcc', entryDelay: 0.2, strap }
+    const { blob } = await exportRoot(root, 'glb', { optimize: 'none' })
+    const doc = await readGlb(blob)
+    const nodes = doc.getRoot().listNodes()
+    const extras = Object.fromEntries(nodes.map((n) => [n.getName(), n.getExtras()]))
+    expect(extras.model).toEqual({ walk: { figs: [], speed: 1.5 }, groundY: 0.1 })
+    expect(extras.body).toEqual({ part: 'body', color: '#aabbcc', entryDelay: 0.2 })
+    expect(JSON.stringify(extras)).not.toContain('"uuid"')
+    // The live objects keep their references and functions.
+    expect(root.userData.idle).toBe(idle)
+    expect(body.userData.strap).toBe(strap)
+    expect((root.userData.walk as { figs: unknown[] }).figs[0]).toBe(body)
   })
 })

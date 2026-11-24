@@ -1,11 +1,20 @@
-import { Vector2 } from 'three'
+import { Color, Vector2 } from 'three'
 import type { BufferTarget, CanvasSource, Output } from 'mediabunny'
 import type { RenderHooks } from './renderImage.js'
-import { videoMimeType, type VideoCodec, type VideoPreset } from './videoPresets.js'
+import { turntableAngle, videoMimeType, videoSupersample, type VideoCodec, type VideoPreset } from './videoPresets.js'
+
+/** Orbit of the export camera around its target, about world +Y. */
+export interface TurntableControl {
+  /** Puts the camera `degrees` around the target from where it was when the turntable began. */
+  set(degrees: number): void
+  restore(): void
+}
 
 /** RenderHooks plus a way to put the scene at an absolute timeline time (seconds). */
 export interface FrameSource extends RenderHooks {
   setTime(t: number): void
+  /** Needed by `camera: 'turntable'` presets. */
+  turntable?(): TurntableControl
 }
 
 export interface VideoResult {
@@ -110,7 +119,11 @@ export function createMediabunnyEncoder(preset: VideoPresetWithCodec): FrameEnco
       if (!mb || !output) throw new Error('Encoder not started')
       if (!source) {
         // CanvasSource reads a fixed canvas, so the track is created on the first frame.
-        source = new mb.CanvasSource(canvas, { codec: preset.codec, quality: new mb.Quality({ bitrate: bitrateOf(preset) }) })
+        source = new mb.CanvasSource(canvas, {
+          codec: preset.codec,
+          quality: new mb.Quality({ bitrate: bitrateOf(preset) }),
+          ...(preset.transparent ? { alpha: 'keep' as const } : {}),
+        })
         output.addVideoTrack(source, { frameRate: preset.fps })
         boundCanvas = canvas
         await output.start()
@@ -144,11 +157,18 @@ function defaultCreateCanvas(width: number, height: number): FrameCanvas {
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
+/** Seconds a preset renders: its own `duration` when set, else the timeline's. */
+export function videoDuration(preset: Pick<VideoPreset, 'duration'>, timeline: { duration: number }): number {
+  return preset.duration ?? timeline.duration
+}
+
 /**
- * Shared frame loop for video and GIF: renders frame `i` at `t = i / fps` on the existing renderer at exactly
- * `width × height` (pixel ratio 1, no supersampling), copies it to a 2D canvas in the same task and hands it to the
- * encoder. Frame times never depend on wall-clock time. Renderer size, pixel ratio, camera aspect and the render loop
- * are restored afterwards, also on abort or failure.
+ * Shared frame loop for video and GIF: renders frame `i` at `t = i / fps` on the existing renderer at
+ * `width × height × supersample` (pixel ratio 1), downscales it onto a `width × height` 2D canvas in the same task
+ * and hands it to the encoder. The duration is the preset's `duration` or the timeline's. `camera: 'turntable'`
+ * orbits the camera `turntableAngle(t)`; `transparent` clears to alpha 0 without a background. Frame times never
+ * depend on wall-clock time. Renderer size, pixel ratio, clear colour, background, camera and the render loop are
+ * restored afterwards, also on abort or failure.
  */
 export async function renderFrames(
   source: FrameSource,
@@ -157,24 +177,38 @@ export async function renderFrames(
   encoder: FrameEncoder,
   opts: VideoRenderOptions = {},
 ): Promise<VideoResult> {
-  const { duration } = timeline
+  const duration = videoDuration(preset, timeline)
   if (!Number.isFinite(duration) || duration < 0) throw new Error(`Invalid timeline duration: ${duration}`)
   const { width, height, fps } = preset
   const frames = frameCount(duration, fps)
+  const supersample = videoSupersample(preset)
   const { signal, onProgress } = opts
   if (signal?.aborted) throw abortError()
+  if (preset.camera === 'turntable' && !source.turntable) throw new Error('This source cannot orbit the camera (turntable)')
 
   const { renderer, scene, camera } = source
   const resume = source.pause()
   const prevSize = renderer.getSize(new Vector2())
   const prevPixelRatio = renderer.getPixelRatio()
+  const transparent = preset.transparent === true
+  const prevClearColor = transparent ? renderer.getClearColor(new Color()) : null
+  const prevClearAlpha = transparent ? renderer.getClearAlpha() : 1
+  const prevBackground = (scene as { background?: unknown }).background
   let restoreAspect: (() => void) | undefined
+  let restoreSupersample: (() => void) | undefined
+  let turntable: TurntableControl | undefined
   let done = false
 
   try {
     renderer.setPixelRatio(1)
-    renderer.setSize(width, height, false)
+    renderer.setSize(width * supersample, height * supersample, false)
     restoreAspect = source.setAspect(width / height)
+    restoreSupersample = source.setSupersample?.(supersample)
+    if (transparent && prevClearColor) {
+      ;(scene as { background: unknown }).background = null
+      renderer.setClearColor(prevClearColor, 0)
+    }
+    if (preset.camera === 'turntable') turntable = source.turntable!()
 
     const canvas = (opts.createCanvas ?? defaultCreateCanvas)(width, height)
     // GIF frames are read back with getImageData; video frames go to the GPU encoder, so keep those GPU-backed.
@@ -184,11 +218,16 @@ export async function renderFrames(
     if (!ctx) throw new Error('2D canvas is unavailable')
     // 'copy' replaces the previous frame entirely, also where the render is transparent.
     ctx.globalCompositeOperation = 'copy'
+    if (supersample > 1) {
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+    }
 
     await encoder.start()
     for (let i = 0; i < frames; i++) {
       const t = frameTime(i, fps)
       source.setTime(t)
+      turntable?.set(turntableAngle(t, duration))
       if (source.render) source.render()
       else renderer.render(scene, camera)
       // Same task as the render: the drawing buffer is still valid for drawImage.
@@ -201,15 +240,21 @@ export async function renderFrames(
     done = true
     return { blob, frames, width, height }
   } finally {
+    turntable?.restore()
     renderer.setSize(prevSize.x, prevSize.y, false)
     renderer.setPixelRatio(prevPixelRatio)
+    if (transparent && prevClearColor) {
+      renderer.setClearColor(prevClearColor, prevClearAlpha)
+      ;(scene as { background: unknown }).background = prevBackground
+    }
     restoreAspect?.()
+    restoreSupersample?.()
     resume()
     if (!done) await encoder.cancel?.().catch(() => undefined)
   }
 }
 
-/** Renders `timeline.duration` seconds of `source` to MP4 (H.264) or WebM (VP9). */
+/** Renders the preset's `duration` (default `timeline.duration`) seconds of `source` to MP4 (H.264) or WebM (VP9). */
 export async function renderVideo(
   source: FrameSource,
   timeline: { duration: number },

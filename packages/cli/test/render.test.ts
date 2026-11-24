@@ -127,13 +127,19 @@ describe('main exit codes', () => {
     expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain('No object "ghost" in the workspace')
   })
 
-  it('exits 2 for a video preset on an object', async () => {
+  it('exits 2 on export-mode flags with an image preset or bad export-mode values', async () => {
     const ws = await runInit({ cwd: tmp })
     const err = spy()
-    expect(await main(['render', 'sample-cube', '--preset', 'hd-30', '--workspace', ws.root])).toBe(2)
-    expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
-      'Video presets need a scene; "sample-cube" is an object',
-    )
+    const base = ['--workspace', ws.root]
+    expect(await main(['render', 'sample-cube', '--preset', 'hd', '--orbit', 'turntable', ...base])).toBe(2)
+    expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain('need a video or GIF preset')
+    expect(await main(['render', 'sample-cube', '--preset', 'gif-square', '--duration', '7', ...base])).toBe(2)
+    expect(await main(['render', 'sample-cube', '--preset', 'gif-square', '--orbit', 'spin', ...base])).toBe(2)
+    expect(await main(['render', 'sample-cube', '--preset', 'gif-square', '--fps', '24', ...base])).toBe(2)
+    expect(await main(['render', 'sample-cube', '--preset', 'gif-square', '--quality', 'ultra', ...base])).toBe(2)
+    expect(await main(['render', 'sample-cube', '--preset', 'gif-square', '--proportion', '3:2', ...base])).toBe(2)
+    expect(await main(['render', 'sample-cube', '--preset', 'hd-30', '--transparent', ...base])).toBe(2)
+    expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain('MP4 (H.264) cannot be transparent')
   })
 
   it('lists video presets with image presets for an unknown preset', async () => {
@@ -142,7 +148,7 @@ describe('main exit codes', () => {
     expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain('gif-square')
   })
 
-  it('exits 2 on a bad --time, a bad --browser, --time with a video preset or an object', async () => {
+  it('exits 2 on a bad --time, a bad --browser or --time with a video preset', async () => {
     const ws = await runInit({ cwd: tmp })
     await writeScene(ws.root, 'intro')
     spy()
@@ -150,7 +156,6 @@ describe('main exit codes', () => {
     expect(await main(['render', 'intro', '--preset', 'hd', '--time', 'abc', ...base])).toBe(2)
     expect(await main(['render', 'intro', '--preset', 'hd', '--browser', 'firefox', ...base])).toBe(2)
     expect(await main(['render', 'intro', '--preset', 'hd-30', '--time', '1', ...base])).toBe(2)
-    expect(await main(['render', 'sample-cube', '--preset', 'hd', '--time', '1', ...base])).toBe(2)
   })
 
   it('exits 2 on an unknown scene with --scene', async () => {

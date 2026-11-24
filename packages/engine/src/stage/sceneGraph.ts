@@ -17,6 +17,11 @@ export interface SceneDeps {
   loadObject: LoadObject
   /** Directory URL an object file's relative references (GLB `src`, textures) resolve against. */
   objectBaseUrl(path: string): string
+  /**
+   * Version of the `*.model.js` modules (bump when one changes on disk): instances with a `model` mesh loaded at
+   * another version are rebuilt even when their object file is unchanged. Omitted keeps the last version passed.
+   */
+  modelVersion?: number
 }
 
 /** Instance transform as written in the scene file (rotation in degrees). */

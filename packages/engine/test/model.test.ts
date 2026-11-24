@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hasModuleImports } from '../src/model/moduleSource.js'
 import { createKit, KIT_SEGMENTS, MINI_SCALE } from '../src/model/kit.js'
 import { buildModel, loadModelFromSource, MODEL_EMPTY_WARNING, MODEL_IMPORT_MESSAGE, ModelModuleError } from '../src/model/loadModel.js'
-import { ILLUSTRATION_BACKGROUNDS, INK, PALETTE, RAMP_STEPS } from '../src/model/palette.js'
+import { ILLUSTRATION_BACKGROUNDS, INK, PALETTE, RAMP_STEPS, illustrationBackground } from '../src/model/palette.js'
+import { LOOK_DARK_ON_DARK, LOOK_INK, lookSchema } from '../src/schema/look.js'
 import { parseObjectFile } from '../src/schema/object.js'
 import * as root from '../src/index.js'
 
@@ -48,6 +49,15 @@ describe('illustration palette', () => {
     expect(PALETTE.biscuit).toMatchObject({ bg: '#F4F1ED', card: '#FFFFFF', muted: '#E5E2DE', darkMuted: '#323334' })
     expect(INK).toBe('#1a1714')
     expect(ILLUSTRATION_BACKGROUNDS[0]).toEqual({ id: 'indigo400', name: 'Indigo 400', color: '#96A2FF', dark: '#222169' })
+  })
+
+  it('shares the ink and dark tones with the look (one source of truth), each background a valid look.background', () => {
+    expect(INK).toBe(LOOK_INK)
+    expect(ILLUSTRATION_BACKGROUNDS.find((b) => b.id === 'dark')!.dark).toBe(LOOK_DARK_ON_DARK)
+    for (const b of ILLUSTRATION_BACKGROUNDS) {
+      expect(lookSchema.parse({ background: illustrationBackground(b.id) }).background).toEqual({ color: b.color, dark: b.dark })
+    }
+    expect(illustrationBackground('nope')).toBeUndefined()
   })
 
   it('is frozen and exported from the engine root', () => {
@@ -194,7 +204,9 @@ describe('loadMesh (model)', () => {
     })
     await expect(loadMesh({ kind: 'model', module: './bad.model.js' }, 'http://x/objects/')).rejects.toThrow(MODEL_IMPORT_MESSAGE)
     await expect(loadMesh({ kind: 'model', module: './gone.model.js' }, 'http://x/objects/')).rejects.toBeInstanceOf(MeshLoadError)
-    const obj = await loadMesh({ kind: 'model', module: './ok.model.js' }, 'http://x/objects/?v=7')
+    await loadMesh({ kind: 'model', module: './ok.model.js' }, 'http://x/objects/')
+    expect(seen.at(-1)).toBe('http://x/objects/ok.model.js')
+    const obj = await loadMesh({ kind: 'model', module: './ok.model.js' }, 'http://x/objects/', { modelVersion: 7 })
     expect(seen.at(-1)).toBe('http://x/objects/ok.model.js?v=7')
     const [a, b] = meshes(obj)
     expect((a!.material as { isNodeMaterial?: boolean }).isNodeMaterial).toBe(true)

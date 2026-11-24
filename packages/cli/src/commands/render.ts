@@ -1,6 +1,9 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import {
+  applyExportMode,
+  exportModeProblems,
+  exportModeToQuery,
   getRenderPreset,
   getVideoPreset,
   renderFileName,
@@ -8,7 +11,7 @@ import {
   VIDEO_PRESETS,
   videoFileName,
 } from '@zee-tool/engine'
-import type { VideoPreset, WorkspaceIndex, WorkspacePaths } from '@zee-tool/engine'
+import type { ExportMode, VideoPreset, WorkspaceIndex, WorkspacePaths } from '@zee-tool/engine'
 import { ChromiumNotFoundError, findFreePort, launchChromium } from '../headless/browser.js'
 import { buildIndex, resolveWorkspace } from '../workspace/paths.js'
 import { runDev } from './dev.js'
@@ -41,8 +44,10 @@ export interface RenderOptions {
   chromiumPath?: string
   /** Treat the target as a scene. */
   scene?: boolean
-  /** Seconds into the scene timeline (image presets of a scene). */
+  /** Image presets: seconds into the scene timeline, or into an object's entry/idle motion. */
   time?: number
+  /** Video and GIF presets: duration, orbit (turntable), fps, quality, proportion, transparency. */
+  mode?: ExportMode
   browser?: BrowserName
   /** Receives stderr-style progress lines for videos. */
   log?: (line: string) => void
@@ -70,7 +75,7 @@ export interface ResolvedTarget {
 }
 
 export function presetIdList(): string {
-  return `${RENDER_PRESETS.map((p) => p.id).join(', ')}; video (scenes only): ${VIDEO_PRESETS.map((p) => p.id).join(', ')}`
+  return `${RENDER_PRESETS.map((p) => p.id).join(', ')}; video and GIF: ${VIDEO_PRESETS.map((p) => p.id).join(', ')}`
 }
 
 export function parseRenderTime(text: string): number {
@@ -197,14 +202,16 @@ export async function runRender(opts: RenderOptions): Promise<RenderOutcome> {
   }
   const ws = resolveWorkspace(opts.cwd, opts.workspace)
   const index = await buildIndex(ws)
+  const mode = opts.mode ?? {}
+  const hasMode = Object.values(mode).some((v) => v !== undefined)
+  if (hasMode && !videoPreset) throw new RenderUsageError('--duration, --orbit, --fps, --quality, --proportion and --transparent need a video or GIF preset')
+  if (videoPreset) {
+    const problems = exportModeProblems(videoPreset, mode)
+    if (problems.length > 0) throw new RenderUsageError(problems.join('; '))
+    applyExportMode(videoPreset, mode)
+  }
+  if (opts.time !== undefined && videoPreset) throw new RenderUsageError('--time only applies to image presets')
   const target = resolveTarget(ws, index, opts.target, opts.cwd, opts.scene === true)
-  if (videoPreset && target.kind !== 'scene') {
-    throw new RenderUsageError(`Video presets need a scene; "${target.id}" is an object`)
-  }
-  if (opts.time !== undefined) {
-    if (target.kind !== 'scene') throw new RenderUsageError(`--time needs a scene; "${target.id}" is an object`)
-    if (videoPreset) throw new RenderUsageError('--time only applies to image presets')
-  }
   const fileName = videoPreset
     ? videoFileName(target.id, videoPreset.id, videoPreset.container)
     : renderFileName(target.id, imagePreset!.id, imagePreset!.format)
@@ -216,6 +223,7 @@ export async function runRender(opts: RenderOptions): Promise<RenderOutcome> {
     const query = new URLSearchParams({ render: target.path, preset: (imagePreset ?? videoPreset!).id })
     if (opts.camera) query.set('camera', opts.camera)
     if (opts.time !== undefined) query.set('time', String(opts.time))
+    if (videoPreset) for (const [k, v] of Object.entries(exportModeToQuery(mode))) query.set(k, v)
     const url = `${dev.url.replace(/\/$/, '')}/?${query.toString()}`
     const isVideo = videoPreset !== undefined
     let result
