@@ -2,13 +2,24 @@ import { parseArgs as nodeParseArgs } from 'node:util'
 import { runDev } from './commands/dev.js'
 import { runInit } from './commands/init.js'
 import { runValidate } from './commands/validate.js'
+import {
+  CAMERA_NAMES,
+  ChromiumNotFoundError,
+  RenderUsageError,
+  presetIdList,
+  runRender,
+  type CameraPresetName,
+} from './commands/render.js'
+import { getRenderPreset } from '@zee-tool/engine'
 import { WorkspaceNotFoundError } from './workspace/paths.js'
 
 export const CLI_VERSION = '0.0.0'
-export { runInit, runDev, runValidate }
+export { runInit, runDev, runValidate, runRender }
 
 export interface ParsedArgs {
-  command: 'init' | 'dev' | 'validate' | 'help'
+  command: 'init' | 'dev' | 'validate' | 'render' | 'help'
+  /** Positionals after the command. */
+  args: string[]
   options: Record<string, string | boolean>
 }
 
@@ -22,13 +33,17 @@ export function parseArgs(argv: string[]): ParsedArgs {
       open: { type: 'boolean' },
       force: { type: 'boolean' },
       eject: { type: 'boolean' },
+      preset: { type: 'string' },
+      out: { type: 'string' },
+      camera: { type: 'string' },
+      software: { type: 'boolean' },
     },
   })
   const cmd = positionals[0]
-  const command = cmd === 'init' || cmd === 'dev' || cmd === 'validate' ? cmd : 'help'
+  const command = cmd === 'init' || cmd === 'dev' || cmd === 'validate' || cmd === 'render' ? cmd : 'help'
   const options: Record<string, string | boolean> = {}
   for (const [k, v] of Object.entries(values)) if (v !== undefined) options[k] = v
-  return { command, options }
+  return { command, args: command === 'help' ? [] : positionals.slice(1), options }
 }
 
 const USAGE = `Usage: zee-tool <command> [options]
@@ -37,10 +52,15 @@ Commands:
   init   Create a zee/ workspace in the current directory
   dev    Start the Zee Tool app for a workspace
   validate  Check every object file in the workspace
+  render <id|path>  Render an object to an image headlessly (needs Chromium)
 
 Options:
-  --workspace <path>  Workspace folder (dev, validate)
-  --port <n>          Port (dev, default 3002)
+  --workspace <path>  Workspace folder (dev, validate, render)
+  --port <n>          Port, 1-65535 (dev, default 3002)
+  --preset <id>       Render preset, e.g. instagram-post, hd (render, required)
+  --out <file>        Output file (render, default zee/renders/<id>-<preset>.<ext>)
+  --camera <name>     front|back|left|right|top|bottom|iso (render)
+  --software          Use software (SwiftShader) rendering (render)
   --open              Open the browser (dev)
   --force             Overwrite an existing zee/ (init)
   --eject             Reserved for a later phase (init)
@@ -57,6 +77,13 @@ export async function main(argv: string[]): Promise<number> {
       return 2
     }
     const { command, options } = parsed
+    if (typeof options.port === 'string') {
+      const n = Number(options.port)
+      if (!/^\d+$/.test(options.port) || !Number.isInteger(n) || n < 1 || n > 65535) {
+        console.error(`Invalid --port "${options.port}": expected an integer from 1 to 65535`)
+        return 2
+      }
+    }
     if (command === 'help') {
       console.log(USAGE)
       return 0
@@ -80,6 +107,38 @@ export async function main(argv: string[]): Promise<number> {
       console.log(`OK: ${result.objects} objects`)
       return 0
     }
+    if (command === 'render') {
+      const target = parsed.args[0]
+      if (target === undefined) {
+        console.error('Missing <id|path>. Usage: zee-tool render <id|path> --preset <id>')
+        return 2
+      }
+      const presetId = options.preset
+      if (typeof presetId !== 'string') {
+        console.error(`Missing --preset. Valid presets: ${presetIdList()}`)
+        return 2
+      }
+      if (!getRenderPreset(presetId)) {
+        console.error(`Unknown preset "${presetId}". Valid presets: ${presetIdList()}`)
+        return 2
+      }
+      const camera = options.camera
+      if (typeof camera === 'string' && !(CAMERA_NAMES as readonly string[]).includes(camera)) {
+        console.error(`Unknown camera "${camera}". Valid cameras: ${CAMERA_NAMES.join(', ')}`)
+        return 2
+      }
+      const r = await runRender({
+        cwd: process.cwd(),
+        workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
+        target,
+        preset: presetId,
+        out: typeof options.out === 'string' ? options.out : undefined,
+        camera: typeof camera === 'string' ? (camera as CameraPresetName) : undefined,
+        software: options.software === true,
+      })
+      console.log(`Rendered ${r.file} (${r.width}×${r.height})`)
+      return 0
+    }
     const { url } = await runDev({
       cwd: process.cwd(),
       workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
@@ -89,7 +148,7 @@ export async function main(argv: string[]): Promise<number> {
     console.log(`Zee Tool running at ${url}`)
     return 0 // the dev server keeps the process alive until interrupted
   } catch (err) {
-    if (err instanceof WorkspaceNotFoundError) {
+    if (err instanceof WorkspaceNotFoundError || err instanceof RenderUsageError || err instanceof ChromiumNotFoundError) {
       console.error(err.message)
       return 2
     }
