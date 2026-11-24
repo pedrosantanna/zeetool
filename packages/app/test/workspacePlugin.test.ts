@@ -115,7 +115,13 @@ describe('workspacePlugin', () => {
     const received = new Promise<{ at: number; data: { type: string; path: string } }>((resolve) => {
       ws0.addEventListener('message', (m) => {
         const msg = JSON.parse(String(m.data)) as { event?: string; data?: { type: string; path: string } }
-        if (msg.event === 'zee:workspace' && msg.data?.type === 'object-changed') {
+        // fsevents may still deliver late events for files written before the watch started
+        // (alpha/beta from beforeEach), so wait for the one this test writes.
+        if (
+          msg.event === 'zee:workspace' &&
+          msg.data?.type === 'object-changed' &&
+          msg.data.path === 'objects/delta.object.json'
+        ) {
           resolve({ at: Date.now(), data: msg.data })
         }
       })
