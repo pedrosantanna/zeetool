@@ -8,6 +8,7 @@ import {
   type SceneReport,
 } from '@zee-tool/engine/stage'
 import { setObjectOptions } from './viewportFraming'
+import { useStageFit } from './useStageFit'
 import { isModuleMaterial, type ObjectFile } from '@zee-tool/engine'
 import { objectBaseUrl } from '../workspace/client'
 import { fileStateOf, type ObjectState, type ObjectTab, type OpenTab } from '../state/tabs'
@@ -203,7 +204,6 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
     host.prepend(canvas)
     let disposed = false
     let created: Stage | null = null
-    let observer: ResizeObserver | null = null
     setStageError(null)
     Stage.create({ canvas })
       .then((s) => {
@@ -212,10 +212,7 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
           return
         }
         created = s
-        const fit = () => s.resize(host.clientWidth * scaleRef.current, host.clientHeight * scaleRef.current)
-        fit()
-        observer = new ResizeObserver(fit)
-        observer.observe(host)
+        s.resize(host.clientWidth * scaleRef.current, host.clientHeight * scaleRef.current)
         setStage(s)
         register(path, s)
       })
@@ -225,7 +222,6 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
     return () => {
       disposed = true
       request.current++
-      observer?.disconnect()
       if (created) {
         register(path, null)
         created.dispose()
@@ -260,10 +256,8 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
     stage?.setProjection(projection)
   }, [stage, projection])
 
-  useEffect(() => {
-    const host = hostRef.current
-    if (stage && host) stage.resize(host.clientWidth * renderScale, host.clientHeight * renderScale)
-  }, [stage, renderScale])
+  // Host size → drawing buffer; deferred while a panel opens or closes (see useStageFit).
+  useStageFit(stage ? hostRef.current : null, stage, renderScale)
 
   // Object → stage. Same mesh as last loaded: re-apply the transform, and the materials when they
   // changed; a rig, deformer or animation change goes through `setObject` again (the Stage keeps the

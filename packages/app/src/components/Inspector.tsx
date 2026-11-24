@@ -35,8 +35,11 @@ function readTab(): InspectorTab {
  */
 export function Inspector({ title, subtitle, tabs, emptyMessage = 'Select an object to see its properties.', notices }: InspectorProps) {
   const [tab, setTabState] = useState<InspectorTab>(readTab)
+  /** The content fades in on a tab switch, never on first paint or when the asset changes. */
+  const [switched, setSwitched] = useState(false)
   const setTab = (t: InspectorTab) => {
     setTabState(t)
+    setSwitched(true)
     writePref(TAB_KEY, t)
   }
   return (
@@ -54,7 +57,14 @@ export function Inspector({ title, subtitle, tabs, emptyMessage = 'Select an obj
         <>
           <Tabs label="Inspector" value={tab} onChange={setTab} tabs={TABS} className="shrink-0" />
           <ScrollFade className="min-h-0 flex-1">
-            <div role="tabpanel" aria-label={TABS.find((t) => t.value === tab)!.label} data-testid={`inspector-panel-${tab}`} data-tab={tab}>
+            <div
+              key={tab}
+              role="tabpanel"
+              aria-label={TABS.find((t) => t.value === tab)!.label}
+              data-testid={`inspector-panel-${tab}`}
+              data-tab={tab}
+              className={switched ? 'zee-tab-in' : undefined}
+            >
               {tabs[tab]}
             </div>
           </ScrollFade>

@@ -84,6 +84,7 @@ A material may be a node graph instead of a preset or module: `{ "id", "graph": 
 
 - **Home** is the first tab. It lists every asset as a card with a thumbnail, grouped as Scenes, Objects and Characters, with a search box (name or id) and a sort (name or recent change). Clicking a card opens it in a tab.
 - **Inventory** is the left panel with the same assets. Files appear and disappear as the agent writes them: a file watcher reloads the tab.
+- **Creating and importing happen only through you, the agent.** The app has no New or Import button: write the files (`zee-object`, `zee-scene`, `zee-character`) and they appear in Home and the Library live. The empty states tell the human to ask their agent.
 - **Tabs**: one per open object or scene; only the active one renders. Middle-click or Cmd/Ctrl+W closes a tab.
 - **Drawer** (right) holds Figma-style sections for the selection (transform, material, animation, deformers). **Timeline** (bottom) shows when the selection animates.
 - Every edit the human makes is written back to the same JSON file, so re-read the file before editing it. Nothing lives only in memory.

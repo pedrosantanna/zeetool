@@ -41,7 +41,7 @@ function ToastViewport() {
               toast={t}
               className={cx(
                 'flex items-start gap-2.5 rounded-control border border-line bg-card px-3 py-2.5 text-body text-fg shadow-popover outline-none',
-                'transition-[opacity,translate] duration-180 ease-zee data-ending-style:translate-y-2 data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0',
+                'transition-[opacity,translate,scale] duration-(--zee-motion-toast) ease-(--zee-ease-enter) data-ending-style:translate-y-2 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-(--zee-motion-toast-exit) data-ending-style:ease-(--zee-ease-exit) data-starting-style:translate-y-2 data-starting-style:opacity-0',
               )}
             >
               {ICON[type] && <span className="mt-px flex">{ICON[type]}</span>}

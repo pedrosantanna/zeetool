@@ -20,6 +20,8 @@ import {
 } from '@zee-tool/engine'
 import type { RenderResult, VideoResult } from '@zee-tool/engine/stage'
 import { FIELD_CLASS, FIELD_INPUT_CLASS } from './ParamField'
+import { DIALOG_BACKDROP_MOTION_CLASS, DIALOG_MOTION_CLASS, POPUP_MOTION_CLASS } from '../ui/popup'
+import { cx } from '../ui/theme'
 
 export interface RenderDialogProps {
   open: boolean
@@ -336,8 +338,8 @@ export function RenderDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[420px] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-md border border-border bg-panel p-4 text-foreground shadow-2xl outline-none">
+        <Dialog.Backdrop className={cx('fixed inset-0 z-40 bg-black/50', DIALOG_BACKDROP_MOTION_CLASS)} />
+        <Dialog.Popup className={cx('fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[420px] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-md border border-border bg-panel p-4 text-foreground shadow-2xl outline-none', DIALOG_MOTION_CLASS)}>
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-[13px] font-semibold">
               {activeMode === 'image' ? 'Render image' : activeMode === 'video' ? 'Render video' : 'Render GIF'}
@@ -401,7 +403,7 @@ export function RenderDialog({
                   </Select.Trigger>
                   <Select.Portal>
                     <Select.Positioner sideOffset={4} className="z-[60]">
-                      <Select.Popup className="max-h-72 min-w-[var(--anchor-width)] overflow-y-auto rounded-sm bg-panel-raised py-1 text-foreground shadow-lg ring-1 ring-border outline-none">
+                      <Select.Popup className={cx('max-h-72 min-w-[var(--anchor-width)] overflow-y-auto rounded-sm bg-panel-raised py-1 text-foreground shadow-lg ring-1 ring-border outline-none', POPUP_MOTION_CLASS)}>
                         <Select.List>
                           {(activeMode === 'gif' ? [{ id: 'gif' as const, label: 'GIF' }] : VIDEO_GROUPS).map((g) => (
                             <Select.Group key={g.id}>
@@ -499,7 +501,7 @@ export function RenderDialog({
               </Select.Trigger>
               <Select.Portal>
                 <Select.Positioner sideOffset={4} className="z-[60]">
-                  <Select.Popup className="max-h-72 min-w-[var(--anchor-width)] overflow-y-auto rounded-sm bg-panel-raised py-1 text-foreground shadow-lg ring-1 ring-border outline-none">
+                  <Select.Popup className={cx('max-h-72 min-w-[var(--anchor-width)] overflow-y-auto rounded-sm bg-panel-raised py-1 text-foreground shadow-lg ring-1 ring-border outline-none', POPUP_MOTION_CLASS)}>
                     <Select.List>
                       {GROUPS.map((g) => (
                         <Select.Group key={g.id}>
@@ -568,7 +570,7 @@ export function RenderDialog({
                 </Tooltip.Trigger>
                 <Tooltip.Portal>
                   <Tooltip.Positioner side="right" sideOffset={6} className="z-[70]">
-                    <Tooltip.Popup className="rounded-sm bg-panel-raised px-2 py-1 text-[11px] text-foreground shadow-lg ring-1 ring-border">
+                    <Tooltip.Popup className={cx('rounded-sm bg-panel-raised px-2 py-1 text-[11px] text-foreground shadow-lg ring-1 ring-border', POPUP_MOTION_CLASS)}>
                       JPG has no alpha channel
                     </Tooltip.Popup>
                   </Tooltip.Positioner>

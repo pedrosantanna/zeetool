@@ -154,13 +154,115 @@
   --zee-duration-slow: 180ms;
   --zee-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --zee-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /*
+   * Opening and closing of interface panels (Apple-like: a fast start that settles softly). Only
+   * transform, opacity, clip-path and a disclosure's grid rows animate; exits run a little faster.
+   * `src/ui/motion.ts` reads the panel values for the side columns, top bar, timeline and canvas.
+   */
+  --zee-ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
+  --zee-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
+  --zee-motion-panel: 240ms; /* library, inspector, top bar, timeline, the canvas card following them */
+  --zee-motion-panel-exit: 200ms;
+  --zee-motion-disclosure: 220ms; /* PanelSection, Disclosure */
+  --zee-motion-disclosure-exit: 180ms;
+  --zee-motion-popup: 180ms; /* menus, selects, popovers, the shortcut sheet */
+  --zee-motion-popup-exit: 160ms;
+  --zee-motion-dialog: 220ms; /* Render, Export */
+  --zee-motion-dialog-exit: 180ms;
+  --zee-motion-tooltip: 160ms;
+  --zee-motion-toast: 240ms;
+  --zee-motion-toast-exit: 200ms;
+  --zee-motion-tab: 180ms; /* inspector tab content */
 }
 
+/* Reduced motion: layout motion is instant (motion.ts checks the same query); popups keep an
+   opacity-only fade; disclosures snap open. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --zee-duration-fast: 0ms;
     --zee-duration: 0ms;
     --zee-duration-slow: 0ms;
+    --zee-motion-panel: 0ms;
+    --zee-motion-panel-exit: 0ms;
+    --zee-motion-disclosure: 0ms;
+    --zee-motion-disclosure-exit: 0ms;
+    --zee-motion-tab: 0ms;
+  }
+  [data-starting-style],
+  [data-ending-style] {
+    scale: none !important;
+    translate: none !important;
+  }
+  .zee-fade-in {
+    animation-name: zee-opacity-in;
+  }
+}
+
+@keyframes zee-opacity-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Inspector tab switch: the new tab's content fades up 2 px. Not on first paint (see Inspector). */
+@keyframes zee-tab-in {
+  from {
+    opacity: 0;
+    translate: 0 2px;
+  }
+}
+@utility zee-tab-in {
+  animation: zee-tab-in var(--zee-motion-tab) var(--zee-ease-enter) backwards;
+}
+
+/* A small control that appears in place (the canvas "Show interface" button). */
+@keyframes zee-fade-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@utility zee-fade-in {
+  animation: zee-fade-in var(--zee-motion-popup) var(--zee-ease-enter) backwards;
+}
+
+/*
+ * Disclosure height without animating height: the panel is a one-row grid whose row goes 0fr → 1fr
+ * (its child clips). Base UI sets data-starting-style / data-ending-style while it opens and closes.
+ */
+@utility zee-disclosure {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition-property: grid-template-rows, opacity;
+  transition-duration: var(--zee-motion-disclosure);
+  transition-timing-function: var(--zee-ease-enter);
+  &[data-starting-style],
+  &[data-ending-style] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  &[data-ending-style] {
+    transition-duration: var(--zee-motion-disclosure-exit);
+    transition-timing-function: var(--zee-ease-exit);
+  }
+  & > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+/* Popups (menus, selects, popovers, tooltips, dialogs, toasts) enter and leave on these tokens. */
+@utility zee-popup-motion {
+  transition-property: opacity, scale, translate;
+  transition-duration: var(--zee-motion-popup);
+  transition-timing-function: var(--zee-ease-enter);
+  &[data-ending-style] {
+    transition-duration: var(--zee-motion-popup-exit);
+    transition-timing-function: var(--zee-ease-exit);
+  }
+  &[data-instant] {
+    transition-duration: 0ms;
   }
 }
 

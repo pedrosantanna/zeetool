@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Collapsible } from '@base-ui/react/collapsible'
 import type { ObjectIndexEntry, SceneIndexEntry } from '@zee-tool/engine'
 import { basenameOf } from '../state/tabs'
 import type { ThumbState } from '../home/ThumbnailCache'
@@ -17,10 +18,6 @@ export interface LibraryProps {
   /** Opens an object tab. */
   onOpen(path: string): void
   onOpenScene(path: string): void
-  /** Creates a scene from the typed name; rejects with a message to show. */
-  onNewScene(name: string): Promise<void>
-  /** Creates a character object from the typed name; rejects with a message to show. */
-  onNewCharacter(name: string): Promise<void>
   /** True while a scene tab is active (enables "Add to scene" on object rows). */
   canAddToScene: boolean
   onAddToScene(entry: ObjectIndexEntry): void
@@ -36,13 +33,12 @@ function matches(query: string, name: string | null, id: string | null, path: st
 }
 
 /**
- * Left column: every scene, character, illustration and object in the workspace, with thumbnails,
- * a filter field and per-group "new" actions. Groups collapse (remembered per group).
+ * Left column: every scene, character, illustration and object in the workspace, with thumbnails and
+ * a filter field. Groups collapse (remembered per group). Nothing is created here: the user's agent
+ * writes the files and they appear live, so the empty states point there.
  */
 export function Library(props: LibraryProps) {
   const { connection, entries, scenes, selectedPath, onOpen, thumbs = {} } = props
-  const [naming, setNaming] = useState(false)
-  const [namingCharacter, setNamingCharacter] = useState(false)
   const [query, setQuery] = useState('')
 
   const connected = connection === 'connected'
@@ -119,33 +115,9 @@ export function Library(props: LibraryProps) {
       </div>
       <ScrollFade className="min-h-0 flex-1">
         <div className="flex flex-col gap-1 px-2 pb-4">
-          <Group
-            id="scenes"
-            title="Scenes"
-            count={connected ? shownScenes.length : null}
-            actions={
-              <IconButton
-                size="sm"
-                data-testid="inventory-new-scene"
-                label="New scene"
-                disabled={!connected}
-                onClick={() => setNaming(true)}
-                icon={<IconPlus size={14} />}
-              />
-            }
-          >
+          <Group id="scenes" title="Scenes" count={connected ? shownScenes.length : null}>
             {connection === 'loading' && <Skeleton label="Loading scenes" />}
-            {connected && naming && (
-              <NewNameField
-                testId="inventory-new-scene-name"
-                label="New scene name"
-                placeholder="Scene name"
-                icon={<IconScene size={14} />}
-                onCreate={props.onNewScene}
-                onDone={() => setNaming(false)}
-              />
-            )}
-            {connected && scenes.length === 0 && !naming && <Empty>No scenes yet. Use + to create one.</Empty>}
+            {connected && scenes.length === 0 && <Empty testId="library-empty-scenes">No scenes yet. Ask your agent to create one.</Empty>}
             {connected && shownScenes.length > 0 && (
               <ul aria-label="Scenes" className="m-0 flex list-none flex-col p-0">
                 {shownScenes.map((entry) => {
@@ -180,33 +152,9 @@ export function Library(props: LibraryProps) {
             )}
           </Group>
 
-          <Group
-            id="characters"
-            title="Characters"
-            count={connected ? characterEntries.length : null}
-            actions={
-              <IconButton
-                size="sm"
-                data-testid="inventory-new-character"
-                label="New character"
-                disabled={!connected}
-                onClick={() => setNamingCharacter(true)}
-                icon={<IconPlus size={14} />}
-              />
-            }
-          >
-            {connected && namingCharacter && (
-              <NewNameField
-                testId="inventory-new-character-name"
-                label="New character name"
-                placeholder="Character name"
-                icon={<IconCharacter size={14} />}
-                onCreate={props.onNewCharacter}
-                onDone={() => setNamingCharacter(false)}
-              />
-            )}
-            {connected && !namingCharacter && characterEntries.length === 0 && !filtering && (
-              <Empty>Use + to generate a character. It is saved as an object.</Empty>
+          <Group id="characters" title="Characters" count={connected ? characterEntries.length : null}>
+            {connected && characterEntries.length === 0 && !filtering && (
+              <Empty testId="library-empty-characters">No characters yet. Ask your agent to generate one.</Empty>
             )}
             {connected && characterEntries.length > 0 && (
               <ul aria-label="Characters" className="m-0 flex list-none flex-col p-0">
@@ -226,11 +174,8 @@ export function Library(props: LibraryProps) {
           <Group id="objects" title="Objects" count={connected ? objectEntries.length : null}>
             {connection === 'loading' && <Skeleton label="Loading objects" />}
             {connection === 'disconnected' && <Empty>No workspace connected.</Empty>}
-            {connected && entries.length === 0 && (
-              <Empty>
-                No objects yet. Add a <code className="font-mono text-fg">*.object.json</code> under{' '}
-                <code className="font-mono text-fg">zee/objects/</code>.
-              </Empty>
+            {connected && objectEntries.length === 0 && !filtering && (
+              <Empty testId="library-empty-objects">No objects yet. Ask your agent to model one.</Empty>
             )}
             {connected && objectEntries.length > 0 && (
               <ul aria-label="Objects" className="m-0 flex list-none flex-col p-0">
@@ -247,32 +192,28 @@ export function Library(props: LibraryProps) {
   )
 }
 
-function Group({ id, title, count, actions, children }: { id: string; title: string; count: number | null; actions?: ReactNode; children: ReactNode }) {
+function Group({ id, title, count, children }: { id: string; title: string; count: number | null; children: ReactNode }) {
   const key = `zee.ui.library.${id}`
   const [open, setOpen] = useState(() => readPref(key, true))
-  const toggle = () => {
-    setOpen(!open)
-    writePref(key, !open)
+  const onOpenChange = (next: boolean) => {
+    setOpen(next)
+    writePref(key, next)
   }
   return (
-    <div className="flex flex-col pt-2">
+    <Collapsible.Root open={open} onOpenChange={onOpenChange} className="flex flex-col pt-2">
       <header className="flex h-7 shrink-0 items-center gap-1 pr-0.5 pl-1">
         <h3 className="m-0 min-w-0 flex-1 text-label font-medium text-fg-muted">
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={toggle}
-            className="group/g -mx-1 flex items-center gap-1 rounded-inner px-1 py-0.5 text-left zee-focus hover:text-fg"
-          >
-            <IconChevronDown size={12} className={cx('text-fg-subtle transition-transform duration-150 ease-zee', !open && '-rotate-90')} />
+          <Collapsible.Trigger className="group/g -mx-1 flex items-center gap-1 rounded-inner px-1 py-0.5 text-left zee-focus hover:text-fg">
+            <IconChevronDown size={12} className="-rotate-90 text-fg-subtle transition-transform duration-150 ease-zee group-data-panel-open/g:rotate-0" />
             {title}
-          </button>
+          </Collapsible.Trigger>
         </h3>
         {count !== null && <span className="text-label text-fg-subtle zee-numeric">{count}</span>}
-        {actions}
       </header>
-      {open && children}
-    </div>
+      <Collapsible.Panel className="zee-disclosure">
+        <div>{children}</div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   )
 }
 
@@ -288,8 +229,12 @@ function Thumb({ state, icon }: { state: ThumbState | undefined; icon: ReactNode
   )
 }
 
-function Empty({ children }: { children: ReactNode }) {
-  return <p className="m-0 px-2 py-1.5 text-label text-fg-muted">{children}</p>
+function Empty({ testId, children }: { testId?: string; children: ReactNode }) {
+  return (
+    <p data-testid={testId} className="m-0 px-2 py-1.5 text-label text-fg-muted">
+      {children}
+    </p>
+  )
 }
 
 function Skeleton({ label }: { label: string }) {
@@ -316,79 +261,5 @@ function ErrorBadge({ error }: { error: string }) {
     >
       !
     </span>
-  )
-}
-
-/** Inline name field for a new scene or character: Enter creates, Escape (or leaving it empty) cancels. */
-export function NewNameField({
-  testId,
-  label,
-  placeholder,
-  icon,
-  onCreate,
-  onDone,
-  className,
-}: {
-  testId: string
-  label: string
-  placeholder: string
-  icon: ReactNode
-  onCreate(name: string): Promise<void>
-  onDone(): void
-  className?: string
-}) {
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const submit = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      await onCreate(trimmed)
-      onDone()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className={cx('py-1', className)}>
-      <div className="flex h-8 items-center gap-2 rounded-control border border-line-strong bg-card px-2.5 text-fg-subtle shadow-xs">
-        {icon}
-        <input
-          autoFocus
-          aria-label={label}
-          data-testid={testId}
-          placeholder={placeholder}
-          autoComplete="off"
-          spellCheck={false}
-          value={name}
-          disabled={busy}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              void submit()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              onDone()
-            }
-          }}
-          onBlur={() => {
-            if (!name.trim()) onDone()
-          }}
-          className="h-full min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-fg-subtle"
-        />
-      </div>
-      {error && (
-        <p role="alert" className="m-0 mt-1 text-label break-words text-danger">
-          {error}
-        </p>
-      )}
-    </div>
   )
 }

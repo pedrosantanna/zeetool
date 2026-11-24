@@ -4,7 +4,7 @@ import { Card, CardGrid, type CardOption } from './Card'
 import { Chip, ChipGroup } from './Chip'
 import { ColorPicker, ColorSwatch } from './ColorSwatch'
 import { Disclosure } from './Disclosure'
-import { ICONS, IconCamera, IconChevronDown, IconCube, IconExport, IconFrame, IconMaximize, IconMore, IconMove, IconPause, IconPlay, IconPlus, IconRedo, IconRender, IconRotate, IconScale, IconSearch, IconSelect, IconUndo } from './icons'
+import { ICONS, IconCamera, IconChevronDown, IconCube, IconExport, IconFrame, IconMaximize, IconMore, IconMove, IconPause, IconPlay, IconRedo, IconRender, IconRotate, IconScale, IconSearch, IconSelect, IconUndo } from './icons'
 import { Kbd } from './Kbd'
 import { Menu } from './Menu'
 import { OverlayPill, PillDivider, ShortcutSheet, StatusDot } from './Overlay'
@@ -155,7 +155,7 @@ function LibraryMock() {
     { heading: 'Objects', icon: <IconCube size={14} />, items: ['CSG Bracket', 'Sample Cube', 'Toon Torus', 'Twisted column'] },
   ]
   return (
-    <Panel variant="sidebar" title="Library" actions={<IconButton size="sm" label="New" shortcut={['⌘', 'N']} icon={<IconPlus size={14} />} />} className="w-[232px] shrink-0">
+    <Panel variant="sidebar" title="Library" className="w-[232px] shrink-0">
       <div className="flex flex-col gap-4 px-2 pb-3">
         {groups.map((g) => (
           <div key={g.heading} className="flex flex-col">
@@ -447,11 +447,11 @@ function Buttons() {
         </Cell>
         <Cell label="Menu">
           <Menu
-            trigger={<Button trailing={<IconChevronDown size={14} />} icon={<IconPlus size={14} />}>New</Button>}
+            trigger={<Button trailing={<IconChevronDown size={14} />} icon={<IconCamera size={14} />}>View</Button>}
             items={[
-              { heading: 'Create' },
-              { label: 'Scene', icon: <IconFrame size={14} />, shortcut: ['⌘', 'N'] },
-              { label: 'Object', icon: <IconCube size={14} /> },
+              { heading: 'Camera' },
+              { label: 'Frame selection', icon: <IconFrame size={14} />, shortcut: 'F' },
+              { label: 'Front', icon: <IconCube size={14} />, shortcut: '1' },
               { separator: true },
               { label: 'Show grid', checked: true },
               { label: 'Delete', danger: true },

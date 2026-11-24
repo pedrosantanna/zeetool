@@ -45,8 +45,10 @@ export function Disclosure({ label, summary, children, defaultOpen = false, open
         <span className="flex-1 truncate">{label}</span>
         {summary != null && <span className="text-fg-subtle zee-numeric">{summary}</span>}
       </Collapsible.Trigger>
-      <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-180 ease-zee data-ending-style:h-0 data-starting-style:h-0">
-        <div className={cx('flex flex-col gap-2.5 pt-1.5 pb-1')}>{children}</div>
+      <Collapsible.Panel className="zee-disclosure">
+        <div>
+          <div className={cx('flex flex-col gap-2.5 pt-1.5 pb-1')}>{children}</div>
+        </div>
       </Collapsible.Panel>
     </Collapsible.Root>
   )

@@ -3,6 +3,7 @@ import { Stage, type SceneReport } from '@zee-tool/engine/stage'
 import type { SceneFile } from '@zee-tool/engine'
 import { fetchObject, objectBaseUrl } from '../workspace/client'
 import type { SceneTab } from '../state/tabs'
+import { useStageFit } from '../components/useStageFit'
 
 /** How long an inactive tab keeps its Stage (stopped) before releasing GPU resources (same as object tabs). */
 const INACTIVE_DISPOSE_MS = 60_000
@@ -67,7 +68,6 @@ export function SceneViewport(props: SceneViewportProps) {
     host.prepend(canvas)
     let disposed = false
     let created: Stage | null = null
-    let observer: ResizeObserver | null = null
     setStageError(null)
     Stage.create({ canvas })
       .then((s) => {
@@ -76,13 +76,8 @@ export function SceneViewport(props: SceneViewportProps) {
           return
         }
         created = s
-        const fit = () => {
-          const k = latest.current.renderScale ?? 1
-          s.resize(host.clientWidth * k, host.clientHeight * k)
-        }
-        fit()
-        observer = new ResizeObserver(fit)
-        observer.observe(host)
+        const k = latest.current.renderScale ?? 1
+        s.resize(host.clientWidth * k, host.clientHeight * k)
         setStage(s)
         register(path, s)
       })
@@ -92,7 +87,6 @@ export function SceneViewport(props: SceneViewportProps) {
     return () => {
       disposed = true
       request.current++
-      observer?.disconnect()
       if (created) {
         register(path, null)
         created.dispose()
@@ -121,10 +115,8 @@ export function SceneViewport(props: SceneViewportProps) {
     return () => clearTimeout(timer)
   }, [active, stage])
 
-  useEffect(() => {
-    const host = hostRef.current
-    if (stage && host) stage.resize(host.clientWidth * renderScale, host.clientHeight * renderScale)
-  }, [stage, renderScale])
+  // Host size → drawing buffer; deferred while a panel opens or closes (see useStageFit).
+  useStageFit(stage ? hostRef.current : null, stage, renderScale)
 
   // No setProjection here: the Stage applies the file camera's projection (the O key edits it).
 

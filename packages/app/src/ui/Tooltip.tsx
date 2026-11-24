@@ -31,7 +31,7 @@ export function Tooltip({ children, content, shortcut, side = 'bottom', delay }:
       <BaseTooltip.Trigger render={children} delay={delay} />
       <BaseTooltip.Portal container={container}>
         <BaseTooltip.Positioner side={side} sideOffset={6} className="z-50">
-          <BaseTooltip.Popup className="flex origin-(--transform-origin) items-center gap-2 rounded-inner bg-primary px-2 py-1 text-label font-medium text-primary-fg shadow-popover transition-[opacity,transform] duration-120 ease-zee data-ending-style:scale-95 data-ending-style:opacity-0 data-instant:transition-none data-starting-style:scale-95 data-starting-style:opacity-0">
+          <BaseTooltip.Popup className="flex origin-(--transform-origin) items-center gap-2 rounded-inner bg-primary px-2 py-1 text-label font-medium text-primary-fg shadow-popover transition-[opacity,scale] duration-(--zee-motion-tooltip) ease-(--zee-ease-enter) data-ending-style:scale-95 data-ending-style:opacity-0 data-instant:transition-none data-starting-style:scale-95 data-starting-style:opacity-0">
             {content}
             {shortcut && <Kbd keys={shortcut} className="-mr-1 [&>kbd]:border-transparent [&>kbd]:bg-primary-fg/15 [&>kbd]:text-primary-fg/80 [&>kbd]:shadow-none" />}
           </BaseTooltip.Popup>

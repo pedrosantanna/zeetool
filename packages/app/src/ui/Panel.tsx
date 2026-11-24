@@ -123,8 +123,10 @@ export function PanelSection({ title, actions, children, collapsible = true, def
         {header}
         {actions && <div className="-my-1 -mr-1.5 flex items-center gap-0.5">{actions}</div>}
       </div>
-      <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-180 ease-zee data-ending-style:h-0 data-starting-style:h-0">
-        <div className="flex flex-col gap-2.5 pt-3">{children}</div>
+      <Collapsible.Panel className="zee-disclosure">
+        <div>
+          <div className="flex flex-col gap-2.5 pt-3">{children}</div>
+        </div>
       </Collapsible.Panel>
     </Collapsible.Root>
   )

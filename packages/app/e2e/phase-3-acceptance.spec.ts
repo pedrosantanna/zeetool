@@ -6,10 +6,13 @@ import {
   blurInputs,
   createWorkspace,
   diffRatio,
+  expectLibraryRow,
   expectViewportRenderedSoon,
   gifFrameCount,
   gifFrameData,
+  openFromInventory,
   openRenderMode,
+  openSceneFromInventory,
   pickRenderPreset,
   readObject,
   readScene,
@@ -18,13 +21,14 @@ import {
   saveRender,
   screenshotPixels,
   startDev,
-  waitForViewportReady,
+  writeCharacter,
+  writeEmptyScene,
   type DevServer,
   type Workspace,
   showAnimations,
 } from './helpers/workspace'
 
-// The Phase 3 gate as one named test: generate a character in the UI, shape it, give it a walk loop,
+// The Phase 3 gate as one named test: the agent generates a character (it appears live), the human shapes it, give it a walk loop,
 // put it in a new scene where it walks (object default), and export a GIF twice: byte-identical, with the walk visible (RF5).
 
 let ws: Workspace
@@ -43,17 +47,15 @@ test.afterEach(async () => {
 const HERO = 'objects/walker.object.json'
 const SCENE = 'scenes/parade.scene.json'
 
-test('Phase 3 acceptance: new character → shape → walk loop → scene → deterministic GIF', async ({ page }) => {
+test('Phase 3 acceptance: agent character → shape → walk loop → scene → deterministic GIF', async ({ page }) => {
   test.setTimeout(300_000)
   await page.goto(server.url)
   await expect(page.getByTestId('tab-home')).toHaveAttribute('data-active', 'true')
 
-  // Character from the inventory.
-  await page.getByTestId('inventory-new-character').click()
-  await page.getByTestId('inventory-new-character-name').fill('Walker')
-  await page.getByTestId('inventory-new-character-name').press('Enter')
-  await expect(page.getByTestId('tab').filter({ hasText: 'Walker' })).toHaveAttribute('data-active', 'true')
-  await waitForViewportReady(page)
+  // The agent generates a character; it appears in the Library live and opens from there.
+  await writeCharacter(ws, 'walker', 'Walker')
+  await expectLibraryRow(page, HERO)
+  await openFromInventory(page, 'Walker')
   await expectViewportRenderedSoon(page)
 
   // Shape it: style and build.
@@ -76,12 +78,10 @@ test('Phase 3 acceptance: new character → shape → walk loop → scene → de
   await page.waitForTimeout(200)
   expect(diffRatio(a, await screenshotPixels(canvas))).toBeGreaterThan(0.002)
 
-  // A new scene with the walker, its instance set to walk, on a one-second loop.
-  await page.getByTestId('inventory-new-scene').click()
-  await page.getByTestId('inventory-new-scene-name').fill('Parade')
-  await page.getByTestId('inventory-new-scene-name').press('Enter')
-  await expect(page.getByTestId('tab').filter({ hasText: 'Parade' })).toHaveAttribute('data-active', 'true')
-  await waitForViewportReady(page)
+  // A new scene (written by the agent) with the walker, its instance set to walk, on a one-second loop.
+  await writeEmptyScene(ws, 'parade', 'Parade')
+  await expectLibraryRow(page, SCENE)
+  await openSceneFromInventory(page, 'Parade')
   await addToScene(page, 'Walker')
   await expect(page.getByTestId('instance-name')).toHaveText('walker')
   // The instance keeps the object default, which is the walk made active above. (Picking it explicitly in

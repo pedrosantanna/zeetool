@@ -5,10 +5,12 @@ import {
   blurInputs,
   createWorkspace,
   dragGizmoX,
+  expectLibraryRow,
   expectViewportRenderedSoon,
   gifFrameCount,
   nonBackgroundRatio,
   openRenderMode,
+  openSceneFromInventory,
   pickRenderPreset,
   primitiveObject,
   readScene,
@@ -19,13 +21,14 @@ import {
   saveRender,
   setTransformField,
   startDev,
+  writeEmptyScene,
   writeObject,
   type DevServer,
   type Workspace,
 } from './helpers/workspace'
 
-// The Phase 2 gate as one named test: a two-object looping scene built in the UI (new scene, add
-// objects, place them, key an animation) → GIF and WebM exported from the Render dialog → a PNG of
+// The Phase 2 gate as one named test: a two-object looping scene built in the UI (the agent writes an
+// empty scene; the human adds objects, places them, keys an animation) → GIF and WebM exported from the Render dialog → a PNG of
 // the same scene rendered by the CLI.
 
 let ws: Workspace
@@ -49,12 +52,10 @@ test('Phase 2 acceptance: build a looping two-object scene → export GIF and We
   await writeObject(ws, 'ball', primitiveObject('ball', 'Ball', 'sphere', [{ id: 'main', preset: 'pbr', params: {} }]))
   await page.goto(server.url)
 
-  // Build the scene in the UI.
-  await page.getByTestId('inventory-new-scene').click()
-  await page.getByTestId('inventory-new-scene-name').fill('Gate')
-  await page.getByTestId('inventory-new-scene-name').press('Enter')
-  await expect(page.getByTestId('tab').filter({ hasText: 'Gate' })).toHaveAttribute('data-active', 'true')
-  await expect(page.getByTestId('status-badge')).toHaveText(/\d+ fps/)
+  // The agent writes an empty scene; it appears live and the rest is built in the UI.
+  await writeEmptyScene(ws, 'gate', 'Gate')
+  await expectLibraryRow(page, SCENE)
+  await openSceneFromInventory(page, 'Gate')
   await addToScene(page, 'Crate')
   await expect(page.getByTestId('instance-name')).toHaveText('crate')
   await setTransformField(page, 'position-x', -1.2)

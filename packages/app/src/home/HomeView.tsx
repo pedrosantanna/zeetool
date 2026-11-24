@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ObjectIndexEntry, SceneIndexEntry } from '@zee-tool/engine'
-import { NewNameField, type Connection } from '../components/Library'
+import type { Connection } from '../components/Library'
 import type { ThumbState, ThumbnailDeps } from './ThumbnailCache'
 import { HOME_FILTERS, assetLabel, categoryOf, filterAssets, filterByCategory, sortAssets, type HomeAsset, type HomeFilter, type HomeSort } from './model'
 import { useThumbnails, type Thumbnails } from './useThumbnails'
-import { Button, ChipGroup, IconCharacter, IconChevronDown, IconPlus, IconScene, IconSearch, Menu, Select, cx } from '../ui'
+import { ChipGroup, IconSearch, Select, cx } from '../ui'
 
 export interface HomeViewProps {
   connection: Connection
@@ -14,9 +14,6 @@ export interface HomeViewProps {
   active: boolean
   onOpenObject(path: string): void
   onOpenScene(path: string): void
-  /** Creates a scene / character from a typed name (the New menu); omitted hides the menu. */
-  onNewScene?(name: string): Promise<void>
-  onNewCharacter?(name: string): Promise<void>
   /** Thumbnails owned by the app (shared with the Library). Omitted: this view runs its own queue. */
   shared?: Thumbnails
   /** Test seam: thumbnail I/O for the view's own queue. */
@@ -37,7 +34,10 @@ const SECTIONS: { category: Exclude<HomeFilter, 'all'>; title: string }[] = [
   { category: 'object', title: 'Objects' },
 ]
 
-/** The pinned Home tab: a gallery of every asset with thumbnails, kind filters, search and a New menu. */
+/**
+ * The pinned Home tab: a gallery of every asset with thumbnails, kind filters and search. Assets are made by
+ * the user's agent (it writes files into `zee/`), so there is no New menu; the empty state says how.
+ */
 export function HomeView(props: HomeViewProps) {
   const { connection, entries, scenes, active, onOpenObject, onOpenScene, shared, thumbnails } = props
   const own = useThumbnails({ connection, entries, scenes, deps: thumbnails, enabled: !shared })
@@ -45,7 +45,6 @@ export function HomeView(props: HomeViewProps) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<HomeSort>('name')
   const [filter, setFilter] = useState<HomeFilter>('all')
-  const [creating, setCreating] = useState<'scene' | 'character' | null>(null)
 
   const assets = useMemo<HomeAsset[]>(
     () => [
@@ -72,7 +71,8 @@ export function HomeView(props: HomeViewProps) {
     return c
   }, [searched])
   const connected = connection === 'connected'
-  const canCreate = connected && (props.onNewScene !== undefined || props.onNewCharacter !== undefined)
+  /** An empty workspace hides search and filters: there is nothing to narrow down yet. */
+  const empty = connected && assets.length === 0
 
   return (
     <div
@@ -84,66 +84,44 @@ export function HomeView(props: HomeViewProps) {
       <div className="flex shrink-0 flex-col gap-4 px-8 pt-7 pb-4">
         <div className="flex items-center gap-3">
           <h1 className="m-0 flex-1 text-heading font-semibold tracking-tight">Home</h1>
-          <label className="flex h-8 w-64 items-center gap-2 rounded-control border border-line bg-card px-2.5 text-fg-subtle shadow-xs zee-transition focus-within:border-line-strong">
-            <IconSearch size={14} />
-            <input
-              type="search"
-              data-testid="home-search"
-              aria-label="Search assets"
-              placeholder="Search by name or id"
-              autoComplete="off"
-              spellCheck={false}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="h-full min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-fg-subtle"
-            />
-          </label>
-          {canCreate && (
-            <Menu
-              align="end"
-              trigger={
-                <Button variant="primary" data-testid="home-new" icon={<IconPlus size={14} />} trailing={<IconChevronDown size={14} />}>
-                  New
-                </Button>
-              }
-              items={[
-                ...(props.onNewScene ? [{ label: 'Scene', icon: <IconScene size={14} />, onSelect: () => setCreating('scene') }] : []),
-                ...(props.onNewCharacter ? [{ label: 'Character', icon: <IconCharacter size={14} />, onSelect: () => setCreating('character') }] : []),
-              ]}
-            />
+          {!empty && (
+            <label className="flex h-8 w-64 items-center gap-2 rounded-control border border-line bg-card px-2.5 text-fg-subtle shadow-xs zee-transition focus-within:border-line-strong">
+              <IconSearch size={14} />
+              <input
+                type="search"
+                data-testid="home-search"
+                aria-label="Search assets"
+                placeholder="Search by name or id"
+                autoComplete="off"
+                spellCheck={false}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="h-full min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-fg-subtle"
+              />
+            </label>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          <ChipGroup
-            label="Kind"
-            value={filter}
-            onChange={setFilter}
-            options={HOME_FILTERS.map((f) => ({ ...f, count: connected ? counts[f.value] : undefined }))}
-            className="flex-1"
-          />
-          <Select<HomeSort>
-            label="Sort"
-            testId="home-sort"
-            size="sm"
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: 'name', label: 'Name' },
-              { value: 'modified', label: 'Last change' },
-            ]}
-          />
-        </div>
-        {creating && (
-          <NewNameField
-            key={creating}
-            className="max-w-sm"
-            testId={`home-new-${creating}-name`}
-            label={creating === 'scene' ? 'New scene name' : 'New character name'}
-            placeholder={creating === 'scene' ? 'Scene name' : 'Character name'}
-            icon={creating === 'scene' ? <IconScene size={14} /> : <IconCharacter size={14} />}
-            onCreate={(creating === 'scene' ? props.onNewScene : props.onNewCharacter)!}
-            onDone={() => setCreating(null)}
-          />
+        {!empty && (
+          <div className="flex items-center gap-3">
+            <ChipGroup
+              label="Kind"
+              value={filter}
+              onChange={setFilter}
+              options={HOME_FILTERS.map((f) => ({ ...f, count: connected ? counts[f.value] : undefined }))}
+              className="flex-1"
+            />
+            <Select<HomeSort>
+              label="Sort"
+              testId="home-sort"
+              size="sm"
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: 'name', label: 'Name' },
+                { value: 'modified', label: 'Last change' },
+              ]}
+            />
+          </div>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
@@ -154,15 +132,10 @@ export function HomeView(props: HomeViewProps) {
             workspace.
           </Message>
         )}
-        {connected && assets.length === 0 && (
-          <Message testId="home-empty">
-            Nothing here yet. Run <code className="font-mono text-fg">npx zee-tool init</code> to create a workspace with examples,
-            or add a <code className="font-mono text-fg">*.object.json</code> under <code className="font-mono text-fg">zee/objects/</code>.
-          </Message>
-        )}
+        {connected && assets.length === 0 && <EmptyWorkspace />}
         {connected && assets.length > 0 && visible.length === 0 && (
           <Message testId="home-no-match">
-            {query.trim() ? `No assets match “${query}”.` : `No ${HOME_FILTERS.find((f) => f.value === filter)!.label.toLowerCase()} yet.`}
+            {query.trim() ? `No assets match “${query}”.` : EMPTY_KIND[filter as Exclude<HomeFilter, 'all'>]}
           </Message>
         )}
         {SECTIONS.map(({ category, title }) => {
@@ -190,6 +163,52 @@ export function HomeView(props: HomeViewProps) {
             </section>
           )
         })}
+      </div>
+    </div>
+  )
+}
+
+/** "No characters yet" and friends, for a kind chip with nothing under it. */
+const EMPTY_KIND: Record<Exclude<HomeFilter, 'all'>, string> = {
+  scene: 'No scenes yet. Ask your agent to create one.',
+  character: 'No characters yet. Ask your agent to generate one.',
+  illustration: 'No illustrations yet. Ask your agent to model one in code.',
+  object: 'No objects yet. Ask your agent to model one.',
+}
+
+const SKILLS: { name: string; what: string }[] = [
+  { name: 'zee-object', what: 'an object: mesh, materials and its own animations' },
+  { name: 'zee-scene', what: 'a scene: instances, camera, lights and a timeline' },
+  { name: 'zee-character', what: 'a rigged character with walk and idle loops' },
+]
+
+/** Connected workspace with no assets: creation happens through the agent, so say how to ask for it. */
+function EmptyWorkspace() {
+  return (
+    <div data-testid="home-empty" className="flex min-h-full items-center justify-center py-10">
+      <div className="flex w-full max-w-[460px] flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <h2 className="m-0 text-title font-semibold text-fg">Nothing in this workspace yet</h2>
+          <p className="m-0 text-body text-fg-muted">
+            Ask your agent for an asset. It writes objects and scenes into <code className="font-mono text-fg">zee/</code>, and each one
+            shows up here as soon as the file is saved. Open it to fine-tune, render or export.
+          </p>
+        </div>
+        <figure className="m-0 flex flex-col gap-1.5 rounded-card bg-chrome px-4 py-3 ring-1 ring-line ring-inset">
+          <figcaption className="text-label text-fg-subtle">For example</figcaption>
+          <p className="m-0 text-body text-fg">“Model a ceramic mug with a matte glaze and put it in a product shot.”</p>
+        </figure>
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-label text-fg-muted">The agent works through these skills:</p>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {SKILLS.map((s) => (
+              <li key={s.name} className="flex items-baseline gap-3 text-body">
+                <code className="w-28 shrink-0 font-mono text-label text-fg">{s.name}</code>
+                <span className="text-fg-muted">{s.what}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   )

@@ -17,7 +17,7 @@ For a character from a GLB, use `zee-rig`. To make it move, use `zee-animate`.
 
 ## Workflow
 
-1. In the app, use "New character" in the inventory, then adjust the Character panel. Or write the file: `zee/objects/<id>.object.json`.
+1. Write the file `zee/objects/<id>.object.json`. The app has no button to create characters: it shows the file in Home and the Library as soon as it is saved, and the human fine-tunes it in the Character panel.
 2. Set `"mesh": { "kind": "character", "style": "<style>", "params": { ... }, "skin": "#rrggbb", "outfit": "#rrggbb" }` and `"rig": { "kind": "procedural" }`. Both are required together.
 3. Add `animations` and `activeAnimation` (see `zee-animate`).
 4. Run `npx zee-tool validate` and fix every problem it prints.

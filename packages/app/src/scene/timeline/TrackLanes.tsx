@@ -5,6 +5,7 @@ import { formatSeconds, KEY_EPSILON, type TrackGroup } from './model'
 import { LANE_INSET_CLASS, pct } from './Ruler'
 import { EaseIcon } from './icons'
 import { Button, Kbd, usePortalContainer } from '../../ui'
+import { POPUP_MOTION_CLASS } from '../../ui/popup'
 
 /** Width of the label column, shared by the ruler row and the playhead overlay. */
 export const LABEL_WIDTH_PX = 176
@@ -122,7 +123,7 @@ function KeyMarker({ target, label, property, keyframe, duration, selectedKey, o
           <Popover.Popup
             data-testid="timeline-key-popover"
             data-timeline-popover=""
-            className="w-60 rounded-control border border-line bg-card p-2 text-body text-fg shadow-popover outline-none"
+            className={`w-60 rounded-control border border-line bg-card p-2 text-body text-fg shadow-popover outline-none ${POPUP_MOTION_CLASS}`}
           >
             <div className="mb-2 flex items-baseline justify-between gap-2">
               <Popover.Title className="m-0 truncate text-label font-semibold">

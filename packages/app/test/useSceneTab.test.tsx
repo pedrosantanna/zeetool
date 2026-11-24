@@ -431,19 +431,24 @@ describe('scene tabs', () => {
     await waitFor(() => expect(diskScene().instances.map((i) => i.id)).toEqual(['hero']))
   })
 
-  it('New scene asks for a name inline, creates a unique kebab-case file and opens it', async () => {
-    const user = userEvent.setup()
+  it('has no create affordance: a scene the agent writes appears in the Library live and opens', async () => {
     render(<App />)
     await screen.findByTestId('inventory-scene-row')
-    await user.click(screen.getByTestId('inventory-new-scene'))
-    await user.type(screen.getByRole('textbox', { name: 'New scene name' }), 'Shot{Enter}')
-    // 'shot' is taken by the existing scene.
-    await waitFor(() => expect(client.saveText).toHaveBeenCalledTimes(1))
-    const [path, text] = vi.mocked(client.saveText).mock.calls[0]!
-    expect(path).toBe('scenes/shot-2.scene.json')
-    expect(JSON.parse(text)).toEqual(JSON.parse(serializeSceneFile(defaultSceneFile('shot-2', 'Shot'))))
-    await waitFor(() => expect(stage()?.last('setScene')?.[1]).toBe('scenes/shot-2.scene.json'))
-    expect(screen.getAllByTestId('tab').find((t) => t.dataset.active === 'true')!.textContent).toContain('Shot')
+    expect(screen.queryByTestId('inventory-new-scene')).toBeNull()
+    expect(screen.queryByTestId('home-new')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^New\b/ })).toBeNull()
+    // The agent writes a second scene; the watcher's event refreshes the index.
+    fakes.files.set('scenes/night.scene.json', serializeSceneFile(defaultSceneFile('night', 'Night')))
+    emit({ type: 'scene-changed', path: 'scenes/night.scene.json' })
+    const row = await waitFor(() => {
+      const r = screen.getAllByTestId('inventory-scene-row').find((el) => el.dataset.path === 'scenes/night.scene.json')
+      expect(r).toBeTruthy()
+      return r!
+    })
+    fireEvent.click(row)
+    await waitFor(() => expect(stage()?.last('setScene')?.[1]).toBe('scenes/night.scene.json'))
+    expect(screen.getAllByTestId('tab').find((t) => t.dataset.active === 'true')!.textContent).toContain('Night')
+    expect(client.saveText).not.toHaveBeenCalled()
   })
 })
 

@@ -8,19 +8,22 @@ import {
   countSaves,
   createWorkspace,
   dragGizmoX,
+  expectLibraryRow,
   expectViewportRenderedSoon,
+  openSceneFromInventory,
   primitiveObject,
   projectToPage,
   readScene,
   removeWorkspace,
   setTransformField,
   startDev,
+  writeEmptyScene,
   writeObject,
   type DevServer,
   type Workspace,
 } from './helpers/workspace'
 
-// Scene tabs end to end: a new scene from the inventory, two objects added, a click in the viewport
+// Scene tabs end to end: a new scene written by the agent appears live, two objects added, a click in the viewport
 // selects one, a gizmo drag writes the scene file once, and an outside edit during a drag wins (RF4).
 
 let ws: Workspace
@@ -38,20 +41,18 @@ test.afterEach(async () => {
 
 const SCENE = 'scenes/shot.scene.json'
 
-test('new scene, add two objects, pick one in the viewport, drag the gizmo; an outside edit mid-drag wins', async ({ page }) => {
+test('agent writes a scene, add two objects, pick one in the viewport, drag the gizmo; an outside edit mid-drag wins', async ({ page }) => {
   test.setTimeout(120_000)
   await writeObject(ws, 'crate', primitiveObject('crate', 'Crate', 'box', [{ id: 'main', preset: 'toon', params: {} }]))
   await writeObject(ws, 'ball', primitiveObject('ball', 'Ball', 'sphere', [{ id: 'main', preset: 'toon', params: {} }]))
   await page.goto(server.url)
 
-  // New scene from the inventory's Scenes header.
-  await page.getByTestId('inventory-new-scene').click()
-  await page.getByTestId('inventory-new-scene-name').fill('Shot')
-  await page.getByTestId('inventory-new-scene-name').press('Enter')
-  await expect(page.getByTestId('tab').filter({ hasText: 'Shot' })).toHaveAttribute('data-active', 'true')
-  await expect(page.getByTestId('inventory-scene-row').and(page.locator(`[data-path="${SCENE}"]`))).toBeVisible()
-  await expect(page.getByTestId('scene-viewport')).toBeVisible()
-  await expect(page.getByTestId('status-badge')).toHaveText(/\d+ fps/)
+  // The agent writes a new, empty scene while the app is open; it appears in the Library live and opens from there.
+  await expect(page.getByTestId('library-empty-scenes')).toBeVisible()
+  await writeEmptyScene(ws, 'shot', 'Shot')
+  await expectLibraryRow(page, SCENE)
+  await expect(page.getByTestId('library-empty-scenes')).toBeHidden()
+  await openSceneFromInventory(page, 'Shot')
 
   // Two objects; each is selected when added. Spread them on X so a click picks exactly one.
   await addToScene(page, 'Crate')

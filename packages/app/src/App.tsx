@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   SCENE_FILE_SUFFIX,
   SchemaError,
-  defaultSceneFile,
   isModuleMaterial,
   parseObjectFile,
   parseSceneFile,
@@ -51,7 +50,6 @@ import { useThumbnails } from './home/useThumbnails'
 import { IconButton, IconMaximize, TooltipProvider, cx } from './ui'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
-import { newCharacterFile } from './components/CharacterPanel'
 import { AnimationSection } from './components/AnimationSection'
 import { DeformerSection } from './components/DeformerSection'
 import type { ObjectSectionProps } from './components/objectSections'
@@ -60,9 +58,11 @@ import { ConfigBanner } from './components/ConfigBanner'
 import type { ConfigResponse } from './extend/loadConfig'
 import { bannerMessages } from './extend/presets'
 import { ExportDialog, type ExportRequestOptions } from './components/ExportDialog'
-import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
+import { sameScene, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
 import type { SceneSectionProps } from './scene/sections'
-import { TimelinePanel } from './scene/TimelinePanel'
+import { TimelinePanel, readTimelineExpanded } from './scene/TimelinePanel'
+import { ChromePresence } from './components/ChromePresence'
+import { canAnimate, runLayoutMotion, trackRect } from './ui/motion'
 import { HomeView } from './home/HomeView'
 
 export function App() {
@@ -148,6 +148,8 @@ function Shell() {
   /** Element over the viewport area that the Material section's node view is portaled into. */
   const [nodeViewHost, setNodeViewHost] = useState<HTMLDivElement | null>(null)
   const [renderOpen, setRenderOpen] = useState(false)
+  /** Timeline bar compact or expanded (a UI preference, in localStorage); owned here so the canvas can follow it. */
+  const [timelineExpanded, setTimelineExpanded] = useState(readTimelineExpanded)
   const [exportOpen, setExportOpen] = useState(false)
   const renderOpenRef = useRef(false)
   renderOpenRef.current = renderOpen
@@ -539,36 +541,6 @@ function Shell() {
   })
   sceneRef.current = scene
 
-  const createScene = useCallback(
-    async (name: string) => {
-      const taken = scenes.flatMap((e) => (e.id ? [e.id, basenameOf(e.path)] : [basenameOf(e.path)]))
-      const id = uniqueId(toKebabId(name), taken)
-      const path = `scenes/${id}${SCENE_FILE_SUFFIX}`
-      const file = defaultSceneFile(id, name)
-      await saveText(path, serializeSceneFile(file))
-      lastSaved.current.set(path, { kind: 'scene', file })
-      dispatch({ type: 'open', path, kind: 'scene' })
-      dispatch({ type: 'set-scene', path, scene: { status: 'ready', file } })
-      void refreshIndex()
-    },
-    [dispatch, refreshIndex, scenes],
-  )
-
-  const createCharacter = useCallback(
-    async (name: string) => {
-      const taken = entries.flatMap((e) => (e.id ? [e.id, basenameOf(e.path)] : [basenameOf(e.path)]))
-      const id = uniqueId(toKebabId(name, 'character'), taken)
-      const path = `objects/${id}.object.json`
-      const file = newCharacterFile(id, name)
-      await saveText(path, serializeObjectFile(file))
-      lastSaved.current.set(path, { kind: 'object', file })
-      dispatch({ type: 'open', path })
-      dispatch({ type: 'set-object', path, object: { status: 'ready', file } })
-      void refreshIndex()
-    },
-    [dispatch, entries, refreshIndex],
-  )
-
   const renderActive = useCallback(async (preset: RenderPreset) => {
     const stage = stateRef.current.activePath ? stages.current.get(stateRef.current.activePath) : undefined
     if (!stage) throw new Error('The viewport for this object is not ready yet')
@@ -756,8 +728,49 @@ function Shell() {
     document.documentElement.dataset.theme = layout.theme
   }, [layout.theme])
 
-  const column = (panel: PanelId, label: string, edge: 'start' | 'end', body: ReactNode) => (
-    <div style={{ width: layout[panel].width }} className="relative flex h-full shrink-0 flex-col" data-testid={`${panel}-column`}>
+  // Panel motion: an explicit toggle (`[`, `]`, ⌘., the timeline's expand button) slides the chrome in or
+  // out and the canvas area follows (ui/motion.ts). First paint, persisted state and tab switches (the
+  // inspector is hidden on Home) change the layout at once.
+  const motionKey = `${layout.library.collapsed}|${layout.inspector.collapsed}|${layout.hidden}|${timelineExpanded}`
+  const shownMotionKey = useRef(motionKey)
+  const animateLayout = shownMotionKey.current !== motionKey && canAnimate()
+  const mainRef = useRef<HTMLElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const timelineRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const untrack = [mainRef.current && trackRect(mainRef.current), cardRef.current && trackRect(cardRef.current)]
+    return () => untrack.forEach((f) => f?.())
+  }, [])
+  useLayoutEffect(() => {
+    const prev = shownMotionKey.current
+    if (prev === motionKey) return
+    shownMotionKey.current = motionKey
+    const main = mainRef.current
+    const card = cardRef.current
+    if (!main || !card) return
+    const onlyTimeline = prev.slice(0, prev.lastIndexOf('|')) === motionKey.slice(0, motionKey.lastIndexOf('|'))
+    if (!onlyTimeline) {
+      runLayoutMotion({ el: main, card })
+      return
+    }
+    // Timeline: the card's bottom edge follows the bar, which slides up (expand) or down (compact) to its place.
+    const m = runLayoutMotion({ el: card, card })
+    const bar = timelineRef.current
+    if (m && bar) {
+      const dy = m.from.bottom - m.to.bottom
+      bar.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: m.duration, easing: m.easing })
+    }
+  }, [motionKey])
+
+  const column = (panel: PanelId, label: string, edge: 'start' | 'end', show: boolean, body: ReactNode) => (
+    <ChromePresence
+      show={show}
+      animate={animateLayout}
+      edge={edge === 'end' ? 'left' : 'right'}
+      testId={`${panel}-column`}
+      style={{ width: layout[panel].width }}
+      className="flex h-full shrink-0 flex-col"
+    >
       {body}
       <PanelResizer
         label={label}
@@ -768,13 +781,13 @@ function Shell() {
         onWidthChange={(w) => store.setWidth(panel, w)}
         onReset={() => store.resetWidth(panel)}
       />
-    </div>
+    </ChromePresence>
   )
 
   return (
     <TooltipProvider>
     <div className="flex h-full w-full flex-col overflow-hidden bg-chrome font-sans text-body text-fg" data-ui-hidden={layout.hidden || undefined}>
-      {!layout.hidden && (
+      <ChromePresence show={!layout.hidden} animate={animateLayout} edge="top" className="shrink-0">
         <TopBar
           pinned={{ id: HOME_PATH, title: 'Home' }}
           tabs={tabItems}
@@ -794,32 +807,31 @@ function Shell() {
           theme={layout.theme}
           onTheme={(t) => store.setTheme(t)}
         />
-      )}
+      </ChromePresence>
       <div className={cx('flex min-h-0 flex-1', layout.hidden ? 'p-2' : 'pr-2 pb-2', !layout.hidden && !showLibrary && 'pl-2')}>
-        {showLibrary &&
-          column(
-            'library',
-            'Resize library',
-            'end',
-            <Library
-              connection={connection}
-              entries={entries}
-              scenes={scenes}
-              selectedPath={state.activePath}
-              thumbs={thumbnails.thumbs}
-              onOpen={openObject}
-              onOpenScene={openScene}
-              onNewScene={createScene}
-              onNewCharacter={createCharacter}
-              canAddToScene={scene.file !== null}
-              onAddToScene={(entry) => scene.addInstance(entry.path, entry.id ?? basenameOf(entry.path))}
-            />,
-          )}
-        <main className="relative flex min-w-0 flex-1 flex-col gap-2">
+        {column(
+          'library',
+          'Resize library',
+          'end',
+          showLibrary,
+          <Library
+            connection={connection}
+            entries={entries}
+            scenes={scenes}
+            selectedPath={state.activePath}
+            thumbs={thumbnails.thumbs}
+            onOpen={openObject}
+            onOpenScene={openScene}
+            canAddToScene={scene.file !== null}
+            onAddToScene={(entry) => scene.addInstance(entry.path, entry.id ?? basenameOf(entry.path))}
+          />,
+        )}
+        <main ref={mainRef} className="relative flex min-w-0 flex-1 flex-col gap-2">
           <ConfigBanner messages={configMessages} />
           <div
+            ref={cardRef}
             data-testid="canvas-card"
-            className="relative min-h-0 flex-1 overflow-hidden rounded-card bg-card shadow-card ring-1 ring-line"
+            className="relative isolate min-h-0 flex-1 overflow-hidden rounded-card bg-card shadow-card ring-1 ring-line"
           >
             <Viewport
               connection={connection}
@@ -847,8 +859,6 @@ function Shell() {
               shared={thumbnails}
               onOpenObject={openObject}
               onOpenScene={openScene}
-              onNewScene={createScene}
-              onNewCharacter={createCharacter}
             />
             {layout.hidden && (
               <IconButton
@@ -860,54 +870,56 @@ function Shell() {
                 tooltipSide="left"
                 onClick={() => store.setHidden(false)}
                 icon={<IconMaximize size={14} />}
-                className="absolute top-3 right-24 z-20"
+                className="absolute top-3 right-24 z-20 zee-fade-in"
               />
             )}
           </div>
           {activeTab?.kind === 'scene' && scene.file && (
-            <div className="shrink-0 overflow-hidden rounded-card bg-card shadow-card ring-1 ring-line">
+            <div ref={timelineRef} className="relative z-10 shrink-0 overflow-hidden rounded-card bg-card shadow-card ring-1 ring-line">
               <TimelinePanel
                 file={scene.file}
                 stage={stageMap[activeTab.path] ?? null}
                 selected={scene.selected}
                 onCommit={scene.commit}
+                expanded={timelineExpanded}
+                onExpandedChange={setTimelineExpanded}
               />
             </div>
           )}
           <div ref={setNodeViewHost} className="contents" />
         </main>
-        {showInspector &&
-          column(
-            'inspector',
-            'Resize inspector',
-            'start',
-            <Inspector
-              title={activeTitle}
-              subtitle={activeKind}
-              notices={
-                <>
-                  {notice && (
-                    <p role="status" data-testid="history-notice" className="mx-3 mb-2 rounded-control bg-warning-soft px-3 py-2 text-label text-warning">
-                      {notice}
-                    </p>
-                  )}
-                  {activeTab?.kind === 'scene' && saveErrors[activeTab.path] && (
-                    <p role="alert" data-testid="save-error" className="mx-3 mb-2 rounded-control bg-danger-soft px-3 py-2 text-label text-danger">
-                      Could not save: {saveErrors[activeTab.path]}
-                    </p>
-                  )}
-                </>
-              }
-              tabs={inspectorTabs}
-              emptyMessage={
-                activeTab && fileStateOf(activeTab).status === 'error'
-                  ? `This ${activeTab.kind} has errors. Fix the file to edit it.`
-                  : activeTab
-                    ? 'Loading…'
-                    : undefined
-              }
-            />,
-          )}
+        {column(
+          'inspector',
+          'Resize inspector',
+          'start',
+          showInspector,
+          <Inspector
+            title={activeTitle}
+            subtitle={activeKind}
+            notices={
+              <>
+                {notice && (
+                  <p role="status" data-testid="history-notice" className="mx-3 mb-2 rounded-control bg-warning-soft px-3 py-2 text-label text-warning">
+                    {notice}
+                  </p>
+                )}
+                {activeTab?.kind === 'scene' && saveErrors[activeTab.path] && (
+                  <p role="alert" data-testid="save-error" className="mx-3 mb-2 rounded-control bg-danger-soft px-3 py-2 text-label text-danger">
+                    Could not save: {saveErrors[activeTab.path]}
+                  </p>
+                )}
+              </>
+            }
+            tabs={inspectorTabs}
+            emptyMessage={
+              activeTab && fileStateOf(activeTab).status === 'error'
+                ? `This ${activeTab.kind} has errors. Fix the file to edit it.`
+                : activeTab
+                  ? 'Loading…'
+                  : undefined
+            }
+          />,
+        )}
       </div>
       <ExportDialog
         open={exportOpen && renderable}

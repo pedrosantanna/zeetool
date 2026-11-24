@@ -3,18 +3,20 @@ import {
   blurInputs,
   createWorkspace,
   diffRatio,
+  expectLibraryRow,
   expectViewportRenderedSoon,
+  openFromInventory,
   readObject,
   removeWorkspace,
   screenshotPixels,
   startDev,
-  waitForViewportReady,
+  writeCharacter,
   type DevServer,
   type Workspace,
   showAnimations,
 } from './helpers/workspace'
 
-// Phase 3: a character generated from the inventory renders, its body params and style change the
+// Phase 3: a character the agent writes appears live and renders, its body params and style change the
 // silhouette, and the file on disk holds `mesh.kind: 'character'` with the new values.
 
 let ws: Workspace
@@ -32,13 +34,14 @@ test.afterEach(async () => {
 
 const PATH = 'objects/test-hero.object.json'
 
-test('a new character renders; height and style change the image and are saved', async ({ page }) => {
+test('an agent-written character renders; height and style change the image and are saved', async ({ page }) => {
   await page.goto(server.url)
-  await page.getByTestId('inventory-new-character').click()
-  await page.getByTestId('inventory-new-character-name').fill('Test Hero')
-  await page.getByTestId('inventory-new-character-name').press('Enter')
-  await expect(page.getByTestId('tab').filter({ hasText: 'Test Hero' })).toHaveAttribute('data-active', 'true')
-  await waitForViewportReady(page)
+  await expect(page.getByTestId('library-empty-characters')).toBeVisible()
+  // The agent generates the character; it shows up in the Library without a reload.
+  await writeCharacter(ws, 'test-hero', 'Test Hero')
+  await expectLibraryRow(page, PATH)
+  await expect(page.getByTestId('library-empty-characters')).toBeHidden()
+  await openFromInventory(page, 'Test Hero')
   await expectViewportRenderedSoon(page)
   const created = await readObject(ws, PATH)
   expect(created.mesh.kind).toBe('character')

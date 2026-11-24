@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Switch } from '@base-ui/react/switch'
 import { EXPORT_FORMATS, exportFileName, exportFormatInfo, type ExportFormat } from '@zee-tool/engine'
+import { DIALOG_BACKDROP_MOTION_CLASS, DIALOG_MOTION_CLASS } from '../ui/popup'
+import { cx } from '../ui/theme'
 
 export type ExportOptimize = 'none' | 'web' | 'max'
 
@@ -132,8 +134,8 @@ export function ExportDialog({ open, onOpenChange, objectId, exportObject, save 
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[420px] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-md border border-border bg-panel p-4 text-foreground shadow-2xl outline-none">
+        <Dialog.Backdrop className={cx('fixed inset-0 z-40 bg-black/50', DIALOG_BACKDROP_MOTION_CLASS)} />
+        <Dialog.Popup className={cx('fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[420px] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-md border border-border bg-panel p-4 text-foreground shadow-2xl outline-none', DIALOG_MOTION_CLASS)}>
           <div className="flex items-center justify-between">
             <Dialog.Title className="text-[13px] font-semibold">Export model</Dialog.Title>
             <Dialog.Close

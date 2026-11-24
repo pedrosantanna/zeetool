@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Library, type LibraryProps } from '../src/components/Library'
 
-function setup(extra: Partial<InventoryProps> = {}) {
+function setup(extra: Partial<LibraryProps> = {}) {
   const props: LibraryProps = {
     connection: 'connected',
     entries: [],
@@ -12,8 +12,6 @@ function setup(extra: Partial<InventoryProps> = {}) {
     selectedPath: null,
     onOpen: vi.fn(),
     onOpenScene: vi.fn(),
-    onNewScene: vi.fn(async () => {}),
-    onNewCharacter: vi.fn(async () => {}),
     canAddToScene: false,
     onAddToScene: vi.fn(),
     ...extra,
@@ -24,27 +22,31 @@ function setup(extra: Partial<InventoryProps> = {}) {
 
 afterEach(cleanup)
 
-describe('Library: new character', () => {
-  it('has a Characters group whose + asks for a name and creates on Enter', async () => {
-    const user = userEvent.setup()
-    const props = setup()
+describe('Library: empty states point to the agent', () => {
+  it('has no create buttons and says to ask the agent for scenes, characters and objects', () => {
+    setup()
     expect(screen.getByRole('heading', { name: 'Characters' })).toBeTruthy()
-    await user.click(screen.getByTestId('inventory-new-character'))
-    await user.type(screen.getByTestId('inventory-new-character-name'), 'Hero Girl{Enter}')
-    expect(props.onNewCharacter).toHaveBeenCalledWith('Hero Girl')
-    expect(screen.queryByTestId('inventory-new-character-name')).toBeNull()
+    expect(screen.queryByTestId('inventory-new-scene')).toBeNull()
+    expect(screen.queryByTestId('inventory-new-character')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByTestId('library-empty-scenes').textContent).toBe('No scenes yet. Ask your agent to create one.')
+    expect(screen.getByTestId('library-empty-characters').textContent).toBe('No characters yet. Ask your agent to generate one.')
+    expect(screen.getByTestId('library-empty-objects').textContent).toBe('No objects yet. Ask your agent to model one.')
   })
 
-  it('Escape cancels; the + is disabled when disconnected', async () => {
-    const user = userEvent.setup()
-    const props = setup()
-    await user.click(screen.getByTestId('inventory-new-character'))
-    await user.keyboard('{Escape}')
-    expect(screen.queryByTestId('inventory-new-character-name')).toBeNull()
-    expect(props.onNewCharacter).not.toHaveBeenCalled()
+  it('hides a group empty state once the agent has written an asset of that kind', () => {
+    setup({ entries: [{ path: 'objects/hero.object.json', id: 'hero', name: 'Hero', error: null, meshKind: 'character' as const }] })
+    expect(screen.queryByTestId('library-empty-characters')).toBeNull()
+    expect(screen.getByTestId('library-empty-objects')).toBeTruthy()
+  })
+
+  it('shows no empty states while loading or disconnected', () => {
+    setup({ connection: 'loading' })
+    expect(screen.queryByTestId('library-empty-scenes')).toBeNull()
     cleanup()
     setup({ connection: 'disconnected' })
-    expect((screen.getByTestId('inventory-new-character') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByTestId('library-empty-scenes')).toBeNull()
+    expect(screen.getByText('No workspace connected.')).toBeTruthy()
   })
 })
 

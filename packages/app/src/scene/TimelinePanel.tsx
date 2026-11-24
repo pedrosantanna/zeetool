@@ -42,6 +42,9 @@ export interface TimelinePanelProps {
   selected: string | null
   /** Saves an edit and records `label` in the undo history. */
   onCommit(next: SceneFile, label: string): void
+  /** Controlled compact/expanded state (the app owns it so the canvas can follow the bar); omitted: kept here. */
+  expanded?: boolean
+  onExpandedChange?(expanded: boolean): void
 }
 
 /** Expanded height of the bar (control row + ruler + rows). */
@@ -59,7 +62,8 @@ const INSTANCE_KEYS: { property: InstanceProperty; label: string }[] = [
   { property: 'scale', label: 'Scale' },
 ]
 
-function readExpanded(): boolean {
+/** The remembered compact/expanded state of the bar. */
+export function readTimelineExpanded(): boolean {
   try {
     return localStorage.getItem(EXPANDED_KEY) === '1'
   } catch {
@@ -88,11 +92,12 @@ const copy3 = (v: Vec3): Vec3 => [v[0], v[1], v[2]]
  * the ruler and one row per track grouped by instance with a diamond per key. A key's popover
  * edits its ease or deletes it; a selected key also goes with Delete / Backspace.
  */
-export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanelProps) {
+export function TimelinePanel({ file, stage, selected, onCommit, expanded: expandedProp, onExpandedChange }: TimelinePanelProps) {
   const { timeline } = file
   const { duration, fps } = timeline
   const { time, playing } = usePlayback(stage)
-  const [expanded, setExpandedState] = useState(readExpanded)
+  const [expandedInner, setExpandedInner] = useState(readTimelineExpanded)
+  const expanded = expandedProp ?? expandedInner
   const [selectedKeyRaw, setSelectedKey] = useState<KeyRef | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [lane, setLane] = useState<HTMLDivElement | null>(null)
@@ -101,18 +106,20 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
   const selectedKey = selectedKeyRaw && keyExists(file, selectedKeyRaw) ? selectedKeyRaw : null
   const latest = useRef({ file, stage, selected, onCommit, selectedKey, time })
   latest.current = { file, stage, selected, onCommit, selectedKey, time }
+  const expandedChange = useRef(onExpandedChange)
+  expandedChange.current = onExpandedChange
 
-  const setExpanded = (v: boolean) => {
-    setExpandedState(v)
+  const setExpanded = useCallback((v: boolean) => {
+    if (expandedChange.current) expandedChange.current(v)
+    else setExpandedInner(v)
     writeExpanded(v)
-  }
+  }, [])
 
   const playRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const onFocusRequest = () => {
-      setExpandedState(true)
-      writeExpanded(true)
+      setExpanded(true)
       // After the closing dialog has handed focus back to its trigger.
       clearTimeout(timer)
       timer = setTimeout(() => playRef.current?.focus(), 60)
@@ -122,7 +129,7 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
       window.removeEventListener(FOCUS_TIMELINE_EVENT, onFocusRequest)
       clearTimeout(timer)
     }
-  }, [])
+  }, [setExpanded])
 
   useEffect(() => {
     if (!warning) return

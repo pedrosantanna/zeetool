@@ -91,6 +91,30 @@ export function proceduralObject(id: string, name: string, root: MeshOp, materia
   return { ...defaultObjectFile(id, name, { kind: 'procedural', root }), materials }
 }
 
+/**
+ * A character object as the `zee-character` skill writes it: default body (stylized, params at their defaults),
+ * procedural rig and the idle loop playing. Mirrors `newCharacterFile` in the app's CharacterPanel.
+ */
+export function characterObject(id: string, name: string): ObjectFile {
+  return {
+    ...defaultObjectFile(id, name, {
+      kind: 'character',
+      style: 'stylized',
+      params: { height: 0.5, build: 0.5, genderPresentation: 0, headScale: 0.5, legLength: 0.5, shoulderWidth: 0.5 },
+      skin: '#e8b996',
+      outfit: '#3b5bdb',
+    }),
+    rig: { kind: 'procedural' },
+    animations: [{ id: 'idle', source: { kind: 'loop', loop: 'idle' }, speed: 1, loop: true }],
+    activeAnimation: 'idle',
+  }
+}
+
+/** Writes `objects/<id>.object.json` with a default character, the way an agent creates one; returns the path. */
+export async function writeCharacter(ws: Workspace, id: string, name: string): Promise<string> {
+  return writeObject(ws, id, characterObject(id, name))
+}
+
 /** Writes any JSON (for example an older schema version) to `objects/<id>.object.json`, bypassing the serializer. */
 export async function writeRawObject(ws: Workspace, id: string, json: unknown): Promise<string> {
   await fs.writeFile(path.join(ws.objects, `${id}.object.json`), JSON.stringify(json, null, 2) + '\n')
@@ -309,6 +333,11 @@ export async function writeScene(ws: Workspace, id: string, file: SceneFile): Pr
   return `scenes/${id}.scene.json`
 }
 
+/** Writes an empty `defaultSceneFile` to `scenes/<id>.scene.json`, the way an agent creates a scene; returns the path. */
+export async function writeEmptyScene(ws: Workspace, id: string, name: string): Promise<string> {
+  return writeScene(ws, id, defaultSceneFile(id, name))
+}
+
 export async function readScene(ws: Workspace, rel: string): Promise<SceneFile> {
   return JSON.parse(await fs.readFile(path.join(ws.root, rel), 'utf8')) as SceneFile
 }
@@ -321,6 +350,13 @@ export async function openSceneFromInventory(page: Page, name: string): Promise<
   await expect(page.getByTestId('tab').filter({ hasText: name })).toHaveAttribute('data-active', 'true')
   await expect(page.getByTestId('scene-viewport')).toBeVisible()
   await waitForViewportReady(page)
+}
+
+/** Waits for a Library row (object or scene) at workspace path `rel` to appear without a reload. */
+export async function expectLibraryRow(page: Page, rel: string): Promise<void> {
+  await expect(page.locator(`[data-testid="inventory-row"][data-path="${rel}"], [data-testid="inventory-scene-row"][data-path="${rel}"]`)).toBeVisible({
+    timeout: 10_000,
+  })
 }
 
 /** Clicks the "Add to scene" `+` of the object row named `name` (the button only shows on hover). */

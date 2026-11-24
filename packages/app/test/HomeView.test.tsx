@@ -48,9 +48,15 @@ describe('HomeView', () => {
     expect(props.onOpenScene).toHaveBeenCalledWith('scenes/shot.scene.json')
   })
 
-  it('shows the init hint when the workspace is empty', () => {
+  it('explains that the agent creates assets when the workspace is empty, without a New menu or filters', () => {
     view({ entries: [], scenes: [] })
-    expect(screen.getByTestId('home-empty').textContent).toContain('npx zee-tool init')
+    const empty = screen.getByTestId('home-empty')
+    expect(empty.textContent).toContain('Ask your agent')
+    expect(empty.textContent).toContain('zee/')
+    for (const skill of ['zee-object', 'zee-scene', 'zee-character']) expect(empty.textContent).toContain(skill)
+    expect(screen.queryByTestId('home-new')).toBeNull()
+    expect(screen.queryByTestId('home-search')).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
   })
 
   it('filters by kind with chips that count each kind', async () => {
@@ -66,14 +72,11 @@ describe('HomeView', () => {
     expect(screen.getAllByTestId('home-card').map((c) => c.getAttribute('data-path')).sort()).toEqual(['objects/broken.object.json', 'objects/crate.object.json'])
   })
 
-  it('creates a scene from the New menu', async () => {
-    const onNewScene = vi.fn(async () => {})
-    view({ onNewScene })
-    fireEvent.click(screen.getByTestId('home-new'))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Scene' }))
-    const field = await screen.findByTestId('home-new-scene-name')
-    fireEvent.change(field, { target: { value: 'Shot two' } })
-    fireEvent.keyDown(field, { key: 'Enter' })
-    await waitFor(() => expect(onNewScene).toHaveBeenCalledWith('Shot two'))
+  it('has no New menu, and an empty kind chip points to the agent', () => {
+    view()
+    expect(screen.queryByTestId('home-new')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^New/ })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /Illustrations/ }))
+    expect(screen.getByTestId('home-no-match').textContent).toBe('No illustrations yet. Ask your agent to model one in code.')
   })
 })
