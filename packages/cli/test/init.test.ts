@@ -25,6 +25,7 @@ describe('runInit', () => {
       'shaders/.gitkeep',
       'presets/.gitkeep',
       'renders/.gitignore',
+      'exports/.gitignore',
       'skills/README.md',
     ]) {
       await expect(fs.stat(path.join(ws.root, p))).resolves.toBeTruthy()
