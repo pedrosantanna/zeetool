@@ -25,13 +25,17 @@ export function findFreePort(): Promise<number> {
 export interface LaunchOptions {
   chromiumPath?: string
   software?: boolean
+  /** Use an installed browser channel (Google Chrome) instead of the bundled Chromium. */
+  channel?: 'chrome'
 }
 
 export async function launchChromium(opts: LaunchOptions = {}): Promise<Browser> {
   try {
     return await chromium.launch({
       headless: true,
-      executablePath: opts.chromiumPath ?? process.env.ZEE_CHROMIUM_PATH ?? undefined,
+      ...(opts.channel
+        ? { channel: opts.channel }
+        : { executablePath: opts.chromiumPath ?? process.env.ZEE_CHROMIUM_PATH ?? undefined }),
       args: [
         '--ignore-gpu-blocklist',
         '--enable-unsafe-swiftshader',
@@ -40,7 +44,11 @@ export async function launchChromium(opts: LaunchOptions = {}): Promise<Browser>
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    if (message.includes("Executable doesn't exist")) throw new ChromiumNotFoundError()
+    if (message.includes("Executable doesn't exist")) {
+      throw new ChromiumNotFoundError(
+        opts.channel ? 'Google Chrome not found. Install Chrome or use --browser chromium.' : undefined,
+      )
+    }
     throw err
   }
 }

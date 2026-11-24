@@ -3,14 +3,17 @@ import { runDev } from './commands/dev.js'
 import { runInit } from './commands/init.js'
 import { runValidate } from './commands/validate.js'
 import {
+  BROWSER_NAMES,
   CAMERA_NAMES,
   ChromiumNotFoundError,
   RenderUsageError,
   presetIdList,
+  parseRenderTime,
   runRender,
+  type BrowserName,
   type CameraPresetName,
 } from './commands/render.js'
-import { getRenderPreset } from '@zee-tool/engine'
+import { getRenderPreset, getVideoPreset } from '@zee-tool/engine'
 import { WorkspaceNotFoundError } from './workspace/paths.js'
 
 export const CLI_VERSION = '0.0.0'
@@ -37,6 +40,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       out: { type: 'string' },
       camera: { type: 'string' },
       software: { type: 'boolean' },
+      scene: { type: 'boolean' },
+      time: { type: 'string' },
+      browser: { type: 'string' },
     },
   })
   const cmd = positionals[0]
@@ -52,13 +58,16 @@ Commands:
   init   Create a zee/ workspace in the current directory
   dev    Start the Zee Tool app for a workspace
   validate  Check every object file in the workspace
-  render <id|path>  Render an object to an image headlessly (needs Chromium)
+  render <id|path>  Render an object or scene to an image, video or GIF headlessly (needs Chromium)
 
 Options:
   --workspace <path>  Workspace folder (dev, validate, render)
   --port <n>          Port, 1-65535 (dev, default 3002)
-  --preset <id>       Render preset, e.g. instagram-post, hd (render, required)
+  --preset <id>       Render preset, e.g. instagram-post, hd; video/GIF presets (hd-30, gif-square) need a scene (render, required)
   --out <file>        Output file (render, default zee/renders/<id>-<preset>.<ext>)
+  --scene             Look the target up as a scene only (render)
+  --time <seconds>    Time on the scene timeline for an image render, default 0 (render)
+  --browser <name>    chromium|chrome, default chromium; chrome uses Google Chrome (render)
   --camera <name>     front|back|left|right|top|bottom|iso (render)
   --software          Use software (SwiftShader) rendering (render)
   --open              Open the browser (dev)
@@ -118,7 +127,7 @@ export async function main(argv: string[]): Promise<number> {
         console.error(`Missing --preset. Valid presets: ${presetIdList()}`)
         return 2
       }
-      if (!getRenderPreset(presetId)) {
+      if (!getRenderPreset(presetId) && !getVideoPreset(presetId)) {
         console.error(`Unknown preset "${presetId}". Valid presets: ${presetIdList()}`)
         return 2
       }
@@ -127,6 +136,12 @@ export async function main(argv: string[]): Promise<number> {
         console.error(`Unknown camera "${camera}". Valid cameras: ${CAMERA_NAMES.join(', ')}`)
         return 2
       }
+      const browser = options.browser
+      if (typeof browser === 'string' && !(BROWSER_NAMES as readonly string[]).includes(browser)) {
+        console.error(`Unknown browser "${browser}". Valid browsers: ${BROWSER_NAMES.join(', ')}`)
+        return 2
+      }
+      const time = typeof options.time === 'string' ? parseRenderTime(options.time) : undefined
       const r = await runRender({
         cwd: process.cwd(),
         workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
@@ -135,8 +150,12 @@ export async function main(argv: string[]): Promise<number> {
         out: typeof options.out === 'string' ? options.out : undefined,
         camera: typeof camera === 'string' ? (camera as CameraPresetName) : undefined,
         software: options.software === true,
+        scene: options.scene === true,
+        time,
+        browser: typeof browser === 'string' ? (browser as BrowserName) : undefined,
+        log: (line) => console.error(line),
       })
-      console.log(`Rendered ${r.file} (${r.width}×${r.height})`)
+      console.log(`Rendered ${r.file} (${r.width}×${r.height}${r.frames !== undefined ? `, ${r.frames} frames` : ''})`)
       return 0
     }
     const { url } = await runDev({
