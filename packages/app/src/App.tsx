@@ -323,7 +323,9 @@ function Shell() {
             <dt className="text-muted">ID</dt>
             <dd className="truncate font-mono text-[11px]">{file.id}</dd>
             <dt className="text-muted">Mesh</dt>
-            <dd className="truncate">{file.mesh.kind === 'glb' ? file.mesh.src : file.mesh.primitive}</dd>
+            <dd className="truncate">
+              {file.mesh.kind === 'glb' ? file.mesh.src : file.mesh.kind === 'primitive' ? file.mesh.primitive : 'Procedural'}
+            </dd>
           </dl>
         ),
       },

@@ -31,7 +31,7 @@ test.afterEach(async () => {
 
 test('a file that fails the schema shows an error icon whose tooltip names the problem', async ({ page }) => {
   // Written literally, not through the schema helpers: the point is an invalid file.
-  await fs.writeFile(path.join(ws.objects, 'broken.object.json'), '{"version": 2}')
+  await fs.writeFile(path.join(ws.objects, 'broken.object.json'), '{"version": 99}')
 
   const row = page.locator('[data-testid="inventory-row"][data-path="objects/broken.object.json"]')
   await expect(row).toBeVisible({ timeout: 2_000 })

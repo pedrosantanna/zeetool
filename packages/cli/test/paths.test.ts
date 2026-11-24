@@ -60,7 +60,7 @@ describe('buildIndex', () => {
     const ws = resolveWorkspace(tmp)
     await fs.writeFile(path.join(ws.objects, 'zebra.object.json'), validObject('zebra'))
     await fs.writeFile(path.join(ws.objects, 'sub', 'ant.object.json'), validObject('ant'))
-    await fs.writeFile(path.join(ws.objects, 'bad.object.json'), JSON.stringify({ version: 2, id: 'bad' }))
+    await fs.writeFile(path.join(ws.objects, 'bad.object.json'), JSON.stringify({ version: 99, id: 'bad' }))
     await fs.writeFile(path.join(ws.objects, 'notes.txt'), 'ignored')
 
     const index = await buildIndex(ws)

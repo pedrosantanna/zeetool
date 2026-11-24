@@ -21,29 +21,39 @@ export const meshOpSchema: z.ZodType<MeshOp> = z.lazy(() =>
     z
       .object({
         op: z.literal('primitive'),
-        primitive: z.enum(PRIMITIVE_KINDS),
-        size: vec3Schema.optional(),
-        segments: z.number().int().min(3).optional(),
+        primitive: z.enum(PRIMITIVE_KINDS).describe('Built-in shape: box, sphere, cylinder, plane or torus.'),
+        size: vec3Schema.optional().describe('Dimensions [x, y, z], same mapping as mesh.kind primitive.'),
+        segments: z.number().int().min(3).optional().describe('Radial or width segment count (integer, at least 3).'),
       })
-      .strict(),
-    z.object({ op: z.enum(['union', 'subtract', 'intersect']), a: meshOpSchema, b: meshOpSchema }).strict(),
+      .strict()
+      .describe('A primitive leaf.'),
+    z
+      .object({
+        op: z.enum(['union', 'subtract', 'intersect']).describe('Boolean operation applied as a op b.'),
+        a: meshOpSchema.describe('Left operand.'),
+        b: meshOpSchema.describe('Right operand (subtracted from a for subtract).'),
+      })
+      .strict()
+      .describe('A boolean (CSG) node.'),
     z
       .object({
         op: z.literal('transform'),
-        of: meshOpSchema,
-        position: vec3Schema.optional(),
-        rotation: vec3Schema.optional(),
-        scale: vec3Schema.optional(),
+        of: meshOpSchema.describe('The operation to transform.'),
+        position: vec3Schema.optional().describe('Translation [x, y, z].'),
+        rotation: vec3Schema.optional().describe('Rotation [x, y, z] in degrees (XYZ order).'),
+        scale: vec3Schema.optional().describe('Scale [x, y, z].'),
       })
-      .strict(),
+      .strict()
+      .describe('Moves, rotates or scales a subtree.'),
     z
       .object({
         op: z.literal('extrude'),
-        profile: z.array(vec2Schema).min(3),
-        depth: z.number().positive(),
-        bevel: z.number().min(0).optional(),
+        profile: z.array(vec2Schema).min(3).describe('Closed 2D outline [[x, y], ...] in the XY plane, at least 3 points.'),
+        depth: z.number().positive().describe('Extrusion depth along z, centered on the origin.'),
+        bevel: z.number().min(0).optional().describe('Bevel size; 0 or absent means no bevel.'),
       })
-      .strict(),
+      .strict()
+      .describe('Extrudes a 2D profile.'),
   ]),
 )
 

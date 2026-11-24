@@ -9,7 +9,7 @@ const minimal = () => ({
   mesh: { kind: 'primitive', primitive: 'box' },
 })
 
-describe('ObjectFile schema v1', () => {
+describe('ObjectFile schema v2', () => {
   it('parses a minimal primitive object and fills defaults', () => {
     const f = parseObjectFile(minimal(), 'hero.object.json')
     expect(f.transform).toEqual({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] })
@@ -24,9 +24,9 @@ describe('ObjectFile schema v1', () => {
     expect(f.mesh).toEqual({ kind: 'glb', src: './hero.glb' })
   })
 
-  it('rejects version 2 with a SchemaError whose issues[0].path is "version"', () => {
+  it('rejects version 99 with a SchemaError whose issues[0].path is "version"', () => {
     try {
-      parseObjectFile({ ...minimal(), version: 2 }, 'x.object.json')
+      parseObjectFile({ ...minimal(), version: 99 }, 'x.object.json')
       expect.unreachable()
     } catch (e) {
       expect(e).toBeInstanceOf(SchemaError)
@@ -62,5 +62,66 @@ describe('ObjectFile schema v1', () => {
       expect((e as SchemaError).name).toBe('SchemaError')
       expect((e as SchemaError).message.startsWith('some/dir/bad.object.json: ')).toBe(true)
     }
+  })
+
+  it('migrates a v1 file to v2 losslessly', () => {
+    const v1 = { ...minimal(), transform: { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 2, 2] } }
+    const f = parseObjectFile(v1, 'hero.object.json')
+    expect(f.version).toBe(2)
+    expect(f.transform).toEqual({ position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 2, 2] })
+    expect(f.materials).toEqual([])
+    expect(f.mesh).toEqual({ kind: 'primitive', primitive: 'box' })
+  })
+
+  it('rejects an unknown top-level key "colour"', () => {
+    expect(() => parseObjectFile({ ...minimal(), version: 2, colour: 'red' }, 'x.object.json')).toThrow(SchemaError)
+  })
+
+  it('parses a toon material spec', () => {
+    const f = parseObjectFile(
+      { ...minimal(), version: 2, materials: [{ id: 'main', preset: 'toon', params: { bands: 4 } }] },
+      'x.object.json',
+    )
+    expect(f.materials).toEqual([{ id: 'main', preset: 'toon', params: { bands: 4 } }])
+  })
+
+  it('rejects a module material whose path does not end in .tsl.js', () => {
+    expect(() =>
+      parseObjectFile(
+        { ...minimal(), version: 2, materials: [{ id: 'main', module: './x.js', params: {} }] },
+        'x.object.json',
+      ),
+    ).toThrow(SchemaError)
+  })
+
+  it('parses a procedural mesh', () => {
+    const mesh = {
+      kind: 'procedural',
+      root: {
+        op: 'subtract',
+        a: { op: 'primitive', primitive: 'box' },
+        b: { op: 'primitive', primitive: 'sphere', size: [1.2, 1.2, 1.2] },
+      },
+    }
+    const f = parseObjectFile({ ...minimal(), version: 2, mesh }, 'x.object.json')
+    expect(f.mesh).toEqual(mesh)
+  })
+
+  it('rejects a procedural tree deeper than 16', () => {
+    let root: unknown = { op: 'primitive', primitive: 'box' }
+    for (let i = 0; i < 17; i++) root = { op: 'transform', of: root }
+    try {
+      parseObjectFile({ ...minimal(), version: 2, mesh: { kind: 'procedural', root } }, 'x.object.json')
+      expect.unreachable()
+    } catch (e) {
+      expect(e).toBeInstanceOf(SchemaError)
+      expect((e as SchemaError).issues[0].path).toBe('mesh.root')
+      expect((e as SchemaError).issues[0].message).toContain('levels deep')
+    }
+  })
+
+  it('serializeObjectFile writes version 2', () => {
+    const f = defaultObjectFile('hero', 'Hero', { kind: 'primitive', primitive: 'box' })
+    expect(JSON.parse(serializeObjectFile(f)).version).toBe(2)
   })
 })

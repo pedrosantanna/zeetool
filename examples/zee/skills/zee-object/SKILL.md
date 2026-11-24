@@ -5,7 +5,7 @@ description: Create or edit Zee Tool object files (*.object.json) and their GLB 
 
 # zee-object
 
-Author and edit Zee Tool Objects: one `*.object.json` file per object, optionally pointing at a GLB mesh.
+Author and edit Zee Tool Objects: one `*.object.json` file per object, with a primitive, GLB or procedural mesh and optional shader materials.
 
 ## When to use
 
@@ -18,7 +18,7 @@ Do not touch the UI or the DOM. Act only through files and the `zee-tool` CLI.
 ## Workflow
 
 1. Find the workspace: the `zee/` folder in the project (or a parent). If it does not exist, run `npx zee-tool init`.
-2. Choose the mesh source: `mesh.kind` is `primitive` (box, sphere, cylinder, plane, torus) or `glb` (a file you place next to the object).
+2. Choose the mesh source: `mesh.kind` is `primitive` (box, sphere, cylinder, plane, torus), `glb` (a file you place next to the object) or `procedural` (a tree of boolean, transform and extrude operations; see the `zee-mesh` skill).
 3. Write `zee/objects/<id>.object.json`. `id` is kebab-case (`^[a-z0-9][a-z0-9-]*$`) and equals the file name without `.object.json`.
 4. Run `npx zee-tool validate` and fix every problem it prints.
 5. Tell the user to look at the new tab in the running app (`npx zee-tool dev`). The app reloads when the file changes.
@@ -29,8 +29,10 @@ Full field list: `references/object-schema.md`.
 
 - `mesh.src` for a GLB is relative to the object file (`./robot.glb` sits in `zee/objects/`).
 - `transform.rotation` is in degrees, not radians.
-- Keep `materials`, `rig`, `deformers` and `animations` at their defaults (`[]`, `null`, `[]`, `[]`). They are reserved in this phase.
-- Never hand-edit `version`; it is `1` and is managed by migrations.
+- `materials` is `[]` (the GLB's own materials, or the default grey PBR) or a list of shader materials. `materials[0]` applies to the whole object; extra entries are ignored. A material is `{ "id", "preset", "params" }` with a preset of `pbr`, `toon`, `pixel`, `matcap`, `clay` or `glass`, or `{ "id", "module", "params" }` with a custom `*.tsl.js` module. See the `zee-shader` skill for params and modules.
+- Keep `rig`, `deformers` and `animations` at their defaults (`null`, `[]`, `[]`). They are reserved in this phase.
+- `version` is `2`. Version 1 files still load and are saved as version 2; never hand-edit `version`.
+- Unknown keys are rejected, so a typo like `colour` fails validation.
 - Write valid JSON: double quotes, no comments, no trailing commas.
 - One object per file. Do not rename an `id` without renaming the file.
 
@@ -40,7 +42,7 @@ Full field list: `references/object-schema.md`.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "id": "crate",
   "name": "Crate",
   "mesh": { "kind": "primitive", "primitive": "box", "size": [1, 1, 1] },
@@ -62,7 +64,7 @@ Full field list: `references/object-schema.md`.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "id": "robot",
   "name": "Robot",
   "mesh": { "kind": "glb", "src": "./robot.glb" },
@@ -82,9 +84,11 @@ Full field list: `references/object-schema.md`.
 
 `zee-tool validate` prints `<path>: <field>: <message>`.
 
-- `version: Invalid input: expected 1`: set `"version": 1`.
+- `version: Unsupported version ...; expected 1 or 2`: set `"version": 2`.
+- `Unrecognized key`: remove or fix the misspelled key.
 - `id: Invalid string: must match pattern`: use lowercase letters, digits and hyphens, starting with a letter or digit.
-- `mesh.kind: Invalid discriminator value`: `kind` must be `"primitive"` or `"glb"`.
+- `mesh.kind: Invalid discriminator value`: `kind` must be `"primitive"`, `"glb"` or `"procedural"`.
+- `mesh.root: mesh op tree is N levels deep`: a procedural tree is limited to 16 levels and 64 nodes.
 - `mesh.primitive: Invalid option`: use box, sphere, cylinder, plane or torus.
 - `mesh.size: Too small: expected array to have >=3 items`: give exactly three numbers, `[x, y, z]`.
 - `mesh.segments: Too small`: must be an integer of at least 3.

@@ -27,7 +27,7 @@ describe('runValidate', () => {
     const workspace = await runInit({ cwd: tmp })
     await fs.writeFile(
       path.join(workspace.objects, 'bad.object.json'),
-      JSON.stringify({ version: 2, id: 'bad', name: 'Bad', mesh: { kind: 'glb', src: 'x.glb' } }),
+      JSON.stringify({ version: 99, id: 'bad', name: 'Bad', mesh: { kind: 'glb', src: 'x.glb' } }),
     )
     const r = await runValidate({ cwd: tmp, workspace })
     expect(r.ok).toBe(false)
