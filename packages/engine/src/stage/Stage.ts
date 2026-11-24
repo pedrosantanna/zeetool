@@ -62,6 +62,8 @@ import {
 } from './sceneGraph.js'
 import type { RenderPreset } from '../render/presets.js'
 import { renderImage, type RenderHooks, type RenderResult } from '../render/renderImage.js'
+import { exportRoot, type ExportOptions, type ExportResult } from '../export/exportObject.js'
+import type { ExportFormat } from '../export/formats.js'
 import { renderGif as encodeGif } from '../render/renderGif.js'
 import {
   type FrameSource,
@@ -307,6 +309,13 @@ export class Stage {
   /** `'scene'` after a `setScene`, `'object'` otherwise. */
   get mode(): Mode {
     return this.modeValue
+  }
+
+  /** Exports what is shown (the object, or every scene instance) in `format`; helpers are excluded. */
+  exportCurrent(format: ExportFormat, opts: ExportOptions): Promise<ExportResult> {
+    const root = this.modeValue === 'scene' ? this.instanceGroup : this.object
+    if (!root) return Promise.reject(new Error('Nothing to export: no object or scene is loaded'))
+    return exportRoot(root, format, opts)
   }
 
   // -------------------------------------------------------------------------------------------

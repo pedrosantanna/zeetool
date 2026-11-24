@@ -1,5 +1,7 @@
 import fs from 'node:fs'
 import * as gltfTransform from '@gltf-transform/core'
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
+import { MeshoptDecoder } from 'meshoptimizer'
 import type { ObjectFile } from '@zee-tool/engine'
 
 export const DEFAULT_MAX_TRIANGLES = 500_000
@@ -74,8 +76,12 @@ export interface GlbStats {
 }
 
 export async function readGlbStats(file: string): Promise<GlbStats> {
-  const { NodeIO } = gltfCore()
-  const doc = await new NodeIO().readBinary(new Uint8Array(fs.readFileSync(file)))
+  // Optimized exports use quantization and meshopt; register them so such GLBs can be read.
+  await MeshoptDecoder.ready
+  const io = new gltfTransform.NodeIO()
+    .registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
+  const doc = (await io.readBinary(new Uint8Array(fs.readFileSync(file)))) as unknown as GltfDocument
   const root = doc.getRoot()
   let triangles = 0
   for (const mesh of root.listMeshes()) {

@@ -123,3 +123,5 @@ Conventions:
 | zod | https://github.com/colinhacks/zod | MIT | dependency | yes | Runtime validation for Object and Scene schemas. |
 | chokidar | https://github.com/paulmillr/chokidar | MIT | dependency | yes | File watcher in the CLI for the workspace reload loop. |
 | pngjs | https://github.com/pngjs/pngjs | MIT | dependency (dev, engine and app) | yes | PNG encode/decode for the matcap generator and render tests. |
+| @gltf-transform/functions, @gltf-transform/extensions | https://github.com/donmccurdy/glTF-Transform | MIT | dependency (engine 4.5; extensions also in cli) | yes | Export optimization: prune, dedup, weld, quantize, meshopt; extension registry for reading optimized GLBs. |
+| meshoptimizer | https://github.com/zeux/meshoptimizer | MIT | dependency (engine, cli) | yes | Meshopt compression and decoding for optimized GLB exports. |

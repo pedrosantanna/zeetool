@@ -142,6 +142,9 @@ export async function createMaterial(spec: MaterialSpec, ctx: MaterialContext): 
   const resolved = resolveParams(defs, spec.params)
   const parts = await PRESET_BUILDERS[spec.preset](resolved.values, ctx)
   const shells = parts.shells ?? []
+  // Hints for export (export/exportObject.ts maps presets to glTF PBR from these).
+  parts.material.userData.zeePreset = spec.preset
+  parts.material.userData.zeeParams = { ...resolved.values }
   return {
     key: materialKey(spec, ctx),
     material: parts.material,
@@ -151,6 +154,7 @@ export async function createMaterial(spec: MaterialSpec, ctx: MaterialContext): 
     uniforms: parts.uniforms,
     async update(params) {
       const next = resolveParams(defs, params)
+      parts.material.userData.zeeParams = { ...next.values }
       const extra = (await parts.update(next.values)) ?? []
       return [...next.warnings, ...extra]
     },
