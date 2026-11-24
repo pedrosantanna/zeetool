@@ -43,7 +43,7 @@ const V1_HERO = {
   animations: [],
 }
 
-test('a v1 object becomes v2 on the first material edit, presets render differently, a scrub saves once, bad params warn', async ({
+test('a v1 object is saved in the current version on the first material edit, presets render differently, a scrub saves once, bad params warn', async ({
   page,
 }) => {
   const heroPath = await writeRawObject(ws, 'hero', V1_HERO)
@@ -52,13 +52,18 @@ test('a v1 object becomes v2 on the first material edit, presets render differen
   const canvas = page.getByTestId('viewport-canvas')
   const source = await screenshotPixels(canvas)
 
-  // RF1: one drawer edit saves the file as v2 with every other field preserved.
+  // RF1: one drawer edit saves the file in the current version (v3) with every other field preserved.
   await page.getByTestId('material-preset-toon').click()
   await expect(page.getByTestId('material-preset-toon')).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(async () => (await readObject(ws, heroPath)).version, { timeout: 2_000 }).toBe(2)
+  await expect.poll(async () => (await readObject(ws, heroPath)).version, { timeout: 2_000 }).toBe(3)
   const saved = await readObject(ws, heroPath)
   expect(materialPreset(saved)).toBe('toon')
-  expect(saved).toEqual({ ...V1_HERO, version: 2, materials: [{ id: 'main', preset: 'toon', params: {} }] })
+  expect(saved).toEqual({
+    ...V1_HERO,
+    version: 3,
+    materials: [{ id: 'main', preset: 'toon', params: {} }],
+    activeAnimation: null,
+  })
 
   // Toon must look different from PBR.
   const toon = await expectViewportChangedFrom(page, source)
