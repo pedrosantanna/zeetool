@@ -5,15 +5,20 @@ import { Switch } from '@base-ui/react/switch'
 import { Tooltip } from '@base-ui/react/tooltip'
 import {
   RENDER_PRESETS,
+  VIDEO_PRESETS,
   effectiveSupersample,
+  frameCount,
   getRenderPreset,
+  getVideoPreset,
   renderFileName,
   validateRenderPreset,
+  videoFileName,
   type ImageFormat,
   type RenderPreset,
   type RenderPresetGroup,
+  type VideoPreset,
 } from '@zee-tool/engine'
-import type { RenderResult } from '@zee-tool/engine/stage'
+import type { RenderResult, VideoResult } from '@zee-tool/engine/stage'
 import { FIELD_CLASS, FIELD_INPUT_CLASS } from './ParamField'
 
 export interface RenderDialogProps {
@@ -23,7 +28,25 @@ export interface RenderDialogProps {
   render(preset: RenderPreset): Promise<RenderResult>
   /** Writes the blob into the workspace and returns the workspace path it wrote. */
   save(fileName: string, blob: Blob): Promise<string>
+  /** Scene tabs only: duration and fps of the scene's timeline. Enables the Video and GIF modes. */
+  scene?: { duration: number; fps: number } | null
+  /** Encodes the scene timeline; reports `done of total` frames and honours `signal`. */
+  renderVideo?(
+    preset: VideoPreset,
+    opts: { onProgress?(done: number, total: number): void; signal?: AbortSignal },
+  ): Promise<VideoResult>
+  /** Called when "Edit in timeline" is pressed (the dialog closes itself). */
+  onEditTimeline?(): void
 }
+
+type Mode = 'image' | 'video' | 'gif'
+const MODES: Mode[] = ['image', 'video', 'gif']
+const MODE_LABEL: Record<Mode, string> = { image: 'Image', video: 'Video', gif: 'GIF' }
+const VIDEO_GROUPS: { id: VideoPreset['group']; label: string }[] = [
+  { id: 'social', label: 'Social' },
+  { id: 'screen', label: 'Screen' },
+  { id: 'master', label: 'Master' },
+]
 
 const CUSTOM = 'custom'
 const GROUPS: { id: RenderPresetGroup; label: string }[] = [
@@ -78,8 +101,9 @@ function toPreset(s: Settings): RenderPreset {
 }
 
 interface Done {
-  result: RenderResult
+  result: { blob: Blob; width: number; height: number; frames?: number }
   fileName: string
+  kind: Mode
 }
 
 const SEGMENT =
@@ -155,7 +179,12 @@ function DimensionField({ label, testId, value, onChange }: { label: string; tes
  * result, then download it or save it under `renders/`. Settings survive close/reopen while the
  * component stays mounted; the result (and its object URL) does not.
  */
-export function RenderDialog({ open, onOpenChange, objectId, render, save }: RenderDialogProps) {
+export function RenderDialog({ open, onOpenChange, objectId, render, save, scene = null, renderVideo, onEditTimeline }: RenderDialogProps) {
+  const [mode, setMode] = useState<Mode>('image')
+  const [videoPresetId, setVideoPresetId] = useState('hd-30')
+  const [gifPresetId, setGifPresetId] = useState('gif-square')
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const abort = useRef<AbortController | null>(null)
   const [settings, setSettings] = useState<Settings>(INITIAL)
   const [running, setRunning] = useState(false)
   const [done, setDone] = useState<Done | null>(null)
@@ -182,13 +211,33 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
   }
   const cancel = () => {
     token.current++
+    abort.current?.abort()
+    abort.current = null
+    setProgress(null)
     setRunning(false)
+  }
+  // Video and GIF only exist for scene tabs; any other tab is image-only.
+  const activeMode: Mode = scene && renderVideo ? mode : 'image'
+  const motion = activeMode !== 'image'
+  const motionPresetId = activeMode === 'gif' ? gifPresetId : videoPresetId
+  const motionPreset = useMemo(() => {
+    const p = getVideoPreset(motionPresetId)
+    // Video follows the scene's fps; GIF keeps its own (low) preset fps to stay small.
+    return p && scene && p.container !== 'gif' ? ({ ...p, fps: scene.fps } as VideoPreset) : p
+  }, [motionPresetId, scene])
+  const frames = scene && motionPreset ? frameCount(scene.duration, motionPreset.fps) : 0
+  const pickMode = (m: Mode) => {
+    clearResult()
+    setMode(m)
   }
 
   // A different object, or closing the dialog, discards the pending/finished result.
   useEffect(() => {
     if (!open) {
       token.current++
+      abort.current?.abort()
+      abort.current = null
+      setProgress(null)
       setRunning(false)
       setSaving(false)
       clearResult()
@@ -203,14 +252,36 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
     clearResult()
     setRunning(true)
     try {
-      const result = await render(preset)
-      if (token.current !== mine) return
-      setDone({ result, fileName: renderFileName(objectId, preset.id, preset.format) })
+      if (motion && renderVideo && motionPreset) {
+        const controller = new AbortController()
+        abort.current = controller
+        setProgress({ done: 0, total: frames })
+        const result = await renderVideo(motionPreset, {
+          signal: controller.signal,
+          onProgress: (d, t) => {
+            if (token.current === mine) setProgress({ done: d, total: t })
+          },
+        })
+        if (token.current !== mine) return
+        setDone({
+          result,
+          fileName: videoFileName(objectId, motionPreset.id, motionPreset.container),
+          kind: activeMode,
+        })
+      } else {
+        const result = await render(preset)
+        if (token.current !== mine) return
+        setDone({ result, fileName: renderFileName(objectId, preset.id, preset.format), kind: 'image' })
+      }
     } catch (err) {
       if (token.current !== mine) return
       setError(err instanceof Error ? err.message : String(err))
     } finally {
-      if (token.current === mine) setRunning(false)
+      if (token.current === mine) {
+        abort.current = null
+        setProgress(null)
+        setRunning(false)
+      }
     }
   }
 
@@ -245,7 +316,9 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[420px] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-md border border-border bg-panel p-4 text-foreground shadow-2xl outline-none">
           <div className="flex items-center justify-between">
-            <Dialog.Title className="text-[13px] font-semibold">Render image</Dialog.Title>
+            <Dialog.Title className="text-[13px] font-semibold">
+              {activeMode === 'image' ? 'Render image' : activeMode === 'video' ? 'Render video' : 'Render GIF'}
+            </Dialog.Title>
             <Dialog.Close
               aria-label="Close"
               disabled={running}
@@ -260,6 +333,104 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
             Renders <span className="font-mono text-[11px] text-foreground">{objectId}</span> from the current camera.
           </Dialog.Description>
 
+          {scene && renderVideo && (
+            <Row label="Mode">
+              <div role="group" aria-label="Mode" className="flex gap-0.5 rounded-sm bg-panel-raised p-0.5">
+                {MODES.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    data-testid={`render-mode-${m}`}
+                    aria-pressed={m === activeMode}
+                    disabled={running}
+                    onClick={() => pickMode(m)}
+                    className={`${SEGMENT} disabled:opacity-40`}
+                  >
+                    {MODE_LABEL[m]}
+                  </button>
+                ))}
+              </div>
+            </Row>
+          )}
+
+          {motion && scene && (
+            <>
+              <Row label="Preset">
+                <Select.Root
+                  items={VIDEO_PRESETS.filter((p) => (activeMode === 'gif') === (p.container === 'gif')).map((p) => ({ value: p.id, label: p.label }))}
+                  value={motionPresetId}
+                  onValueChange={(id) => {
+                    if (typeof id !== 'string') return
+                    clearResult()
+                    ;(activeMode === 'gif' ? setGifPresetId : setVideoPresetId)(id)
+                  }}
+                >
+                  <Select.Trigger
+                    data-testid="render-preset"
+                    aria-label="Preset"
+                    disabled={running}
+                    className="flex h-6 w-full min-w-0 items-center justify-between rounded-sm border border-transparent bg-panel-raised px-1.5 text-foreground outline-none hover:border-border focus-visible:border-accent disabled:opacity-40"
+                  >
+                    <Select.Value />
+                    <Select.Icon aria-hidden className="text-muted">
+                      ▾
+                    </Select.Icon>
+                  </Select.Trigger>
+                  <Select.Portal>
+                    <Select.Positioner sideOffset={4} className="z-[60]">
+                      <Select.Popup className="max-h-72 min-w-[var(--anchor-width)] overflow-y-auto rounded-sm bg-panel-raised py-1 text-foreground shadow-lg ring-1 ring-border outline-none">
+                        <Select.List>
+                          {(activeMode === 'gif' ? [{ id: 'gif' as const, label: 'GIF' }] : VIDEO_GROUPS).map((g) => (
+                            <Select.Group key={g.id}>
+                              <Select.GroupLabel className="px-2 py-1 text-[10px] font-semibold tracking-wide text-muted uppercase">
+                                {g.label}
+                              </Select.GroupLabel>
+                              {VIDEO_PRESETS.filter((p) => p.group === g.id).map((p) => (
+                                <PresetItem
+                                  key={p.id}
+                                  value={p.id}
+                                  label={p.label}
+                                  detail={`${p.width}×${p.height} ${p.container.toUpperCase()}`}
+                                />
+                              ))}
+                            </Select.Group>
+                          ))}
+                        </Select.List>
+                      </Select.Popup>
+                    </Select.Positioner>
+                  </Select.Portal>
+                </Select.Root>
+              </Row>
+              {motionPreset && (
+                <Row label="Size">
+                  <span data-testid="render-size" className="text-foreground tabular-nums">
+                    {motionPreset.width}×{motionPreset.height} px
+                  </span>
+                </Row>
+              )}
+              <Row label="Duration">
+                <span data-testid="render-duration" className="text-foreground tabular-nums">{`${scene.duration} s`}</span>
+              </Row>
+              <Row label="FPS">
+                <span data-testid="render-fps" className="text-foreground tabular-nums">{`${motionPreset?.fps ?? scene.fps} fps, ${frames} frames`}</span>
+              </Row>
+              <button
+                type="button"
+                data-testid="render-edit-timeline"
+                disabled={running}
+                onClick={() => {
+                  onEditTimeline?.()
+                  onOpenChange(false)
+                }}
+                className="w-fit text-accent underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+              >
+                Edit in timeline
+              </button>
+            </>
+          )}
+
+          {!motion && (
+          <>
           <Row label="Preset">
             <Select.Root
               items={SELECT_ITEMS}
@@ -373,7 +544,10 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
             </div>
           </Row>
 
-          {problems.length > 0 && (
+          </>
+          )}
+
+          {!motion && problems.length > 0 && (
             <ul data-testid="render-problems" className="flex flex-col gap-0.5 text-[11px] text-danger">
               {problems.map((p) => (
                 <li key={p}>{p}</li>
@@ -390,7 +564,7 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
             <button
               type="button"
               data-testid="render-start"
-              disabled={problems.length > 0 || running}
+              disabled={(!motion && problems.length > 0) || running}
               onClick={() => void start()}
               className={`${BUTTON} bg-accent text-accent-foreground hover:brightness-110`}
             >
@@ -403,6 +577,18 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
             </button>
           </div>
 
+          {running && progress && (
+            <div data-testid="render-progress" className="flex flex-col gap-1">
+              <progress
+                aria-label="Render progress"
+                max={Math.max(1, progress.total)}
+                value={progress.done}
+                className="h-1.5 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-accent"
+              />
+              <span className="text-[11px] text-muted tabular-nums">{`Frame ${progress.done} of ${progress.total}`}</span>
+            </div>
+          )}
+
           {error && (
             <p role="alert" data-testid="render-error" className="text-danger">
               {error}
@@ -412,15 +598,27 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save }: Ren
           {done && previewUrl && (
             <div className="flex flex-col gap-2 border-t border-border pt-3">
               <div className="grid place-items-center rounded-sm bg-background p-2 [background-image:repeating-conic-gradient(#2a2a2a_0_25%,transparent_0_50%)] [background-size:12px_12px]">
-                <img
-                  data-testid="render-preview"
-                  src={previewUrl}
-                  alt={`Render of ${objectId}`}
-                  className="max-h-56 max-w-full object-contain"
-                />
+                {done.kind === 'video' ? (
+                  <video
+                    data-testid="render-video-preview"
+                    src={previewUrl}
+                    controls
+                    loop
+                    muted
+                    playsInline
+                    className="max-h-56 max-w-full object-contain"
+                  />
+                ) : (
+                  <img
+                    data-testid="render-preview"
+                    src={previewUrl}
+                    alt={`Render of ${objectId}`}
+                    className="max-h-56 max-w-full object-contain"
+                  />
+                )}
               </div>
               <p className="text-muted">
-                {done.result.width}×{done.result.height} px, {done.fileName}
+                {done.result.width}×{done.result.height} px{done.result.frames ? `, ${done.result.frames} frames` : ''}, {done.fileName}
               </p>
               <div className="flex items-center gap-2">
                 <a

@@ -14,6 +14,7 @@ import {
   type ObjectIndexEntry,
   type ParamDef,
   type RenderPreset,
+  type VideoPreset,
   type SceneFile,
   type SceneIndexEntry,
   type WorkspaceEvent,
@@ -535,6 +536,15 @@ function Shell() {
     return stage.renderImage(preset)
   }, [])
 
+  const renderActiveVideo = useCallback(
+    async (preset: VideoPreset, opts: { onProgress?(done: number, total: number): void; signal?: AbortSignal }) => {
+      const stage = stateRef.current.activePath ? stages.current.get(stateRef.current.activePath) : undefined
+      if (!stage) throw new Error('The viewport for this scene is not ready yet')
+      return stage.renderVideo(preset, opts)
+    },
+    [],
+  )
+
   const saveRender = useCallback(async (fileName: string, blob: Blob) => {
     const path = `renders/${fileName}`
     await saveBinary(path, blob)
@@ -752,6 +762,8 @@ function Shell() {
         objectId={activeFile?.file.id ?? ''}
         render={renderActive}
         save={saveRender}
+        scene={sceneTab?.scene.status === 'ready' ? sceneTab.scene.file.timeline : null}
+        renderVideo={renderActiveVideo}
       />
     </div>
   )

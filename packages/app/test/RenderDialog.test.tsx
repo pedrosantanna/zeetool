@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { RenderPreset } from '@zee-tool/engine'
-import type { RenderResult } from '@zee-tool/engine/stage'
+import type { RenderPreset, VideoPreset } from '@zee-tool/engine'
+import type { RenderResult, VideoResult } from '@zee-tool/engine/stage'
+import { CodecUnsupportedError } from '@zee-tool/engine/stage'
 import { RenderDialog } from '../src/components/RenderDialog'
 
 const blob = new Blob(['x'], { type: 'image/png' })
@@ -152,5 +153,132 @@ describe('RenderDialog', () => {
     await screen.findByTestId('render-preview')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake'))
+  })
+})
+
+type VideoFn = (p: VideoPreset, o: { onProgress?(done: number, total: number): void; signal?: AbortSignal }) => Promise<VideoResult>
+
+function setupScene(videoImpl?: VideoFn) {
+  const videoBlob = new Blob(['v'], { type: 'video/mp4' })
+  const renderVideo = vi.fn<VideoFn>(videoImpl ?? (async (p) => ({ blob: videoBlob, frames: 120, width: p.width, height: p.height })))
+  const renderFn = vi.fn<(p: RenderPreset) => Promise<RenderResult>>(async () => result())
+  const save = vi.fn(async (name: string, _b: Blob) => `renders/${name}`)
+  const onEditTimeline = vi.fn()
+  const onOpenChange = vi.fn()
+  function Harness() {
+    const [open, setOpen] = useState(true)
+    return (
+      <RenderDialog
+        open={open}
+        onOpenChange={(o) => {
+          onOpenChange(o)
+          setOpen(o)
+        }}
+        objectId="showcase"
+        render={renderFn}
+        save={save}
+        scene={{ duration: 4, fps: 30 }}
+        renderVideo={renderVideo}
+        onEditTimeline={onEditTimeline}
+      />
+    )
+  }
+  render(<Harness />)
+  return { renderVideo, renderFn, save, onEditTimeline, onOpenChange, videoBlob }
+}
+
+describe('RenderDialog video and GIF modes', () => {
+  it('object tabs have no mode switch', () => {
+    setup()
+    expect(screen.queryByTestId('render-mode-video')).toBeNull()
+    expect(screen.queryByTestId('render-mode-gif')).toBeNull()
+  })
+
+  it('scene tabs switch between Image, Video and GIF', async () => {
+    const user = userEvent.setup()
+    setupScene()
+    expect(screen.getByTestId('render-mode-image').getAttribute('aria-pressed')).toBe('true')
+    await user.click(screen.getByTestId('render-mode-video'))
+    expect(screen.getByTestId('render-mode-video').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('render-duration').textContent).toContain('4')
+    expect(screen.getByTestId('render-fps').textContent).toContain('30')
+    await user.click(screen.getByTestId('render-mode-gif'))
+    expect(screen.getByTestId('render-preset').textContent).toContain('GIF square')
+  })
+
+  it('Edit in timeline closes the dialog and calls back', async () => {
+    const user = userEvent.setup()
+    const { onEditTimeline, onOpenChange } = setupScene()
+    await user.click(screen.getByTestId('render-mode-video'))
+    await user.click(screen.getByTestId('render-edit-timeline'))
+    expect(onEditTimeline).toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('shows Frame i of n progress, then a video preview, download and save', async () => {
+    const user = userEvent.setup()
+    let report!: (d: number, t: number) => void
+    let finish!: (r: VideoResult) => void
+    const { renderVideo, save, videoBlob } = setupScene(
+      (_p, o) =>
+        new Promise<VideoResult>((r) => {
+          report = o.onProgress!
+          finish = r
+        }),
+    )
+    await user.click(screen.getByTestId('render-mode-video'))
+    await user.click(screen.getByTestId('render-start'))
+    expect(renderVideo).toHaveBeenCalledWith(expect.objectContaining({ id: 'hd-30', container: 'mp4' }), expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    act(() => report(3, 120))
+    expect(screen.getByTestId('render-progress').textContent).toContain('Frame 3 of 120')
+    await act(async () => finish({ blob: videoBlob, frames: 120, width: 1920, height: 1080 }))
+    const video = (await screen.findByTestId('render-video-preview')) as HTMLVideoElement
+    expect(video.tagName).toBe('VIDEO')
+    expect(video.controls).toBe(true)
+    expect(video.loop).toBe(true)
+    expect(screen.getByTestId('render-download').getAttribute('download')).toBe('showcase-hd-30.mp4')
+    await user.click(screen.getByTestId('render-save'))
+    expect(save).toHaveBeenCalledWith('showcase-hd-30.mp4', videoBlob)
+    expect((await screen.findByTestId('render-saved')).textContent).toBe('Saved to renders/showcase-hd-30.mp4')
+  })
+
+  it('GIF mode previews an image', async () => {
+    const user = userEvent.setup()
+    const { renderVideo } = setupScene()
+    await user.click(screen.getByTestId('render-mode-gif'))
+    await user.click(screen.getByTestId('render-start'))
+    expect(await screen.findByTestId('render-preview')).toBeTruthy()
+    expect(screen.queryByTestId('render-video-preview')).toBeNull()
+    expect(renderVideo).toHaveBeenCalledWith(expect.objectContaining({ id: 'gif-square', container: 'gif' }), expect.anything())
+    expect(screen.getByTestId('render-download').getAttribute('download')).toBe('showcase-gif-square.gif')
+  })
+
+  it('Cancel aborts the signal and returns to the form', async () => {
+    const user = userEvent.setup()
+    let signal!: AbortSignal
+    setupScene((_p, o) => {
+      signal = o.signal!
+      return new Promise<VideoResult>((_, reject) => o.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))
+    })
+    await user.click(screen.getByTestId('render-mode-video'))
+    await user.click(screen.getByTestId('render-start'))
+    await user.click(screen.getByTestId('render-cancel'))
+    expect(signal.aborted).toBe(true)
+    await waitFor(() => expect((screen.getByTestId('render-start') as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByTestId('render-progress')).toBeNull()
+    expect(screen.queryByTestId('render-error')).toBeNull()
+  })
+
+  it('shows the exact codec message and keeps the form usable', async () => {
+    const user = userEvent.setup()
+    const { renderVideo } = setupScene(async () => {
+      throw new CodecUnsupportedError('avc')
+    })
+    await user.click(screen.getByTestId('render-mode-video'))
+    await user.click(screen.getByTestId('render-start'))
+    expect((await screen.findByTestId('render-error')).textContent).toBe('This browser cannot encode H.264; use a WebM preset or Google Chrome')
+    expect((screen.getByTestId('render-start') as HTMLButtonElement).disabled).toBe(false)
+    await user.click(screen.getByTestId('render-start'))
+    await waitFor(() => expect(renderVideo).toHaveBeenCalledTimes(2))
   })
 })
