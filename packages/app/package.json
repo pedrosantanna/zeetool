@@ -1,0 +1,35 @@
+{
+  "name": "@zee-tool/app",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./vite": {
+      "types": "./dist-node/vite/workspacePlugin.d.ts",
+      "import": "./dist-node/vite/workspacePlugin.js"
+    }
+  },
+  "scripts": {
+    "dev": "vite",
+    "build:node": "tsc -p tsconfig.node.json",
+    "build": "pnpm build:node && vite build",
+    "test": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@zee-tool/engine": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}

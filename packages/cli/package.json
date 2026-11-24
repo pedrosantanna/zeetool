@@ -1,0 +1,26 @@
+{
+  "name": "zee-tool",
+  "version": "0.0.0",
+  "type": "module",
+  "bin": { "zee-tool": "./bin/zee-tool.mjs" },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "bin"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@zee-tool/engine": "workspace:*",
+    "chokidar": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "vitest": "^5.1.1"
+  }
+}

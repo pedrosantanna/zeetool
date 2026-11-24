@@ -108,3 +108,16 @@ Conventions:
 | Apple Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines | Fallback for every UI pattern Toolcraft does not cover. |
 | Autodesk Maya (conceptual model) | https://www.autodesk.com/products/maya | Stage, scene vs object files, rigs, deformers. Zee Tool is a simplified reading of this model, nothing is copied. |
 | Figma (interaction patterns) | https://www.figma.com | Right-hand properties drawer, tabs, left-hand layers/inventory. |
+
+## Tooling
+
+| Project | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| Vite | https://github.com/vitejs/vite | MIT | dependency | yes | Dev server and bundler for `packages/app`. |
+| React | https://github.com/facebook/react | MIT | dependency | yes | UI library for `packages/app` (React 19). Never imported from `packages/engine`. |
+| Base UI | https://github.com/mui/base-ui | MIT | dependency | yes | Unstyled accessible components (`@base-ui/react`), used through Toolcraft. |
+| Tailwind CSS | https://github.com/tailwindlabs/tailwindcss | MIT | dependency | yes | Styling for `packages/app` via `@tailwindcss/vite` (v4). |
+| Vitest | https://github.com/vitest-dev/vitest | MIT | dependency | yes | Unit test runner, projects per package. |
+| Playwright | https://github.com/microsoft/playwright | Apache-2.0 | dependency | yes | UI e2e, snapshots and headless Chromium rendering. |
+| zod | https://github.com/colinhacks/zod | MIT | dependency | yes | Runtime validation for Object and Scene schemas. |
+| chokidar | https://github.com/paulmillr/chokidar | MIT | dependency | yes | File watcher in the CLI for the workspace reload loop. |

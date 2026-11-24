@@ -10,16 +10,17 @@ An open-source toolkit for AI-assisted production of 3D assets (illustrations, g
 
 ## Commands
 
-Planned until the scaffolding lands. Whoever creates the monorepo must update this section in the same PR.
-
 ```bash
 pnpm install
-pnpm dev                                  # Toolcraft app on http://localhost:3002
-pnpm test                                 # all packages
+pnpm fixtures                             # regenerate cube.glb fixtures (committed)
+pnpm typecheck                            # tsc -b across packages
+pnpm test                                 # vitest run, all packages
 pnpm --filter @zee-tool/engine test -- <file>   # single engine test file
-pnpm build
-npx zee-tool init [--eject]               # create zee/ workspace in a user repo
-npx zee-tool dev | render | export | validate | eject
+pnpm test:e2e                             # Playwright, packages/app
+pnpm build                                # engine, cli (tsc), app (vite)
+pnpm dev                                  # app on http://localhost:3002; needs examples/workspace, created in a later task
+npx zee-tool init [--eject]               # planned: create zee/ workspace in a user repo
+npx zee-tool dev | render | export | validate | eject   # planned
 ```
 
 ## Repository layout and data flow

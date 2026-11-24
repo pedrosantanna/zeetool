@@ -1,0 +1,28 @@
+{
+  "name": "zee-tool-monorepo",
+  "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "predev": "pnpm --filter @zee-tool/app build:node",
+    "dev": "pnpm --filter zee-tool exec zee-tool dev --workspace ./examples/workspace",
+    "test": "vitest run",
+    "test:e2e": "pnpm --filter @zee-tool/app test:e2e",
+    "build": "pnpm -r build",
+    "typecheck": "tsc -b",
+    "fixtures": "node scripts/make-fixtures.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "three": "0.187.0"
+    }
+  }
+}
