@@ -1,23 +1,43 @@
 import {
+  BoxGeometry,
   Box3,
   Color,
   DirectionalLight,
   GridHelper,
+  Group,
   HemisphereLight,
+  Light,
   MathUtils,
   Mesh,
   type Object3D,
   OrthographicCamera,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   Sphere,
   Texture,
+  Vector2,
   Vector3,
 } from 'three'
-import type { WebGPURenderer } from 'three/webgpu'
+import { MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { TransformControls } from 'three/addons/controls/TransformControls.js'
+import { wrapTime } from '../anim/timeline.js'
+import { LIGHTING_PRESETS } from '../lighting/presets.js'
+import { buildEnvironment, type EnvironmentHandle } from '../lighting/environment.js'
+import { buildLightRig } from '../lighting/rig.js'
+import { PostPipeline } from '../post/pipeline.js'
+import type { Vec3 } from '../schema/common.js'
 import type { MaterialSpec } from '../schema/material.js'
 import type { ObjectFile } from '../schema/object.js'
+import type {
+  LightingPresetId,
+  SceneCamera,
+  SceneEnvironment,
+  SceneFile,
+  SceneInstance,
+  SceneTransform,
+} from '../schema/scene.js'
 import type { MaterialReport } from '../shaders/createMaterial.js'
 import type { ParamDef } from '../shaders/params.js'
 import { ZEE_HTTP_PREFIX } from '../workspace/protocol.js'
@@ -25,9 +45,31 @@ import { CAMERA_PRESETS, type CameraPreset, type Projection } from './cameraPres
 import { type Backend, createRenderer } from './createRenderer.js'
 import { FrameStats } from './FrameStats.js'
 import { loadMesh } from './loadMesh.js'
-import { MaterialBinder } from './materialBinding.js'
+import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
+import {
+  animatedState,
+  environmentKey,
+  type GizmoEvent,
+  type GizmoMode,
+  instanceLoadError,
+  isClick,
+  objectFileText,
+  resolveInstancePath,
+  resolveSceneAsset,
+  type SceneDeps,
+  type SceneReport,
+  toSceneTransform,
+} from './sceneGraph.js'
 import type { RenderPreset } from '../render/presets.js'
-import { renderImage, type RenderResult } from '../render/renderImage.js'
+import { renderImage, type RenderHooks, type RenderResult } from '../render/renderImage.js'
+import { renderGif as encodeGif } from '../render/renderGif.js'
+import {
+  type FrameSource,
+  renderVideo as encodeVideo,
+  type VideoRenderOptions,
+  type VideoResult,
+} from '../render/renderVideo.js'
+import type { VideoPreset } from '../render/videoPresets.js'
 
 export interface StageOptions {
   canvas: HTMLCanvasElement
@@ -40,6 +82,9 @@ export interface StageOptions {
 const FOV = 45
 const FRAME_MARGIN = 1.2
 const WORLD_UP = new Vector3(0, 1, 0)
+const PLACEHOLDER_SIZE = 0.25
+const PLACEHOLDER_COLOR = 0x808080
+const PLACEHOLDER_NAME = '__zee_placeholder'
 
 /** Disposes geometries, materials and the textures those materials reference (GLB maps). */
 function disposeObject(root: Object3D): void {
@@ -69,18 +114,81 @@ function meshWarnings(root: Object3D): string[] {
   return out
 }
 
-/** One viewport: renderer, scene, cameras, orbit controls, and the currently shown object. */
+function setTransform(obj: Object3D, t: { position: Vec3; rotation: Vec3; scale: Vec3 }): void {
+  obj.position.set(t.position[0], t.position[1], t.position[2])
+  obj.rotation.set(
+    MathUtils.degToRad(t.rotation[0]),
+    MathUtils.degToRad(t.rotation[1]),
+    MathUtils.degToRad(t.rotation[2]),
+  )
+  obj.scale.set(t.scale[0], t.scale[1], t.scale[2])
+}
+
+function enableShadows(root: Object3D): void {
+  root.traverse((node) => {
+    if (node instanceof Mesh && node.name !== SHELL_NAME) {
+      node.castShadow = true
+      node.receiveShadow = true
+    }
+  })
+}
+
+function placeholderBox(): Mesh {
+  const s = PLACEHOLDER_SIZE
+  const mesh = new Mesh(new BoxGeometry(s, s, s), new MeshStandardNodeMaterial({ color: PLACEHOLDER_COLOR }))
+  mesh.name = PLACEHOLDER_NAME
+  return mesh
+}
+
+/** One scene instance: `root` (instance transform) > `inner` (object file transform) > `content` (mesh or placeholder). */
+interface InstanceEntry {
+  id: string
+  /** Workspace path of the object file. */
+  path: string
+  root: Group
+  inner: Group
+  content: Object3D
+  /** null for the placeholder of a failed load. */
+  binder: MaterialBinder | null
+  /** `objectFileText` of the loaded object; null when the load failed. */
+  text: string | null
+  objectMaterials: MaterialSpec[]
+  error: string | null
+  warnings: string[]
+}
+
+interface PreparedInstance {
+  inst: SceneInstance
+  entry: InstanceEntry
+  reused: boolean
+  report: MaterialReport & { error: string | null }
+}
+
+interface PreparedEnvironment {
+  key: string
+  handle: EnvironmentHandle | null
+  reused: boolean
+  warning: string | null
+}
+
+type Mode = 'object' | 'scene'
+
+/** One viewport: renderer, scene, cameras, orbit controls, and either one object or one scene. */
 export class Stage {
   readonly backend: Backend
   readonly stats = new FrameStats()
 
   private readonly renderer: WebGPURenderer
+  private readonly canvas: HTMLCanvasElement
   private readonly scene = new Scene()
   private readonly perspective: PerspectiveCamera
   private readonly orthographic: OrthographicCamera
   private camera: PerspectiveCamera | OrthographicCamera
   private readonly controls: OrbitControls
   private readonly helpers: Object3D[] = []
+  private readonly defaultLights: Object3D[] = []
+  private readonly defaultBackground: Color
+  private readonly builtinBaseUrl: string
   private object: Object3D | null = null
   private readonly materials: MaterialBinder
   private loadToken = 0
@@ -89,6 +197,38 @@ export class Stage {
   private running = false
   private rafId: number | null = null
   private lastFrame: number | null = null
+  private disposed = false
+
+  // Scene mode
+  private modeValue: Mode = 'object'
+  private sceneToken = 0
+  private sceneFile: SceneFile | null = null
+  private scenePath = ''
+  private readonly instances = new Map<string, InstanceEntry>()
+  private readonly instanceGroup = new Group()
+  private rig: Group | null = null
+  private rigPreset: LightingPresetId | null = null
+  private env: { key: string; handle: EnvironmentHandle | null } | null = null
+  private readonly sceneBackground = new Color()
+  private readonly post: PostPipeline
+  /** JSON of the file camera last applied, so reloads do not reset the user's orbit unless the file changed it. */
+  private appliedCamera: string | null = null
+  private timeValue = 0
+  private isPlaying = false
+  private lastTick: number | null = null
+  private exporting = false
+  private readonly timeListeners = new Set<(t: number, playing: boolean) => void>()
+
+  // Selection and gizmo
+  private selectedId: string | null = null
+  private readonly gizmo: TransformControls
+  private readonly gizmoHelper: Object3D
+  private draggingId: string | null = null
+  private gizmoGesture = false
+  private pointerDown: { x: number; y: number } | null = null
+  private readonly raycaster = new Raycaster()
+  private readonly pickListeners = new Set<(instanceId: string | null) => void>()
+  private readonly gizmoListeners = new Set<(e: GizmoEvent) => void>()
 
   static async create(opts: StageOptions): Promise<Stage> {
     const { renderer, backend } = await createRenderer(opts.canvas)
@@ -98,22 +238,28 @@ export class Stage {
   private constructor(opts: StageOptions, renderer: WebGPURenderer, backend: Backend) {
     this.renderer = renderer
     this.backend = backend
-    this.materials = new MaterialBinder({ builtinBaseUrl: opts.builtinBaseUrl ?? defaultBuiltinBaseUrl() })
+    this.builtinBaseUrl = opts.builtinBaseUrl ?? defaultBuiltinBaseUrl()
+    this.materials = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl })
     const { canvas } = opts
+    this.canvas = canvas
     this.width = Math.max(1, canvas.clientWidth || canvas.width)
     this.height = Math.max(1, canvas.clientHeight || canvas.height)
     // Cap at 2 so 3x displays do not quadruple the fill cost.
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, 2))
     renderer.setSize(this.width, this.height, false)
 
-    this.scene.background = new Color(opts.background ?? 0x1e1e1e)
+    this.defaultBackground = new Color(opts.background ?? 0x1e1e1e)
+    this.scene.background = this.defaultBackground
     const grid = new GridHelper(10, 10)
     const hemi = new HemisphereLight(0xffffff, 0x444444, 1)
     const sun = new DirectionalLight(0xffffff, 2)
     // 45° elevation: height equals horizontal distance (sqrt(5² + 5²)).
     sun.position.set(5, Math.SQRT2 * 5, 5)
     this.helpers.push(grid, hemi, sun)
+    this.defaultLights.push(hemi, sun)
     this.scene.add(grid, hemi, sun)
+    this.instanceGroup.name = '__zee_instances'
+    this.scene.add(this.instanceGroup)
 
     this.perspective = new PerspectiveCamera(FOV, this.width / this.height, 0.01, 1000)
     this.orthographic = new OrthographicCamera(-1, 1, 1, -1, 0.01, 1000)
@@ -121,6 +267,11 @@ export class Stage {
     const iso = CAMERA_PRESETS.iso.direction
     this.perspective.position.set(iso[0], iso[1], iso[2]).multiplyScalar(5)
     this.perspective.lookAt(0, 0, 0)
+
+    // Registered before the gizmo's own listeners, so the gizmo's `mouseDown` (fired from its pointerdown)
+    // always comes after the reset below.
+    canvas.addEventListener('pointerdown', this.onPointerDown)
+    canvas.addEventListener('pointerup', this.onPointerUp)
 
     this.controls = new OrbitControls(this.perspective, canvas)
     this.controls.enableDamping = true
@@ -131,19 +282,50 @@ export class Stage {
       if (!this.camera.up.equals(WORLD_UP)) this.camera.up.copy(WORLD_UP)
     })
     this.controls.update()
+
+    this.gizmo = new TransformControls(this.camera, canvas)
+    this.gizmoHelper = this.gizmo.getHelper()
+    this.gizmoHelper.visible = false
+    this.scene.add(this.gizmoHelper)
+    this.gizmo.addEventListener('dragging-changed', (e) => {
+      this.controls.enabled = !e.value
+    })
+    this.gizmo.addEventListener('mouseDown', () => {
+      this.gizmoGesture = true
+      this.draggingId = this.selectedId
+      this.emitGizmo('start')
+    })
+    this.gizmo.addEventListener('objectChange', () => this.emitGizmo('change'))
+    this.gizmo.addEventListener('mouseUp', () => {
+      this.emitGizmo('end')
+      this.draggingId = null
+    })
+
+    this.post = new PostPipeline(renderer, this.scene, this.camera)
   }
+
+  /** `'scene'` after a `setScene`, `'object'` otherwise. */
+  get mode(): Mode {
+    return this.modeValue
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Object mode
+  // -------------------------------------------------------------------------------------------
 
   /**
    * Loads the mesh, applies the transform and the materials. Rejects with `MeshLoadError` when the mesh
-   * cannot load; material problems never reject, they come back in the report.
+   * cannot load; material problems never reject, they come back in the report. Leaves scene mode.
    */
   async setObject(file: ObjectFile, baseUrl: string): Promise<MaterialReport> {
     const token = ++this.loadToken
+    this.sceneToken++ // supersedes an unfinished setScene
     const next = await loadMesh(file.mesh, baseUrl)
-    if (token !== this.loadToken) {
+    if (token !== this.loadToken || this.disposed) {
       disposeObject(next)
       return { warnings: [], error: null }
     }
+    if (this.modeValue === 'scene') this.clearScene()
     if (this.object) {
       this.materials.detach()
       this.scene.remove(this.object)
@@ -176,15 +358,179 @@ export class Stage {
   applyTransform(t: ObjectFile['transform']): void {
     const obj = this.object
     if (!obj) return
-    obj.position.set(t.position[0], t.position[1], t.position[2])
-    obj.rotation.set(
-      MathUtils.degToRad(t.rotation[0]),
-      MathUtils.degToRad(t.rotation[1]),
-      MathUtils.degToRad(t.rotation[2]),
-    )
-    obj.scale.set(t.scale[0], t.scale[1], t.scale[2])
+    setTransform(obj, t)
     obj.updateMatrixWorld(true)
   }
+
+  // -------------------------------------------------------------------------------------------
+  // Scene mode
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * Full (re)build of a scene. Instances whose object file text is unchanged keep their loaded mesh;
+   * a failed object load gives that instance an error and a grey placeholder box, never a rejection.
+   * Leaves object mode. A later call supersedes an unfinished earlier one.
+   */
+  async setScene(file: SceneFile, scenePath: string, deps: SceneDeps): Promise<SceneReport> {
+    const token = ++this.sceneToken
+    this.loadToken++ // supersedes an unfinished setObject
+    const sameScene = this.modeValue === 'scene' && this.sceneFile?.id === file.id && this.scenePath === scenePath
+    const prev = this.modeValue === 'scene' ? new Map(this.instances) : new Map<string, InstanceEntry>()
+
+    const envPromise = this.prepareEnvironment(file.environment, scenePath, deps)
+    const prepared = await Promise.all(
+      file.instances.map((inst) => this.prepareInstance(inst, scenePath, deps, prev.get(inst.id))),
+    )
+    const env = await envPromise
+
+    if (token !== this.sceneToken || this.disposed) {
+      for (const p of prepared) if (!p.reused) this.disposeEntry(p.entry)
+      if (!env.reused) env.handle?.dispose()
+      return { instances: {}, warnings: [] }
+    }
+
+    // Commit.
+    if (this.modeValue === 'object') this.enterSceneMode()
+    const keep = new Set<InstanceEntry>()
+    this.instances.clear()
+    for (const p of prepared) {
+      keep.add(p.entry)
+      this.instances.set(p.inst.id, p.entry)
+      if (!p.reused) this.instanceGroup.add(p.entry.root)
+    }
+    for (const e of prev.values()) if (!keep.has(e)) this.disposeEntry(e)
+
+    if (!env.reused) {
+      this.env?.handle?.dispose()
+      this.env = { key: env.key, handle: env.handle }
+    }
+    if (this.rigPreset !== file.lighting.preset) this.rebuildRig(file.lighting.preset)
+
+    this.sceneFile = file
+    this.scenePath = scenePath
+    if (!sameScene) {
+      this.isPlaying = false
+      this.timeValue = 0
+      this.appliedCamera = null
+    }
+    this.timeValue = this.clampTime(this.timeValue)
+    this.applyStatic(file)
+    if (this.selectedId !== null && !this.instances.has(this.selectedId)) this.selectedId = null
+    this.attachGizmo()
+    this.applyTime()
+
+    const warnings = env.warning ? [env.warning] : []
+    const instances: SceneReport['instances'] = {}
+    for (const p of prepared) instances[p.inst.id] = p.report
+    return { instances, warnings }
+  }
+
+  /**
+   * Cheap path for live edits: instance transforms and visibility, lighting (preset and params),
+   * environment intensity/background/color/blur, post params, camera projection/fov (and pose when the
+   * file's camera pose changed), timeline. Object paths, instance materials and environment kind/hdri
+   * need `setScene`.
+   */
+  updateScene(file: SceneFile): void {
+    if (this.modeValue !== 'scene' || !this.sceneFile) return
+    this.sceneFile = file
+    if (this.rigPreset !== file.lighting.preset) this.rebuildRig(file.lighting.preset)
+    this.timeValue = this.clampTime(this.timeValue)
+    this.applyStatic(file)
+    this.applyTime()
+  }
+
+  /** Puts the scene at timeline time `t` (seconds): the file values with the evaluated tracks on top. */
+  setTime(t: number): void {
+    this.timeValue = this.clampTime(Number.isFinite(t) ? t : 0)
+    this.applyTime()
+    this.emitTime()
+  }
+
+  get time(): number {
+    return this.timeValue
+  }
+
+  get playing(): boolean {
+    return this.isPlaying
+  }
+
+  /** Advances `time` by real elapsed seconds in the render loop (see `start`). A finished non-looping timeline restarts. */
+  play(): void {
+    if (this.isPlaying) return
+    const file = this.sceneFile
+    if (file && !file.timeline.loop && this.timeValue >= file.timeline.duration) this.setTime(0)
+    this.isPlaying = true
+    this.lastTick = null
+    this.emitTime()
+  }
+
+  pause(): void {
+    if (!this.isPlaying) return
+    this.isPlaying = false
+    this.lastTick = null
+    this.emitTime()
+  }
+
+  /** Called on every time change from `setTime`, playback ticks and play/pause (not during exports). */
+  onTime(cb: (t: number, playing: boolean) => void): () => void {
+    this.timeListeners.add(cb)
+    return () => this.timeListeners.delete(cb)
+  }
+
+  select(instanceId: string | null): void {
+    this.selectedId = instanceId
+    this.attachGizmo()
+  }
+
+  get selected(): string | null {
+    return this.selectedId
+  }
+
+  /** Current (possibly animated) transform of an instance root, as file values; null when unknown. */
+  instanceTransform(instanceId: string): SceneTransform | null {
+    const e = this.instances.get(instanceId)
+    if (!e) return null
+    return rootTransform(e.root)
+  }
+
+  /** Click (≤ 4 px movement, primary button, not on the gizmo) on the canvas: the instance under the pointer, or null. */
+  onPick(cb: (instanceId: string | null) => void): () => void {
+    this.pickListeners.add(cb)
+    return () => this.pickListeners.delete(cb)
+  }
+
+  /** Gizmo gestures on the selected instance: `start` on press, `change` while dragging, `end` on release. */
+  onGizmo(cb: (e: GizmoEvent) => void): () => void {
+    this.gizmoListeners.add(cb)
+    return () => this.gizmoListeners.delete(cb)
+  }
+
+  setGizmoMode(mode: GizmoMode): void {
+    this.gizmo.setMode(mode)
+  }
+
+  /** Current orbit camera as scene file values (rounded to 4 decimals). */
+  cameraFromView(): SceneCamera {
+    const target = this.controls.target.clone()
+    const offset = this.camera.position.clone().sub(target)
+    if (this.camera === this.orthographic && this.orthographic.zoom !== 1) offset.divideScalar(this.orthographic.zoom)
+    const pos = target.clone().add(offset)
+    const r = (x: number) => {
+      const v = Math.round(x * 1e4) / 1e4
+      return v === 0 ? 0 : v
+    }
+    return {
+      projection: this.camera === this.orthographic ? 'orthographic' : 'perspective',
+      fov: r(this.perspective.fov),
+      position: [r(pos.x), r(pos.y), r(pos.z)],
+      target: [r(target.x), r(target.y), r(target.z)],
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Camera
+  // -------------------------------------------------------------------------------------------
 
   setCameraPreset(preset: CameraPreset): void {
     const { direction, up } = CAMERA_PRESETS[preset]
@@ -212,13 +558,20 @@ export class Stage {
     to.lookAt(target)
     this.camera = to
     this.controls.object = to
+    this.gizmo.camera = to
+    this.post.setCamera(to)
     this.syncAfterMove()
   }
+
+  // -------------------------------------------------------------------------------------------
+  // Loop and rendering
+  // -------------------------------------------------------------------------------------------
 
   start(): void {
     if (this.running) return
     this.running = true
     this.lastFrame = null
+    this.lastTick = null
     this.rafId = globalThis.requestAnimationFrame(this.frame)
   }
 
@@ -227,50 +580,31 @@ export class Stage {
     if (this.rafId !== null) globalThis.cancelAnimationFrame(this.rafId)
     this.rafId = null
     this.lastFrame = null
+    this.lastTick = null
+  }
+
+  /** Draws one frame into the canvas synchronously, through the post pipeline when effects are active. */
+  renderFrame(): void {
+    this.post.render()
   }
 
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
   renderImage(preset: RenderPreset): Promise<RenderResult> {
-    // Editor helpers (grid) are not part of the asset: hide them for the duration of the render.
-    const grids = this.helpers.filter((h) => h instanceof GridHelper)
-    const wasVisible = grids.map((g) => g.visible)
-    for (const g of grids) g.visible = false
-    const restoreHelpers = () => grids.forEach((g, i) => (g.visible = wasVisible[i]!))
-    return renderImage(
-      {
-        renderer: this.renderer,
-        scene: this.scene,
-        camera: this.camera,
-        pause: () => {
-          const wasRunning = this.running
-          this.stop()
-          return () => {
-            if (wasRunning) this.start()
-          }
-        },
-        setAspect: (aspect) => {
-          const p = this.perspective
-          const o = this.orthographic
-          const saved = { aspect: p.aspect, left: o.left, right: o.right, top: o.top, bottom: o.bottom }
-          p.aspect = aspect
-          p.updateProjectionMatrix()
-          const halfWidth = ((o.top - o.bottom) / 2) * aspect
-          o.left = -halfWidth
-          o.right = halfWidth
-          o.updateProjectionMatrix()
-          return () => {
-            p.aspect = saved.aspect
-            p.updateProjectionMatrix()
-            o.left = saved.left
-            o.right = saved.right
-            o.top = saved.top
-            o.bottom = saved.bottom
-            o.updateProjectionMatrix()
-          }
-        },
-      },
-      preset,
-    ).finally(restoreHelpers)
+    const restore = this.hideEditorHelpers()
+    return renderImage(this.exportHooks(), preset).finally(restore)
+  }
+
+  /**
+   * Renders the scene timeline frame by frame (`round(duration × fps)` frames at `t = i / fps`) to MP4/WebM
+   * or, for GIF presets, an animated GIF. Playback and the current time are restored afterwards.
+   */
+  renderVideo(preset: VideoPreset, opts?: VideoRenderOptions): Promise<VideoResult> {
+    const file = this.sceneFile
+    if (this.modeValue !== 'scene' || !file) return Promise.reject(new Error('renderVideo needs a scene; call setScene first'))
+    const source: FrameSource = { ...this.exportHooks(), setTime: (t) => this.setTime(t) }
+    const restore = this.hideEditorHelpers()
+    const run = preset.container === 'gif' ? encodeGif(source, file.timeline, preset, opts) : encodeVideo(source, file.timeline, preset, opts)
+    return run.finally(restore)
   }
 
   resize(width: number, height: number): void {
@@ -284,9 +618,18 @@ export class Stage {
 
   dispose(): void {
     this.stop()
+    this.disposed = true
     this.loadToken++
+    this.sceneToken++
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown)
+    this.canvas.removeEventListener('pointerup', this.onPointerUp)
+    if (this.modeValue === 'scene') this.clearScene()
+    this.gizmo.detach()
+    this.gizmo.dispose()
+    this.scene.remove(this.gizmoHelper)
     this.controls.dispose()
     this.materials.dispose()
+    this.post.dispose()
     if (this.object) {
       this.scene.remove(this.object)
       disposeObject(this.object)
@@ -297,6 +640,9 @@ export class Stage {
       if (h instanceof GridHelper) h.dispose()
       else if (h instanceof DirectionalLight || h instanceof HemisphereLight) h.dispose()
     }
+    this.timeListeners.clear()
+    this.pickListeners.clear()
+    this.gizmoListeners.clear()
     this.renderer.dispose()
   }
 
@@ -305,10 +651,382 @@ export class Stage {
     const now = globalThis.performance.now()
     if (this.lastFrame !== null) this.stats.push(now - this.lastFrame)
     this.lastFrame = now
+    if (this.isPlaying) this.advance(now)
     this.controls.update()
-    this.renderer.render(this.scene, this.camera)
+    this.renderFrame()
     if (this.running) this.rafId = globalThis.requestAnimationFrame(this.frame)
   }
+
+  private advance(now: number): void {
+    const file = this.sceneFile
+    const last = this.lastTick
+    this.lastTick = now
+    if (!file || last === null) return
+    const { duration, loop } = file.timeline
+    let t = this.timeValue + (now - last) / 1000
+    if (loop) t = wrapTime(t, duration, true)
+    else if (t >= duration) {
+      t = duration
+      this.isPlaying = false
+      this.lastTick = null
+    }
+    this.setTime(t)
+  }
+
+  /** Hooks shared by image and video export: post-included frames, loop paused, time restored afterwards. */
+  private exportHooks(): RenderHooks {
+    return {
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      render: () => this.renderFrame(),
+      pause: () => {
+        const wasRunning = this.running
+        const wasPlaying = this.isPlaying
+        const time = this.timeValue
+        this.stop()
+        this.isPlaying = false
+        this.exporting = true
+        return () => {
+          this.exporting = false
+          // The video renderers leave the scene at the last frame time.
+          if (this.modeValue === 'scene') {
+            this.timeValue = time
+            this.applyTime()
+          }
+          this.isPlaying = wasPlaying
+          if (wasRunning) this.start()
+        }
+      },
+      setAspect: (aspect) => {
+        const p = this.perspective
+        const o = this.orthographic
+        const saved = { aspect: p.aspect, left: o.left, right: o.right, top: o.top, bottom: o.bottom }
+        p.aspect = aspect
+        p.updateProjectionMatrix()
+        const halfWidth = ((o.top - o.bottom) / 2) * aspect
+        o.left = -halfWidth
+        o.right = halfWidth
+        o.updateProjectionMatrix()
+        return () => {
+          p.aspect = saved.aspect
+          p.updateProjectionMatrix()
+          o.left = saved.left
+          o.right = saved.right
+          o.top = saved.top
+          o.bottom = saved.bottom
+          o.updateProjectionMatrix()
+        }
+      },
+    }
+  }
+
+  /** Editor helpers (grid, gizmo) are not part of the asset: hidden for the duration of an export. */
+  private hideEditorHelpers(): () => void {
+    const hidden = [...this.helpers.filter((h) => h instanceof GridHelper), this.gizmoHelper]
+    const wasVisible = hidden.map((g) => g.visible)
+    for (const g of hidden) g.visible = false
+    return () => hidden.forEach((g, i) => (g.visible = wasVisible[i]!))
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Scene internals
+  // -------------------------------------------------------------------------------------------
+
+  private async prepareInstance(
+    inst: SceneInstance,
+    scenePath: string,
+    deps: SceneDeps,
+    prev: InstanceEntry | undefined,
+  ): Promise<PreparedInstance> {
+    const path = resolveInstancePath(scenePath, inst.object)
+    let objectFile: ObjectFile | null = null
+    let error: string | null = null
+    try {
+      objectFile = await deps.loadObject(path)
+    } catch (err) {
+      error = instanceLoadError(err, path)
+    }
+
+    if (objectFile) {
+      const text = objectFileText(objectFile)
+      const materials = inst.materials ?? objectFile.materials
+      if (prev && prev.binder && prev.path === path && prev.text === text) {
+        const report = await prev.binder.apply(materials)
+        return { inst, entry: prev, reused: true, report: { warnings: [...prev.warnings, ...report.warnings], error: report.error } }
+      }
+      const baseUrl = deps.objectBaseUrl(path)
+      let content: Object3D | null = null
+      try {
+        content = await loadMesh(objectFile.mesh, baseUrl)
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err)
+      }
+      if (content) {
+        const entry = this.makeEntry(inst.id, path, content)
+        entry.text = text
+        entry.objectMaterials = objectFile.materials
+        entry.warnings = meshWarnings(content)
+        setTransform(entry.inner, objectFile.transform)
+        enableShadows(content)
+        const binder = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl })
+        binder.attach(content, baseUrl)
+        entry.binder = binder
+        const report = await binder.apply(materials)
+        return { inst, entry, reused: false, report: { warnings: [...entry.warnings, ...report.warnings], error: report.error } }
+      }
+    }
+
+    const content = placeholderBox()
+    enableShadows(content)
+    const entry = this.makeEntry(inst.id, path, content)
+    entry.error = error
+    return { inst, entry, reused: false, report: { warnings: [], error } }
+  }
+
+  private makeEntry(id: string, path: string, content: Object3D): InstanceEntry {
+    const root = new Group()
+    root.name = `instance:${id}`
+    root.userData.zeeInstanceId = id
+    const inner = new Group()
+    inner.name = '__zee_object_transform'
+    root.add(inner)
+    inner.add(content)
+    return { id, path, root, inner, content, binder: null, text: null, objectMaterials: [], error: null, warnings: [] }
+  }
+
+  private disposeEntry(e: InstanceEntry): void {
+    if (this.gizmo.object === e.root) {
+      this.gizmo.detach()
+      this.gizmoHelper.visible = false
+    }
+    e.binder?.dispose()
+    e.root.removeFromParent()
+    disposeObject(e.content)
+  }
+
+  private async prepareEnvironment(spec: SceneEnvironment, scenePath: string, deps: SceneDeps): Promise<PreparedEnvironment> {
+    const hdriPath = spec.kind === 'hdri' && spec.hdri ? resolveSceneAsset(scenePath, spec.hdri) : null
+    const key = `${environmentKey(spec)}|${hdriPath ?? ''}`
+    if (this.modeValue === 'scene' && this.env && this.env.key === key) {
+      return { key, handle: this.env.handle, reused: true, warning: null }
+    }
+    try {
+      const handle = await buildEnvironment(this.renderer, spec, (ref) => {
+        const path = resolveSceneAsset(scenePath, ref)
+        const name = path.split('/').pop() ?? path
+        return new URL(encodeURIComponent(name), deps.objectBaseUrl(path)).href
+      })
+      return { key, handle, reused: false, warning: null }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { key, handle: null, reused: false, warning: `Environment failed: ${message}` }
+    }
+  }
+
+  private rebuildRig(preset: LightingPresetId): void {
+    this.disposeRig()
+    const rig = buildLightRig(preset, { intensity: 1, rotation: 0 })
+    rig.traverse((node) => {
+      if (node instanceof Light) node.userData.zeeBaseIntensity = node.intensity
+    })
+    this.rig = rig
+    this.rigPreset = preset
+    this.scene.add(rig)
+    this.renderer.shadowMap.enabled = LIGHTING_PRESETS[preset].lights.some((l) => l.castShadow === true)
+  }
+
+  private disposeRig(): void {
+    if (!this.rig) return
+    this.rig.traverse((node) => {
+      if (node instanceof Light) node.dispose()
+    })
+    this.rig.removeFromParent()
+    this.rig = null
+    this.rigPreset = null
+  }
+
+  private enterSceneMode(): void {
+    if (this.object) {
+      this.materials.detach()
+      this.scene.remove(this.object)
+      disposeObject(this.object)
+      this.object = null
+    }
+    for (const l of this.defaultLights) l.visible = false
+    this.modeValue = 'scene'
+  }
+
+  /** Removes all scene content and restores the object-mode look (default lights, background, fov). */
+  private clearScene(): void {
+    for (const e of this.instances.values()) this.disposeEntry(e)
+    this.instances.clear()
+    this.disposeRig()
+    this.env?.handle?.dispose()
+    this.env = null
+    this.post.setEffects([])
+    this.gizmo.detach()
+    this.gizmoHelper.visible = false
+    this.selectedId = null
+    this.draggingId = null
+    this.controls.enabled = true
+    this.sceneFile = null
+    this.scenePath = ''
+    this.appliedCamera = null
+    this.isPlaying = false
+    this.timeValue = 0
+    this.scene.environment = null
+    this.scene.environmentIntensity = 1
+    this.scene.background = this.defaultBackground
+    this.scene.backgroundBlurriness = 0
+    this.renderer.shadowMap.enabled = false
+    for (const l of this.defaultLights) l.visible = true
+    this.perspective.fov = FOV
+    this.syncAfterMove()
+    this.modeValue = 'object'
+  }
+
+  /** Non-animated file values: visibility, environment background, post, camera projection/fov/pose. */
+  private applyStatic(file: SceneFile): void {
+    for (const inst of file.instances) {
+      const e = this.instances.get(inst.id)
+      if (e) e.root.visible = inst.visible
+    }
+    const env = file.environment
+    const texture = this.env?.handle?.texture ?? null
+    this.scene.environment = texture
+    if (env.background === 'transparent') this.scene.background = null
+    else if (env.background === 'environment' && texture) this.scene.background = texture
+    else this.scene.background = this.sceneBackground.set(env.color)
+    this.scene.backgroundBlurriness = env.blur
+    this.post.setEffects(file.post.effects)
+    this.applyFileCamera(file.camera)
+  }
+
+  private applyFileCamera(cam: SceneCamera): void {
+    const projectionChanged = (this.camera === this.orthographic ? 'orthographic' : 'perspective') !== cam.projection
+    if (projectionChanged) this.setProjection(cam.projection)
+    this.perspective.fov = cam.fov
+    const pose = JSON.stringify([cam.position, cam.target])
+    if (pose !== this.appliedCamera) {
+      this.appliedCamera = pose
+      for (const c of [this.perspective, this.orthographic]) {
+        c.near = 0.01
+        c.far = 1000
+      }
+      this.controls.target.set(cam.target[0], cam.target[1], cam.target[2])
+      this.camera.position.set(cam.position[0], cam.position[1], cam.position[2])
+      this.camera.up.copy(WORLD_UP)
+      this.camera.zoom = 1
+      this.camera.lookAt(this.controls.target)
+    }
+    this.syncAfterMove()
+  }
+
+  /** Applies the timeline at `timeValue` on top of the file's rest pose. */
+  private applyTime(): void {
+    const file = this.sceneFile
+    if (!file || this.modeValue !== 'scene') return
+    const state = animatedState(file, this.timeValue)
+    for (const [id, t] of state.instances) {
+      if (id === this.draggingId) continue // the gizmo owns the dragged root until the gesture ends
+      const e = this.instances.get(id)
+      if (!e) continue
+      setTransform(e.root, t)
+      e.root.updateMatrixWorld(true)
+    }
+    if (this.rig) {
+      this.rig.rotation.y = MathUtils.degToRad(state.lighting.rotation)
+      this.rig.traverse((node) => {
+        if (node instanceof Light && typeof node.userData.zeeBaseIntensity === 'number') {
+          node.intensity = node.userData.zeeBaseIntensity * state.lighting.intensity
+        }
+      })
+    }
+    this.scene.environmentIntensity = state.environmentIntensity
+    if (state.camera) {
+      const { position, target, fov } = state.camera
+      this.controls.target.set(target[0], target[1], target[2])
+      this.camera.position.set(position[0], position[1], position[2])
+      this.camera.lookAt(this.controls.target)
+      this.perspective.fov = fov
+      this.perspective.updateProjectionMatrix()
+      this.updateOrthoFrustum()
+    }
+  }
+
+  private clampTime(t: number): number {
+    const file = this.sceneFile
+    if (!file) return Math.max(0, t)
+    const { duration, loop } = file.timeline
+    if (t >= 0 && t <= duration) return t
+    return wrapTime(t, duration, loop)
+  }
+
+  private emitTime(): void {
+    if (this.exporting) return
+    for (const cb of this.timeListeners) cb(this.timeValue, this.isPlaying)
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Selection, picking, gizmo
+  // -------------------------------------------------------------------------------------------
+
+  private attachGizmo(): void {
+    const e = this.selectedId !== null && this.modeValue === 'scene' ? this.instances.get(this.selectedId) : undefined
+    if (e) {
+      if (this.gizmo.object !== e.root) this.gizmo.attach(e.root)
+      this.gizmoHelper.visible = true
+    } else {
+      this.gizmo.detach()
+      this.gizmoHelper.visible = false
+    }
+  }
+
+  private emitGizmo(phase: GizmoEvent['phase']): void {
+    const id = this.draggingId
+    if (id === null) return
+    const e = this.instances.get(id)
+    if (!e) return
+    const event: GizmoEvent = { instanceId: id, transform: rootTransform(e.root), phase }
+    for (const cb of this.gizmoListeners) cb(event)
+  }
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    this.gizmoGesture = false
+    this.pointerDown = e.button === 0 ? { x: e.clientX, y: e.clientY } : null
+  }
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    const down = this.pointerDown
+    this.pointerDown = null
+    if (!down || e.button !== 0 || this.gizmoGesture || this.modeValue !== 'scene') return
+    if (!isClick(down, { x: e.clientX, y: e.clientY })) return
+    const id = this.pick(e.clientX, e.clientY)
+    for (const cb of this.pickListeners) cb(id)
+  }
+
+  private pick(clientX: number, clientY: number): string | null {
+    const rect = this.canvas.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    this.raycaster.setFromCamera(ndc, this.camera)
+    const roots = [...this.instances.values()].filter((e) => e.root.visible).map((e) => e.root)
+    for (const hit of this.raycaster.intersectObjects(roots, true)) {
+      let node: Object3D | null = hit.object
+      let hidden = false
+      while (node && typeof node.userData.zeeInstanceId !== 'string') {
+        if (!node.visible) hidden = true
+        node = node.parent
+      }
+      if (node && !hidden) return node.userData.zeeInstanceId as string
+    }
+    return null
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Framing
+  // -------------------------------------------------------------------------------------------
 
   /** Points the camera at the object's bounding sphere, keeping the view direction, with ~20 % margin. */
   private frameObject(): void {
@@ -340,7 +1058,8 @@ export class Stage {
 
   private updateOrthoFrustum(): void {
     const distance = this.camera.position.distanceTo(this.controls.target)
-    const halfHeight = distance * Math.tan(MathUtils.degToRad(FOV / 2))
+    // Same framing as the perspective camera (FOV in object mode; the scene's fov in scene mode).
+    const halfHeight = distance * Math.tan(MathUtils.degToRad(this.perspective.fov / 2))
     const halfWidth = halfHeight * (this.width / this.height)
     const o = this.orthographic
     o.left = -halfWidth
@@ -355,4 +1074,12 @@ export class Stage {
     this.updateOrthoFrustum()
     this.controls.update()
   }
+}
+
+function rootTransform(root: Object3D): SceneTransform {
+  return toSceneTransform(
+    [root.position.x, root.position.y, root.position.z],
+    [root.rotation.x, root.rotation.y, root.rotation.z],
+    [root.scale.x, root.scale.y, root.scale.z],
+  )
 }
