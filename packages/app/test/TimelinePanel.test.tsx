@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { defaultSceneFile, type SceneFile, type SceneTransform, type Track } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
@@ -343,6 +343,17 @@ describe('TimelinePanel', () => {
     expect(screen.getByTestId('timeline-warning').textContent).toContain('Moved 3 keys to the new end')
   })
 
+  it('the clamp warning is singular for one key', async () => {
+    const user = userEvent.setup()
+    const file = sceneFile([{ target: 'camera.fov', keys: [{ t: 3, value: 50, ease: 'linear' }] }])
+    setup({ file })
+    const input = screen.getByTestId('timeline-duration') as HTMLInputElement
+    await user.clear(input)
+    await user.type(input, '2{Enter}')
+    expect(screen.getByTestId('timeline-warning').textContent).toContain('Moved 1 key to the new end')
+    expect(screen.getByTestId('timeline-warning').textContent).not.toContain('keys')
+  })
+
   it('a longer duration commits without a warning; an invalid one does not commit', async () => {
     const user = userEvent.setup()
     const { onCommit } = setup()
@@ -422,5 +433,18 @@ describe('timeline model', () => {
     expect(moved).toBe(1)
     expect(next.timeline.tracks[0].keys.map((k) => k.t)).toEqual([1, 2])
     expect(withDuration(file, 5).moved).toBe(0)
+  })
+})
+
+describe('focus request', () => {
+  it('expands a collapsed timeline and focuses the play button', async () => {
+    setup()
+    await userEvent.setup().click(screen.getByTestId('timeline-collapse'))
+    expect(screen.getByTestId('timeline-collapse').getAttribute('aria-expanded')).toBe('false')
+    act(() => {
+      window.dispatchEvent(new Event('zee:focus-timeline'))
+    })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('timeline-play')))
+    expect(screen.getByTestId('timeline-collapse').getAttribute('aria-expanded')).toBe('true')
   })
 })

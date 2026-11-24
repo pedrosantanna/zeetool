@@ -100,3 +100,20 @@ Messages appear as `<file>: <path>: <message>`.
 - `environment.hdri is required when kind is "hdri"`: add `hdri` or change `kind`.
 - `Unrecognized key`: a field is misspelled or in the wrong place.
 - The object looks wrong, not the scene: fix it in the object file.
+
+### Render command (`npx zee-tool render`)
+
+These are the exact texts the CLI prints. Exit code 2 means a problem with your input, 1 means the render itself failed.
+
+- `No scene "<target>" in the workspace` (with `--scene`; without it, `No object "<target>" in the workspace`): the id or path matches nothing. Use the scene id or its path relative to the workspace root or the current directory.
+- `<path>: <error>`: the target file has schema errors. Run `npx zee-tool validate` and fix them first.
+- `Unknown preset "<id>". Valid presets: ...; video (scenes only): ...`: pick an id from the list the message prints.
+- `Missing --preset. Valid presets: ...`: add `--preset <id>`.
+- `Video presets need a scene; "<id>" is an object`: video presets render a scene timeline. Render a scene instead.
+- `--time needs a scene; "<id>" is an object` and `--time only applies to image presets`: `--time` is for still images of scenes. Drop it for videos.
+- `Invalid --time "<x>": expected seconds >= 0`: pass a number of seconds, zero or more.
+- `Unknown camera "<name>". Valid cameras: ...` and `Unknown browser "<name>". Valid browsers: chromium, chrome`: use one of the listed names.
+- `warning: <instance id>: <error>` on stderr, for example `warning: ghost: Missing object: objects/ghost.object.json`: that instance failed to load and is missing from the output, but the image or video was still written and the exit code is 0. Fix the instance's `object` path or the object file and render again.
+- `Chromium not found. Run \`npx playwright install chromium\` or set ZEE_CHROMIUM_PATH.`: install the browser, or point `ZEE_CHROMIUM_PATH` at one.
+- `This browser cannot encode H.264; use a WebM preset or Google Chrome` (after `Retrying with Google Chrome for H.264`): the bundled Chromium has no H.264 encoder and Chrome was not found. Install Google Chrome, use `--browser chrome`, or choose a WebM or GIF preset.
+- `Render did not finish`: the page did not produce a result within 60 seconds (still) or 30 minutes (video). Try `--software` and check the scene with `npx zee-tool validate`.

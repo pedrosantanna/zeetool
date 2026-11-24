@@ -33,6 +33,9 @@ export interface TimelinePanelProps {
 
 /** Expanded height of the panel (toolbar + ruler + rows). */
 export const TIMELINE_HEIGHT_PX = 160
+/** Window event that expands the timeline and focuses its play button (the Render dialog's "Edit in timeline"). */
+export const FOCUS_TIMELINE_EVENT = 'zee:focus-timeline'
+
 const COLLAPSED_KEY = 'zee.timeline.collapsed'
 const WARNING_MS = 6000
 
@@ -89,6 +92,23 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
     setCollapsedState(v)
     writeCollapsed(v)
   }
+
+  const playRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onFocusRequest = () => {
+      setCollapsedState(false)
+      writeCollapsed(false)
+      // After the closing dialog has handed focus back to its trigger.
+      clearTimeout(timer)
+      timer = setTimeout(() => playRef.current?.focus(), 60)
+    }
+    window.addEventListener(FOCUS_TIMELINE_EVENT, onFocusRequest)
+    return () => {
+      window.removeEventListener(FOCUS_TIMELINE_EVENT, onFocusRequest)
+      clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     if (!warning) return
@@ -245,6 +265,7 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
           <Tip label={playing ? 'Pause' : 'Play'} kbd="Space">
             <button
               type="button"
+              ref={playRef}
               data-testid="timeline-play"
               aria-label={playing ? 'Pause' : 'Play'}
               aria-pressed={playing}

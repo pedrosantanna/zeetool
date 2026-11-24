@@ -9,9 +9,7 @@ export function usePlayback(stage: Stage | null): { time: number; playing: boole
       setState({ time: 0, playing: false })
       return
     }
-    setState({ time: stage.time ?? 0, playing: stage.playing ?? false })
-    // Tolerates partial Stage test doubles (e.g. the scene-tab tests' fake) that have no clock.
-    if (typeof stage.onTime !== 'function') return
+    setState({ time: stage.time, playing: stage.playing })
     return stage.onTime((time, playing) => setState((s) => (s.time === time && s.playing === playing ? s : { time, playing })))
   }, [stage])
   return state

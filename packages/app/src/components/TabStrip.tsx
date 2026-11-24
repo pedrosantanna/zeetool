@@ -14,6 +14,8 @@ export interface TabStripProps {
   activeId: string | null
   onSelect(id: string): void
   onClose(id: string): void
+  /** A tab pinned first with no close button (Home). */
+  pinned?: TabStripItem
   /** right-aligned slot after the tabs (e.g. the Render button) */
   actions?: ReactNode
 }
@@ -23,16 +25,16 @@ export interface TabStripProps {
  * moves focus and (with `activateOnFocus`) the active tab. Cmd/Ctrl+W, listened to on the document,
  * closes the active tab unless focus is in a text field.
  */
-export function TabStrip({ tabs, activeId, onSelect, onClose, actions }: TabStripProps) {
-  const latest = useRef({ activeId, onClose })
-  latest.current = { activeId, onClose }
+export function TabStrip({ tabs, activeId, onSelect, onClose, actions, pinned }: TabStripProps) {
+  const latest = useRef({ activeId, onClose, pinnedId: pinned?.id })
+  latest.current = { activeId, onClose, pinnedId: pinned?.id }
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'w') return
       if (isTypingTarget(e.target)) return
-      const { activeId: id, onClose: close } = latest.current
-      if (id === null) return
+      const { activeId: id, onClose: close, pinnedId } = latest.current
+      if (id === null || id === pinnedId) return
       e.preventDefault()
       close(id)
     }
@@ -53,7 +55,24 @@ export function TabStrip({ tabs, activeId, onSelect, onClose, actions }: TabStri
         aria-label="Open objects"
         className="flex h-full min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none]"
       >
-        {tabs.length === 0 && (
+        {pinned && (
+          <div
+            data-testid="tab-home"
+            data-pinned="true"
+            data-active={String(pinned.id === activeId)}
+            className="relative flex shrink-0 items-stretch border-r border-border text-muted data-[active=true]:bg-background data-[active=true]:text-foreground"
+          >
+            <Tabs.Tab
+              value={pinned.id}
+              title="Home (Cmd/Ctrl+Shift+H)"
+              className="flex min-w-0 flex-1 items-center gap-1.5 px-3 text-left outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset active:bg-panel-raised"
+            >
+              <span className="truncate">{pinned.title}</span>
+            </Tabs.Tab>
+            {pinned.id === activeId && <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-accent" />}
+          </div>
+        )}
+        {tabs.length === 0 && !pinned && (
           <span className="flex items-center px-3 text-muted select-none">No open objects</span>
         )}
         {tabs.map((tab) => {

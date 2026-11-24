@@ -31,6 +31,13 @@ const fakes = vi.hoisted(() => {
       return s
     }
     stats = { fps: 60, frameMs: 16 }
+    time = 0
+    playing = false
+    timeCbs = new Set<(time: number, playing: boolean) => void>()
+    onTime(cb: (time: number, playing: boolean) => void) {
+      this.timeCbs.add(cb)
+      return () => void this.timeCbs.delete(cb)
+    }
     backend = 'webgpu'
     gizmoCbs = new Set<(e: unknown) => void>()
     pickCbs = new Set<(id: string | null) => void>()
@@ -271,6 +278,34 @@ describe('scene tabs', () => {
     expect(client.saveScene).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(diskScene().instances[0]!.transform.position).toEqual([2, 0, 0]))
     expect(screen.getByTestId('undo').getAttribute('aria-label')).toContain('Undo Move hero')
+  })
+
+  it('a gizmo end keys animated properties at the playhead and leaves the rest transform', async () => {
+    writeScene({
+      ...sceneWith([inst('hero')]),
+      timeline: {
+        duration: 4,
+        fps: 30,
+        loop: true,
+        tracks: [{ target: 'instance:hero.position', keys: [{ t: 0, value: [0, 0, 0], ease: 'linear' }] }],
+      },
+    })
+    const s = await openScene()
+    act(() => s.pick('hero'))
+    s.time = 1
+    act(() => s.gizmo({ instanceId: 'hero', transform: T0, phase: 'start' } satisfies GizmoEvent))
+    act(() =>
+      s.gizmo({ instanceId: 'hero', transform: { ...T0, position: [3, 0, 0], scale: [2, 2, 2] }, phase: 'end' } satisfies GizmoEvent),
+    )
+    await waitFor(() => expect(client.saveScene).toHaveBeenCalledTimes(1))
+    const saved = diskScene()
+    expect(saved.instances[0]!.transform.position).toEqual([0, 0, 0])
+    expect(saved.instances[0]!.transform.scale).toEqual([2, 2, 2])
+    expect(saved.timeline.tracks[0]!.keys).toEqual([
+      { t: 0, value: [0, 0, 0], ease: 'linear' },
+      { t: 1, value: [3, 0, 0], ease: 'ease-in-out' },
+    ])
+    expect(screen.getByTestId('undo').getAttribute('aria-label')).toContain('Undo Key position hero')
   })
 
   it('rotate and scale gizmo modes label the commit Rotate / Scale', async () => {

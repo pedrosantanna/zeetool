@@ -33,7 +33,7 @@ import {
   saveText,
   subscribe,
 } from './workspace/client'
-import { TabsProvider, basenameOf, fileStateOf, useTabs, type FileState, type OpenTab } from './state/tabs'
+import { HOME_PATH, TabsProvider, basenameOf, fileStateOf, useTabs, type FileState, type OpenTab } from './state/tabs'
 import { History, type HistoryResult } from './state/history'
 import { isTypingTarget } from './keyboard'
 import { Inventory, INVENTORY_WIDTH, type Connection } from './components/Inventory'
@@ -47,6 +47,7 @@ import { ExportDialog, type ExportRequestOptions } from './components/ExportDial
 import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
 import { sceneSections, type SceneSectionProps } from './scene/sections'
 import { TimelinePanel } from './scene/TimelinePanel'
+import { HomeView } from './home/HomeView'
 
 export function App() {
   return (
@@ -370,6 +371,11 @@ function Shell() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isTypingTarget(e.target) || renderOpenRef.current || exportOpenRef.current) return
       const key = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && key === 'h') {
+        e.preventDefault()
+        dispatch({ type: 'activate', path: HOME_PATH })
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && key === 'z') {
         e.preventDefault()
         void runHistory(e.shiftKey ? 'redo' : 'undo')
@@ -392,7 +398,7 @@ function Shell() {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [cameraPreset, toggleProjection, runHistory])
+  }, [cameraPreset, toggleProjection, runHistory, dispatch])
 
   /**
    * Save an object or scene file and record the edit in the undo history (`before` is `base` when
@@ -710,8 +716,9 @@ function Shell() {
         width={inventoryWidth}
         onWidthChange={setInventoryWidth}
       />
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="relative flex min-w-0 flex-1 flex-col">
         <TabStrip
+          pinned={{ id: HOME_PATH, title: 'Home' }}
           tabs={tabItems}
           activeId={state.activePath}
           onSelect={selectTab}
@@ -752,6 +759,14 @@ function Shell() {
           onSceneReport={onSceneReport}
           scene={{ selected: scene.selected, gizmoMode: scene.gizmoMode, onGizmoMode: scene.setGizmoMode }}
         />
+        <HomeView
+          connection={connection}
+          entries={entries}
+          scenes={scenes}
+          active={state.activePath === HOME_PATH}
+          onOpenObject={openObject}
+          onOpenScene={openScene}
+        />
         {activeTab?.kind === 'scene' && scene.file && (
           <TimelinePanel
             file={scene.file}
@@ -783,7 +798,9 @@ function Shell() {
         }
         sections={sections}
         emptyMessage={
-          activeTab && fileStateOf(activeTab).status === 'error'
+          state.activePath === HOME_PATH
+            ? 'Select an asset to see its properties.'
+            : activeTab && fileStateOf(activeTab).status === 'error'
             ? `This ${activeTab.kind} has errors. Fix the file to edit it.`
             : activeTab
               ? 'Loading…'
@@ -805,6 +822,10 @@ function Shell() {
         save={saveRender}
         scene={sceneTab?.scene.status === 'ready' ? sceneTab.scene.file.timeline : null}
         renderVideo={renderActiveVideo}
+        onEditTimeline={() => {
+          setRenderOpen(false)
+          window.dispatchEvent(new Event('zee:focus-timeline'))
+        }}
       />
     </div>
   )

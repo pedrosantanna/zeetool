@@ -53,11 +53,13 @@ export interface RenderOutcome {
   width: number
   height: number
   frames?: number
+  /** Per-instance problems from the scene (`<instance id>: <error>`); the render was still produced. */
+  warnings: string[]
 }
 
 type ZeeRenderState =
   | { status: 'pending' }
-  | { status: 'done'; chunks: number; mime: string; width: number; height: number; frames?: number }
+  | { status: 'done'; chunks: number; mime: string; width: number; height: number; frames?: number; warnings?: string[] }
   | { status: 'error'; message: string }
 
 export type TargetKind = 'object' | 'scene'
@@ -234,7 +236,13 @@ export async function runRender(opts: RenderOptions): Promise<RenderOutcome> {
     }
     await fsp.mkdir(path.dirname(out), { recursive: true })
     await fsp.writeFile(out, result.bytes)
-    return { file: out, width: result.state.width, height: result.state.height, frames: result.state.frames }
+    return {
+      file: out,
+      width: result.state.width,
+      height: result.state.height,
+      frames: result.state.frames,
+      warnings: result.state.warnings ?? [],
+    }
   } finally {
     await dev.close().catch(() => {})
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { serializeSceneFile, type SceneFile, type SceneInstance } from '@zee-tool/engine'
+import { serializeSceneFile, upsertKey, type SceneFile, type SceneInstance, type Track } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
 import { isTypingTarget } from '../keyboard'
 
@@ -67,6 +67,41 @@ export function withInstance(file: SceneFile, id: string, patch: Partial<SceneIn
 
 export function withoutInstance(file: SceneFile, id: string): SceneFile {
   return { ...file, instances: file.instances.filter((i) => i.id !== id) }
+}
+
+const TRANSFORM_PROPS = ['position', 'rotation', 'scale'] as const
+
+/**
+ * Applies a finished gizmo transform. Properties animated by an `instance:<id>.<prop>` track get a
+ * key at `time` (the rest transform stays as it was); the others write the rest transform.
+ * `keyed` lists the properties that went into keys.
+ */
+export function applyGizmoTransform(
+  base: SceneFile,
+  id: string,
+  next: InstanceTransform,
+  time: number,
+): { file: SceneFile; keyed: (typeof TRANSFORM_PROPS)[number][] } {
+  const inst = base.instances.find((i) => i.id === id)
+  if (!inst) return { file: base, keyed: [] }
+  const transform = { ...inst.transform }
+  const keyed: (typeof TRANSFORM_PROPS)[number][] = []
+  let tracks: Track[] = base.timeline.tracks
+  for (const prop of TRANSFORM_PROPS) {
+    if (JSON.stringify(next[prop]) === JSON.stringify(inst.transform[prop])) continue
+    const target = `instance:${id}.${prop}`
+    if (tracks.some((t) => t.target === target)) {
+      keyed.push(prop)
+      tracks = tracks.map((t) =>
+        t.target === target ? upsertKey(t, { t: time, value: next[prop], ease: 'ease-in-out' }) : t,
+      )
+    } else {
+      transform[prop] = next[prop]
+    }
+  }
+  let file = withInstance(base, id, { transform })
+  if (keyed.length > 0) file = { ...file, timeline: { ...file.timeline, tracks } }
+  return { file, keyed }
 }
 
 export function sameScene(a: SceneFile, b: SceneFile): boolean {
@@ -225,15 +260,17 @@ export function useSceneTab(opts: SceneTabOptions): SceneTabApi {
       }
       const g = gesture.current
       if (!g || g.path !== o.path || g.instanceId !== e.instanceId) return
-      g.current = withInstance(g.base, e.instanceId, { transform: e.transform })
       if (e.phase === 'change') {
+        g.current = withInstance(g.base, e.instanceId, { transform: e.transform })
         setLive({ path: g.path, base: g.base, file: g.current })
         return
       }
+      const { file: finalFile, keyed } = applyGizmoTransform(g.base, e.instanceId, e.transform, stage.time ?? 0)
+      g.current = finalFile
       gesture.current = null
       setLive(null)
       o.onGestureChange(g.path, false)
-      const label = `${g.verb} ${g.instanceId}`
+      const label = keyed.length > 0 ? `Key ${keyed.join('/')} ${g.instanceId}` : `${g.verb} ${g.instanceId}`
       if (o.externalChange !== g.externalAtStart) o.reload(g.path, g.current, label)
       else if (!sameScene(g.current, g.base)) o.commit(g.path, g.current, label)
     })

@@ -193,6 +193,7 @@ export async function main(argv: string[]): Promise<number> {
         browser: typeof browser === 'string' ? (browser as BrowserName) : undefined,
         log: (line) => console.error(line),
       })
+      for (const w of r.warnings) console.error(`warning: ${w}`)
       console.log(`Rendered ${r.file} (${r.width}×${r.height}${r.frames !== undefined ? `, ${r.frames} frames` : ''})`)
       return 0
     }

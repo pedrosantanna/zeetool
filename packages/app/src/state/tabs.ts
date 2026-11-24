@@ -47,7 +47,13 @@ export type TabsAction =
   | { type: 'set-object'; path: string; object: ObjectState }
   | { type: 'set-scene'; path: string; scene: SceneState }
 
-export const initialTabsState: TabsState = { tabs: [], activePath: null }
+/**
+ * The pinned Home tab: always first, never closed and never in `tabs`; it is "active" when
+ * `activePath` is this id. Closing the last file tab falls back to it.
+ */
+export const HOME_PATH = 'zee:home'
+
+export const initialTabsState: TabsState = { tabs: [], activePath: HOME_PATH }
 
 /** The tab's file state, whatever its kind. */
 export function fileStateOf(tab: OpenTab): FileState<ObjectFile | SceneFile> {
@@ -67,14 +73,14 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return { tabs: [...state.tabs, tab], activePath: action.path }
     }
     case 'activate':
-      if (!state.tabs.some((t) => t.path === action.path)) return state
+      if (action.path !== HOME_PATH && !state.tabs.some((t) => t.path === action.path)) return state
       return { ...state, activePath: action.path }
     case 'close': {
       const idx = state.tabs.findIndex((t) => t.path === action.path)
       if (idx < 0) return state
       const tabs = state.tabs.filter((_, i) => i !== idx)
       const activePath =
-        state.activePath === action.path ? (tabs[idx]?.path ?? tabs[idx - 1]?.path ?? null) : state.activePath
+        state.activePath === action.path ? (tabs[idx]?.path ?? tabs[idx - 1]?.path ?? HOME_PATH) : state.activePath
       return { tabs, activePath }
     }
     case 'set-projection':

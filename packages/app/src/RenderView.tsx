@@ -51,6 +51,13 @@ async function fetchSceneText(path: string): Promise<string> {
   return res.text()
 }
 
+/** One `<instance id>: <error>` line per instance that failed to load. */
+export function sceneWarnings(report: { instances: Record<string, { error: string | null }> }): string[] {
+  return Object.entries(report.instances)
+    .filter(([, r]) => r.error !== null)
+    .map(([id, r]) => `${id}: ${r.error}`)
+}
+
 function publish(blob: Blob, chunks: string[], width: number, height: number, frames?: number, warnings?: string[]): void {
   window.__zeeRenderChunks = chunks
   window.__zeeRender = { status: 'done', chunks: chunks.length, mime: blob.type, width, height, frames, warnings }
@@ -112,9 +119,11 @@ async function renderOnce(canvas: HTMLCanvasElement, params: URLSearchParams): P
   })
   try {
     stage.resize(width, height)
+    let warnings: string[] | undefined
     if (isScene) {
       const file = parseSceneFile(JSON.parse(await fetchSceneText(targetPath)), targetPath)
-      await stage.setScene(file, targetPath, { loadObject: fetchObject, objectBaseUrl })
+      const report = await stage.setScene(file, targetPath, { loadObject: fetchObject, objectBaseUrl })
+      warnings = sceneWarnings(report)
       const time = Number(params.get('time') ?? 0)
       stage.setTime(Number.isFinite(time) ? time : 0)
     } else {
@@ -133,10 +142,10 @@ async function renderOnce(canvas: HTMLCanvasElement, params: URLSearchParams): P
           window.__zeeRenderProgress = { done, total }
         },
       })
-      publish(video.blob, await blobToBase64Chunks(video.blob), video.width, video.height, video.frames)
+      publish(video.blob, await blobToBase64Chunks(video.blob), video.width, video.height, video.frames, warnings)
     } else {
       const image = await stage.renderImage(imagePreset!)
-      publish(image.blob, await blobToBase64Chunks(image.blob), image.width, image.height)
+      publish(image.blob, await blobToBase64Chunks(image.blob), image.width, image.height, undefined, warnings)
     }
   } finally {
     stage.dispose()
