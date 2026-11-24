@@ -96,6 +96,9 @@ importers:
       chokidar:
         specifier: ^6.0.0
         version: 6.0.0
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.20.5)(jiti@2.7.0)
@@ -115,13 +118,25 @@ importers:
       three:
         specifier: 0.187.0
         version: 0.187.0
+      three-bvh-csg:
+        specifier: 0.0.19
+        version: 0.0.19(three-mesh-bvh@0.9.18(three@0.187.0))(three@0.187.0)
+      three-mesh-bvh:
+        specifier: ^0.9.18
+        version: 0.9.18(three@0.187.0)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@types/pngjs':
+        specifier: ^6.0.5
+        version: 6.0.5
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
+      pngjs:
+        specifier: ^7.0.0
+        version: 7.0.0
       vitest:
         specifier: ^5.1.1
         version: 5.1.1(@types/node@22.20.5)(jsdom@31.0.1)(vite@8.3.8(@types/node@22.20.5)(jiti@2.7.0))
@@ -836,6 +851,17 @@ packages:
   tapable@2.3.4:
     resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
     engines: {node: '>=6'}
+
+  three-bvh-csg@0.0.19:
+    resolution: {integrity: sha512-aYX12cVnkBV7QZFagoilf7VhL/w5VLFD2fqAYsAU1VyadMkAxjWYPsU+wOoNFc8krp+GI6PwAbT3yEeWTOu+KA==}
+    peerDependencies:
+      three: 0.187.0
+      three-mesh-bvh: '>=0.9.11'
+
+  three-mesh-bvh@0.9.18:
+    resolution: {integrity: sha512-S76hOBnsSG4jsuEyCu98K63klONG4NwJANabPY1LUD5l7oUgu2xtKC0IwnX/XyPzo4YZ1D7ZU+gHVA479UdQmA==}
+    peerDependencies:
+      three: 0.187.0
 
   three@0.187.0:
     resolution: {integrity: sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==}
@@ -1580,6 +1606,15 @@ snapshots:
   tailwindcss@4.3.5: {}
 
   tapable@2.3.4: {}
+
+  three-bvh-csg@0.0.19(three-mesh-bvh@0.9.18(three@0.187.0))(three@0.187.0):
+    dependencies:
+      three: 0.187.0
+      three-mesh-bvh: 0.9.18(three@0.187.0)
+
+  three-mesh-bvh@0.9.18(three@0.187.0):
+    dependencies:
+      three: 0.187.0
 
   three@0.187.0: {}
 

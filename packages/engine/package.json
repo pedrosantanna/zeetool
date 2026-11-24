@@ -10,24 +10,35 @@
     "./stage": {
       "types": "./dist/stage/index.d.ts",
       "import": "./dist/stage/index.js"
-    }
+    },
+    "./mesh": {
+      "types": "./dist/mesh/index.d.ts",
+      "import": "./dist/mesh/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "assets"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "assets:matcaps": "node ../../scripts/make-matcaps.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",
     "three": "0.187.0",
+    "three-bvh-csg": "0.0.19",
+    "three-mesh-bvh": "^0.9.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/pngjs": "^6.0.5",
     "@types/three": "0.187.0",
+    "pngjs": "^7.0.0",
     "vitest": "^5.1.1"
   }
 }

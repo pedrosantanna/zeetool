@@ -26,6 +26,7 @@
     "@zee-tool/app": "workspace:*",
     "@zee-tool/engine": "workspace:*",
     "chokidar": "^6.0.0",
+    "playwright-core": "1.65.1",
     "vite": "^8.3.8"
   },
   "devDependencies": {
