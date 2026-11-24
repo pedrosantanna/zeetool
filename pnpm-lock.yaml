@@ -29,6 +29,9 @@ importers:
       '@zee-tool/engine':
         specifier: workspace:*
         version: link:../engine
+      chokidar:
+        specifier: ^6.0.0
+        version: 6.0.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -66,12 +69,18 @@ importers:
 
   packages/cli:
     dependencies:
+      '@zee-tool/app':
+        specifier: workspace:*
+        version: link:../app
       '@zee-tool/engine':
         specifier: workspace:*
         version: link:../engine
       chokidar:
         specifier: ^6.0.0
         version: 6.0.0
+      vite:
+        specifier: ^8.3.8
+        version: 8.3.8(@types/node@22.20.5)(jiti@2.7.0)
     devDependencies:
       '@types/node':
         specifier: ^22.0.0

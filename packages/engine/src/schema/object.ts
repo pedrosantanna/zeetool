@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SchemaError } from './errors'
+import { SchemaError } from './errors.js'
 
 export const OBJECT_FILE_SUFFIX = '.object.json'
 

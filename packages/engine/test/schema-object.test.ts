@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { defaultObjectFile, parseObjectFile, serializeObjectFile } from '../src/schema/object'
-import { SchemaError } from '../src/schema/errors'
+import { defaultObjectFile, parseObjectFile, serializeObjectFile } from '../src/schema/object.js'
+import { SchemaError } from '../src/schema/errors.js'
 
 const minimal = () => ({
   version: 1,

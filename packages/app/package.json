@@ -18,6 +18,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@zee-tool/engine": "workspace:*",
+    "chokidar": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
