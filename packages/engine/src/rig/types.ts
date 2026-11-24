@@ -25,6 +25,7 @@ export interface CharacterParams {
   shoulderWidth: number
 }
 
+/** Bend and twist `angle` are in degrees (as in object files). */
 export type DeformerSpec =
   | { kind: 'bend'; axis: 'x' | 'y' | 'z'; angle: number; center: number; extent: number }
   | { kind: 'twist'; axis: 'x' | 'y' | 'z'; angle: number; extent: number }

@@ -1,4 +1,4 @@
-import { type Material, Mesh, type Object3D, type Texture } from 'three'
+import { type Material, Mesh, type Object3D, SkinnedMesh, type Texture } from 'three'
 import { isGraphMaterial, type MaterialSpec } from '../schema/material.js'
 import {
   createMaterial,
@@ -199,7 +199,16 @@ export class MaterialBinder {
       removeShells(mesh)
       mesh.material = build.material
       for (const shellMaterial of build.shells) {
-        const shell = new Mesh(mesh.geometry, shellMaterial)
+        let shell: Mesh
+        if (mesh instanceof SkinnedMesh) {
+          // The hull follows the animation: same skeleton and bind pose as the source.
+          const skinned = new SkinnedMesh(mesh.geometry, shellMaterial)
+          skinned.bindMode = mesh.bindMode
+          skinned.bind(mesh.skeleton, mesh.bindMatrix)
+          shell = skinned
+        } else {
+          shell = new Mesh(mesh.geometry, shellMaterial)
+        }
         shell.name = SHELL_NAME
         shell.castShadow = false
         shell.receiveShadow = false

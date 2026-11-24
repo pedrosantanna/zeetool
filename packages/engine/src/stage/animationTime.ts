@@ -159,11 +159,6 @@ export class RigPlayer {
   }
 }
 
-/** File deformers give bend/twist angles in degrees; `applyDeformers` takes radians. */
-export function deformersInRadians(specs: DeformerSpec[]): DeformerSpec[] {
-  return specs.map((d) => (d.kind === 'bend' || d.kind === 'twist' ? { ...d, angle: (d.angle * Math.PI) / 180 } : d))
-}
-
 /**
  * Applies the file deformers `specs` (angles in degrees) to every non-skinned mesh under `root`, always starting from the mesh's original
  * geometry (kept in `originals`, mesh → original). `[]` puts the originals back. Toon shells follow
@@ -171,7 +166,6 @@ export function deformersInRadians(specs: DeformerSpec[]): DeformerSpec[] {
  */
 export function deformMeshes(root: Object3D, specs: DeformerSpec[], originals: Map<Mesh, BufferGeometry>): string[] {
   let skippedSkinned = false
-  const radians = deformersInRadians(specs)
   const meshes: Mesh[] = []
   root.traverse((node) => {
     if (node instanceof Mesh && node.name !== SHELL_NAME) meshes.push(node)
@@ -189,7 +183,7 @@ export function deformMeshes(root: Object3D, specs: DeformerSpec[], originals: M
       originals.delete(mesh)
       next = original
     } else {
-      next = applyDeformers(original ?? mesh.geometry, radians)
+      next = applyDeformers(original ?? mesh.geometry, specs)
       if (original) mesh.geometry.dispose()
       else originals.set(mesh, mesh.geometry)
     }

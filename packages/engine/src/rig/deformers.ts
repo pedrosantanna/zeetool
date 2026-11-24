@@ -3,6 +3,8 @@ import type { DeformerSpec } from './types.js'
 
 type Axis = 'x' | 'y' | 'z'
 
+const DEG = Math.PI / 180
+
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
 
 /**
@@ -100,7 +102,7 @@ function makeLattice(
 
 /**
  * Applies deformers in array order to a clone of `geometry`; the input is
- * never mutated. Normals and bounding volumes are recomputed.
+ * never mutated. Bend and twist angles are in degrees, as stored in `DeformerSpec`. Normals and bounding volumes are recomputed.
  */
 export function applyDeformers(geometry: BufferGeometry, specs: DeformerSpec[]): BufferGeometry {
   const out = geometry.clone()
@@ -110,10 +112,10 @@ export function applyDeformers(geometry: BufferGeometry, specs: DeformerSpec[]):
     let fn: (a: number[]) => void
     switch (spec.kind) {
       case 'bend':
-        fn = (v) => bend(v, spec.axis, spec.angle, spec.center, spec.extent)
+        fn = (v) => bend(v, spec.axis, spec.angle * DEG, spec.center, spec.extent)
         break
       case 'twist':
-        fn = (v) => twist(v, spec.axis, spec.angle, spec.extent)
+        fn = (v) => twist(v, spec.axis, spec.angle * DEG, spec.extent)
         break
       case 'taper':
         fn = (v) => taper(v, spec.axis, spec.amount, spec.extent)

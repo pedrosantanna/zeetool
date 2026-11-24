@@ -1,10 +1,11 @@
-import { BoxGeometry, Group, type Material, Mesh, MeshBasicMaterial, Texture } from 'three'
+import { BoxGeometry, Group, type Material, Mesh, MeshBasicMaterial, SkinnedMesh, Texture } from 'three'
 import { MeshStandardNodeMaterial, MeshToonNodeMaterial } from 'three/webgpu'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { MaterialSpec } from '../src/schema/material.js'
 import { createMaterial } from '../src/shaders/createMaterial.js'
+import { buildMannequin } from '../src/rig/mannequin.js'
 import { MaterialBinder, SHELL_NAME } from '../src/stage/materialBinding.js'
 
 const fixturesUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'fixtures/shaders') + '/').href
@@ -87,6 +88,26 @@ describe('MaterialBinder', () => {
     await b.apply([pbr()])
     expect(shells(root)).toHaveLength(0)
     expect(disposed).toBe(true)
+  })
+
+  it('toon outline on a skinned mannequin builds SkinnedMesh shells bound to the same skeleton', async () => {
+    const params = { height: 0.5, build: 0.5, genderPresentation: 0, headScale: 0.5, legLength: 0.5, shoulderWidth: 0.5 }
+    const { mesh } = buildMannequin('realistic', params, { skin: '#e8b996', outfit: '#3b5bdb' })
+    const root = new Group()
+    root.add(mesh)
+    const b = binder()
+    b.attach(root, fixturesUrl)
+    await b.apply([toon({ outlineWidth: 0.02 })])
+    const s = shells(root)
+    expect(s.length).toBeGreaterThan(0)
+    for (const shell of s) {
+      expect(shell).toBeInstanceOf(SkinnedMesh)
+      const sk = shell as SkinnedMesh
+      expect(sk.skeleton).toBe(mesh.skeleton)
+      expect(sk.bindMode).toBe(mesh.bindMode)
+      expect(sk.bindMatrix.equals(mesh.bindMatrix)).toBe(true)
+      expect(sk.geometry).toBe(mesh.geometry)
+    }
   })
 
   it('materials: [] restores the original materials', async () => {

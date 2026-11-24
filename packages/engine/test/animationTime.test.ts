@@ -4,7 +4,6 @@ import {
   animationTime,
   DEFORMERS_SKINNED_WARNING,
   deformMeshes,
-  deformersInRadians,
   instanceAnimation,
   RigPlayer,
 } from '../src/stage/animationTime.js'
@@ -243,13 +242,11 @@ describe('deformMeshes', () => {
     expect(originals.size).toBe(0)
   })
 
-  it('file angles are degrees (applyDeformers takes radians)', () => {
+  it('file angles are degrees (passed to applyDeformers unconverted)', () => {
     const mesh = new Mesh(new BoxGeometry(1, 1, 1, 2, 2, 2), new MeshBasicMaterial())
-    const want = applyDeformers(mesh.geometry, [{ kind: 'twist', axis: 'y', angle: Math.PI, extent: 1 }])
+    const want = applyDeformers(mesh.geometry, [{ kind: 'twist', axis: 'y', angle: 180, extent: 1 }])
     deformMeshes(mesh, [{ kind: 'twist', axis: 'y', angle: 180, extent: 1 }], new Map())
     expect(Array.from(mesh.geometry.getAttribute('position').array)).toEqual(Array.from(want.getAttribute('position').array))
-    expect(deformersInRadians([{ kind: 'bend', axis: 'x', angle: 90, center: 0, extent: 1 }])[0]).toMatchObject({ angle: Math.PI / 2 })
-    expect(deformersInRadians([{ kind: 'taper', axis: 'x', amount: 0.5, extent: 1 }])[0]).toMatchObject({ amount: 0.5 })
   })
 
   it('skinned meshes keep their geometry and warn', async () => {

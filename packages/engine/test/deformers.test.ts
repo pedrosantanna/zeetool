@@ -42,7 +42,7 @@ describe('applyDeformers', () => {
   })
 
   it('bend 90 degrees over 1 m moves the tip to x = 2/pi', () => {
-    const out = applyDeformers(box(), [{ kind: 'bend', axis: 'y', angle: Math.PI / 2, center: 0, extent: 1 }])
+    const out = applyDeformers(box(), [{ kind: 'bend', axis: 'y', angle: 90, center: 0, extent: 1 }])
     const p = positions(out)
     const o = positions(box())
     let tips = 0
@@ -63,7 +63,7 @@ describe('applyDeformers', () => {
 
   it('twist 180 degrees flips the top face', () => {
     const g = box()
-    const out = applyDeformers(g, [{ kind: 'twist', axis: 'y', angle: Math.PI, extent: 1 }])
+    const out = applyDeformers(g, [{ kind: 'twist', axis: 'y', angle: 180, extent: 1 }])
     const o = positions(g)
     const p = positions(out)
     for (let i = 0; i < p.length; i += 3) {
