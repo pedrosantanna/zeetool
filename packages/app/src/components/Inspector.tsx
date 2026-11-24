@@ -1,26 +1,44 @@
-import type { ReactNode } from 'react'
-import { PanelSection, ScrollFade } from '../ui'
+import { useState, type ReactNode } from 'react'
+import { ScrollFade, Tabs } from '../ui'
+import { readPref, writePref } from '../ui/storage'
 
-/** One block of the Inspector. Later phases append their own (Task 6.4 regroups them by intent). */
-export interface InspectorSection {
-  id: string
-  title: string
-  render(): ReactNode
-}
+export type InspectorTab = 'model' | 'visual' | 'export'
+
+const TABS: { value: InspectorTab; label: string }[] = [
+  { value: 'model', label: 'Model' },
+  { value: 'visual', label: 'Visual' },
+  { value: 'export', label: 'Export' },
+]
+
+const TAB_KEY = 'zee.ui.inspector.tab'
 
 export interface InspectorProps {
   /** The active asset's name and kind ("Object", "Scene", "Character"); omitted on Home. */
   title?: string
   subtitle?: string
-  sections: InspectorSection[]
-  /** Shown when `sections` is empty. */
+  /** Content per tab, by intent; null shows `emptyMessage` instead of tabs. */
+  tabs: Record<InspectorTab, ReactNode> | null
+  /** Shown when there are no tabs. */
   emptyMessage?: string
-  /** Notices pinned above the sections (undo skipped, save errors). */
+  /** Notices pinned above the tabs (undo skipped, save errors). */
   notices?: ReactNode
 }
 
-/** Right column: the active asset's header and its parameter sections (collapsible, remembered per section). */
-export function Inspector({ title, subtitle, sections, emptyMessage = 'Select an object to see its properties.', notices }: InspectorProps) {
+function readTab(): InspectorTab {
+  const v = readPref<unknown>(TAB_KEY, 'model')
+  return v === 'visual' || v === 'export' ? v : 'model'
+}
+
+/**
+ * Right column: the active asset's header and three tabs by intent — Model (what it is and how it
+ * moves), Visual (how it looks), Export (files out). The chosen tab is a UI preference (localStorage).
+ */
+export function Inspector({ title, subtitle, tabs, emptyMessage = 'Select an object to see its properties.', notices }: InspectorProps) {
+  const [tab, setTabState] = useState<InspectorTab>(readTab)
+  const setTab = (t: InspectorTab) => {
+    setTabState(t)
+    writePref(TAB_KEY, t)
+  }
   return (
     <section aria-label="Inspector" className="flex h-full min-h-0 flex-col bg-chrome text-body text-fg">
       <header className="flex h-11 shrink-0 items-center gap-2 px-4">
@@ -30,18 +48,17 @@ export function Inspector({ title, subtitle, sections, emptyMessage = 'Select an
         {subtitle && <span className="shrink-0 text-label text-fg-subtle">{subtitle}</span>}
       </header>
       {notices}
-      {sections.length === 0 ? (
+      {tabs === null ? (
         <p className="m-auto max-w-56 px-4 text-center text-body text-fg-muted">{emptyMessage}</p>
       ) : (
-        <ScrollFade className="min-h-0 flex-1 border-t border-line">
-          {sections.map((section) => (
-            <div key={section.id} data-section={section.id} className="border-b border-line text-label last:border-b-0">
-              <PanelSection title={section.title} storageKey={`inspector.${section.id}`}>
-                <div className="flex flex-col">{section.render()}</div>
-              </PanelSection>
+        <>
+          <Tabs label="Inspector" value={tab} onChange={setTab} tabs={TABS} className="shrink-0" />
+          <ScrollFade className="min-h-0 flex-1">
+            <div role="tabpanel" aria-label={TABS.find((t) => t.value === tab)!.label} data-testid={`inspector-panel-${tab}`} data-tab={tab}>
+              {tabs[tab]}
             </div>
-          ))}
-        </ScrollFade>
+          </ScrollFade>
+        </>
       )}
     </section>
   )

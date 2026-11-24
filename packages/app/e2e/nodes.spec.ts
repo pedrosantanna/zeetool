@@ -14,6 +14,7 @@ import {
   writeObject,
   type DevServer,
   type Workspace,
+  showMaterial,
 } from './helpers/workspace'
 import type { ObjectFile, ShaderGraph } from '../../engine/dist/index.js'
 
@@ -49,6 +50,7 @@ test('convert to graph, edit a color node, then a type mismatch flags its node a
   const preset = await expectViewportRendered(page)
 
   // Convert: one commit replaces the preset with its graph and opens the node view.
+  await showMaterial(page)
   await page.getByTestId('material-advanced').click()
   await expect(page.getByTestId('node-view')).toBeVisible()
   await expect.poll(async () => graphOf(await readObject(ws, ORB))?.nodes.map((n) => n.id)).toContain('base-color')

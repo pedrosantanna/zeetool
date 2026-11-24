@@ -11,6 +11,7 @@ import {
   waitForViewportReady,
   type DevServer,
   type Workspace,
+  showAnimations,
 } from './helpers/workspace'
 
 // Phase 3: a character generated from the inventory renders, its body params and style change the
@@ -45,6 +46,7 @@ test('a new character renders; height and style change the image and are saved',
   expect(created.activeAnimation).toBe('idle')
 
   // Stop the idle loop (rest pose), so only the edits below change the image.
+  await showAnimations(page)
   await page.getByTestId('animation-play-idle').click()
   await expect.poll(async () => (await readObject(ws, PATH)).activeAnimation).toBeNull()
   await expect(page.getByTestId('animation-play-idle')).toHaveAttribute('aria-pressed', 'false')

@@ -288,7 +288,8 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
     if (!stage || !file) return
     const meshKey = JSON.stringify([file.mesh, modelVersion])
     const baseUrl = objectBaseUrl(path)
-    const rigKey = JSON.stringify([file.rig, file.deformers, file.animations, file.activeAnimation])
+    // look and motion ride along: the Stage's same-mesh update re-applies them (no mesh reload, no re-frame).
+    const rigKey = JSON.stringify([file.rig, file.deformers, file.animations, file.activeAnimation, file.look ?? null, file.motion ?? null])
     const materialsKey = JSON.stringify(file.materials)
     const current = loaded.current
     if (current?.stage === stage && current.meshKey === meshKey && current.rigKey === rigKey) {

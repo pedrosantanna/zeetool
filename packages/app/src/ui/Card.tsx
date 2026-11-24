@@ -15,6 +15,7 @@ export interface CardOption<T extends string> {
   disabled?: boolean
   /** The preview failed or the option is broken: shown with a warning, still selectable. */
   error?: string
+  testId?: string
 }
 
 export interface CardProps {
@@ -28,15 +29,17 @@ export interface CardProps {
   /** `radio` inside a CardGrid; `button` for a stand-alone tile (Home gallery). */
   role?: 'radio' | 'button'
   tabIndex?: number
+  testId?: string
   onClick?(): void
   className?: string
 }
 
 /** Visual tile: preview on top, label under it, selection as a 2 px ring around the preview. */
-export function Card({ label, preview, badge, description, selected = false, disabled = false, error, role = 'button', tabIndex, onClick, className }: CardProps) {
+export function Card({ label, preview, badge, description, selected = false, disabled = false, error, role = 'button', tabIndex, testId, onClick, className }: CardProps) {
   return (
     <button
       type="button"
+      data-testid={testId}
       role={role === 'radio' ? 'radio' : undefined}
       aria-checked={role === 'radio' ? selected : undefined}
       aria-pressed={role === 'button' && selected ? true : undefined}
@@ -123,6 +126,7 @@ export function CardGrid<T extends string>({ label, options, value, onChange, mi
           badge={o.badge}
           description={o.description}
           error={o.error}
+          testId={o.testId}
           selected={o.value === value}
           disabled={disabled || o.disabled}
           tabIndex={o.value === tabStop ? 0 : -1}

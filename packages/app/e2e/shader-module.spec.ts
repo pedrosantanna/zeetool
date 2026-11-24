@@ -11,6 +11,7 @@ import {
   writeShader,
   type DevServer,
   type Workspace,
+  showMaterial,
 } from './helpers/workspace'
 
 // Review Focus 3: a broken custom shader module shows `Shader module failed`, the object keeps rendering
@@ -37,6 +38,7 @@ test('a custom module renders, a syntax error falls back with an error, and the 
   await page.goto(server.url)
   await openFromInventory(page, 'Striped')
   await expectViewportRenderedSoon(page)
+  await showMaterial(page)
   await expect(page.getByTestId('material-preset-custom')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('param-count')).toBeVisible()
   await expect(page.getByTestId('material-error')).toBeHidden()

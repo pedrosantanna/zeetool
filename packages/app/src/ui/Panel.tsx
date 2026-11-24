@@ -157,7 +157,7 @@ export function Row({ label, htmlFor, hint, stacked = false, children, className
   return (
     <div className={cx('flex flex-col gap-1', className)}>
       <div className="flex min-h-8 items-center gap-3">
-        <label htmlFor={htmlFor} className="w-[38%] max-w-32 shrink-0 truncate text-label text-fg-muted">
+        <label htmlFor={htmlFor} className="w-[30%] max-w-28 shrink-0 truncate text-label text-fg-muted">
           {label}
         </label>
         <div className="flex min-w-0 flex-1 items-center justify-end">{children}</div>

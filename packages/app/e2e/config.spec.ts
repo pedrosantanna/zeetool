@@ -16,6 +16,7 @@ import {
   writeObject,
   type DevServer,
   type Workspace,
+  showMaterial,
 } from './helpers/workspace'
 
 // Phase 5 extension API (zee.config.ts): a valid config adds a workspace render preset and a material
@@ -59,6 +60,7 @@ test('a valid zee.config.ts adds a material preset to the bar and a render prese
   await expect(page.getByTestId('config-banner')).toBeHidden()
 
   // Material preset: after the divider, picking it writes its base preset with its params.
+  await showMaterial(page)
   await expect(page.getByTestId('material-presets-divider')).toBeVisible()
   const custom = page.getByTestId('material-preset-custom:red-clay')
   await expect(custom).toHaveText('Red clay')
@@ -92,6 +94,7 @@ test('a throwing zee.config.ts shows the banner and the app stays usable (RF3)',
   page.on('pageerror', (e) => pageErrors.push(e.message))
   await page.goto(server.url)
   await openFromInventory(page, 'Crate')
+  await showMaterial(page)
   await expect(page.getByTestId('material-preset-custom:red-clay')).toBeVisible()
 
   // Broken while the app runs: the banner names the file and the message; the workspace presets go away.

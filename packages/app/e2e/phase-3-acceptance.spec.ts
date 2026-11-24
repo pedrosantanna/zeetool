@@ -21,6 +21,7 @@ import {
   waitForViewportReady,
   type DevServer,
   type Workspace,
+  showAnimations,
 } from './helpers/workspace'
 
 // The Phase 3 gate as one named test: generate a character in the UI, shape it, give it a walk loop,
@@ -64,6 +65,7 @@ test('Phase 3 acceptance: new character → shape → walk loop → scene → de
   await expect.poll(async () => (await readObject(ws, HERO)).mesh).toMatchObject({ kind: 'character', style: 'videogame', params: { build: 0.8 } })
 
   // Walk loop, played in the object viewport.
+  await showAnimations(page)
   await page.getByTestId('animation-add').selectOption('loop:walk')
   await page.getByTestId('animation-play-walk').click()
   await expect(page.getByTestId('animation-play-walk')).toHaveAttribute('aria-pressed', 'true')

@@ -25,6 +25,7 @@ import {
   writeScene,
   type DevServer,
   type Workspace,
+  showAnimations,
 } from './helpers/workspace'
 
 // Phase 3: object-mode animation (add a loop, play, scrub pauses) and RF5: a GIF of a scene with a
@@ -56,6 +57,7 @@ test('adding a walk loop plays it; the pose scrub pauses playback', async ({ pag
   await page.goto(server.url)
   await openFromInventory(page, 'Hero (stylized)')
 
+  await showAnimations(page)
   await page.getByTestId('animation-add').selectOption('loop:walk')
   await expect(page.getByTestId('animation-row').and(page.locator('[data-id="walk"]'))).toBeVisible()
   await expect.poll(async () => (await readObject(ws, HERO)).animations.map((a) => a.id)).toEqual(['idle', 'walk'])

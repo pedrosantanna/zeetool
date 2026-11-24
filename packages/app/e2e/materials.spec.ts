@@ -13,6 +13,7 @@ import {
   writeRawObject,
   type DevServer,
   type Workspace,
+  showMaterial,
 } from './helpers/workspace'
 
 // Review Focus 1 (v1 file opens and is saved as v2 losslessly after one drawer edit) and
@@ -53,6 +54,7 @@ test('a v1 object is saved in the current version on the first material edit, pr
   const source = await screenshotPixels(canvas)
 
   // RF1: one drawer edit saves the file in the current version (v3) with every other field preserved.
+  await showMaterial(page)
   await page.getByTestId('material-preset-toon').click()
   await expect(page.getByTestId('material-preset-toon')).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => (await readObject(ws, heroPath)).version, { timeout: 2_000 }).toBe(3)
@@ -79,6 +81,7 @@ test('a v1 object is saved in the current version on the first material edit, pr
     if (req.method() === 'PUT' && req.url().endsWith(`/file/${heroPath}`)) puts.push(req.url())
   })
   const handle = page.getByTestId('param-outlineWidth-scrub')
+  await handle.scrollIntoViewIfNeeded()
   const box = (await handle.boundingBox())!
   const x = box.x + box.width / 2
   const y = box.y + box.height / 2

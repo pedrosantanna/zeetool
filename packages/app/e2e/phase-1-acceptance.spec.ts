@@ -17,6 +17,7 @@ import {
   writeRawObject,
   type DevServer,
   type Workspace,
+  showMaterial,
 } from './helpers/workspace'
 
 // The Phase 1 gate as one named test: material edit → UI render saved → CLI render of the same object →
@@ -41,6 +42,7 @@ test('Phase 1 acceptance: toon cube → UI render → CLI render → undo materi
   await page.goto(server.url)
   await openFromInventory(page, 'Gate')
 
+  await showMaterial(page)
   await page.getByTestId('material-preset-toon').click()
   await expect.poll(async () => materialPreset(await readObject(ws, cubePath)), { timeout: 2_000 }).toBe('toon')
 

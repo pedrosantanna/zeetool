@@ -10,6 +10,7 @@ import {
   startDev,
   type DevServer,
   type Workspace,
+  showAnimations,
 } from './helpers/workspace'
 
 // Phase 3 deformers: the twisted-column example renders, a bend added in the drawer changes the image,
@@ -34,6 +35,7 @@ test('twisted column renders; adding a bend changes the image; the angle is stor
   await page.goto(server.url)
   await openFromInventory(page, 'Twisted column')
   const twisted = await expectViewportRendered(page)
+  await showAnimations(page)
   await expect(page.getByTestId('deformer-row')).toHaveCount(2)
   await expect(page.getByTestId('deformer-row').nth(0)).toHaveAttribute('data-kind', 'twist')
   await expect(page.getByTestId('deformer-0-angle')).toHaveValue('120')

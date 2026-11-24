@@ -41,14 +41,17 @@ import { Library, type Connection } from './components/Library'
 import type { TabStripItem } from './components/TabStrip'
 import { TopBar } from './components/TopBar'
 import { CAMERA_PRESET_ORDER, Viewport } from './components/Viewport'
-import { Inspector, type InspectorSection } from './components/Inspector'
+import { Inspector, type InspectorTab } from './components/Inspector'
+import { ObjectModelTab, ObjectVisualTab } from './components/inspector/ObjectTabs'
+import { SceneModelTab, SceneVisualTab } from './components/inspector/SceneTabs'
+import { ExportSection } from './components/inspector/ExportSection'
 import { PanelResizer } from './components/PanelResizer'
 import { LayoutStore, PANEL_WIDTH, layoutShortcut, runLayoutShortcut, useLayout, type PanelId } from './state/layout'
 import { useThumbnails } from './home/useThumbnails'
 import { IconButton, IconMaximize, TooltipProvider, cx } from './ui'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
-import { CharacterPanel, newCharacterFile } from './components/CharacterPanel'
+import { newCharacterFile } from './components/CharacterPanel'
 import { AnimationSection } from './components/AnimationSection'
 import { DeformerSection } from './components/DeformerSection'
 import type { ObjectSectionProps } from './components/objectSections'
@@ -58,7 +61,7 @@ import type { ConfigResponse } from './extend/loadConfig'
 import { bannerMessages } from './extend/presets'
 import { ExportDialog, type ExportRequestOptions } from './components/ExportDialog'
 import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
-import { sceneSections, type SceneSectionProps } from './scene/sections'
+import type { SceneSectionProps } from './scene/sections'
 import { TimelinePanel } from './scene/TimelinePanel'
 import { HomeView } from './home/HomeView'
 
@@ -628,7 +631,20 @@ function Shell() {
     }
   })
 
-  const sections: InspectorSection[] = []
+  let inspectorTabs: Record<InspectorTab, ReactNode> | null = null
+  const exportTab = (assetId: string, timelineDuration: number | null) => (
+    <ExportSection
+      key={state.activePath ?? ''}
+      assetId={assetId}
+      timelineDuration={timelineDuration}
+      renderImage={renderActive}
+      renderVideo={renderActiveVideo}
+      exportModel={exportActive}
+      saveRender={saveRender}
+      saveExport={saveExport}
+      extraRenderPresets={workspaceConfig?.config.presets?.render}
+    />
+  )
   if (activeTab?.kind === 'scene' && scene.file) {
     const sectionProps: SceneSectionProps = {
       scenePath: activeTab.path,
@@ -641,8 +657,10 @@ function Shell() {
       onReload: scene.reload,
       externalChange: externalChange[activeTab.path] ?? 0,
     }
-    for (const { id, title, Component } of sceneSections) {
-      sections.push({ id, title, render: () => <Component {...sectionProps} /> })
+    inspectorTabs = {
+      model: <SceneModelTab key={activeTab.path} {...sectionProps} />,
+      visual: <SceneVisualTab key={activeTab.path} {...sectionProps} />,
+      export: exportTab(scene.file.id, scene.file.timeline.duration),
     }
   }
   if (activeTab?.kind === 'object' && activeTab.object.status === 'ready') {
@@ -652,103 +670,69 @@ function Shell() {
     const materialState = materialReports[path]
     // Rig problems (RF4) are listed with the mesh and material warnings.
     const objectWarnings = [...(materialState?.report.warnings ?? []), ...(materialState?.report.problems ?? [])]
+    const onGestureChange = (on: boolean) => (on ? gestures.current.add(path) : gestures.current.delete(path))
     const objectProps: ObjectSectionProps = {
       file,
       externalChange: externalChange[path] ?? 0,
       onCommit: (next, label) => commitObject(path, next, label),
       onReload: (pending, label) => void reloadObjectFile(path, pending, label),
       onLive: (next) => void stages.current.get(path)?.setObject(next, objectBaseUrl(path), { keepCamera: true }).catch(() => {}),
-      onGestureChange: (on) => (on ? gestures.current.add(path) : gestures.current.delete(path)),
+      onGestureChange,
     }
-    if (file.mesh.kind === 'character') {
-      sections.push({ id: 'character', title: 'Character', render: () => <CharacterPanel key={path} {...objectProps} /> })
-    }
-    sections.push(
-      {
-        id: 'object',
-        title: 'Object',
-        render: () => (
-          <>
-            <dl className="grid grid-cols-[56px_1fr] gap-x-1 gap-y-1">
-              <dt className="text-muted">Name</dt>
-              <dd className="truncate">{file.name}</dd>
-              <dt className="text-muted">ID</dt>
-              <dd className="truncate font-mono text-[11px]">{file.id}</dd>
-              <dt className="text-muted">Mesh</dt>
-              <dd className="truncate">
-                {file.mesh.kind === 'glb'
-                  ? file.mesh.src
-                  : file.mesh.kind === 'primitive'
-                    ? file.mesh.primitive
-                    : file.mesh.kind === 'character'
-                      ? `Character (${file.mesh.style})`
-                      : file.mesh.kind === 'model'
-                        ? file.mesh.module
-                        : 'Procedural'}
-              </dd>
-            </dl>
-            {objectWarnings.length > 0 && (
-              <ul data-testid="object-warnings" className="mt-2 flex flex-col gap-0.5 text-[11px] text-muted">
-                {objectWarnings.map((w, i) => (
-                  <li key={i} className="break-words before:mr-1 before:text-danger before:content-['⚠']">
-                    {w}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        ),
-      },
-      {
-        id: 'transform',
-        title: 'Transform',
-        render: () => (
-          <>
-            <TransformSection
+    const tabProps = { ...objectProps, stage: stageMap[path] ?? null, onMaterialsLive: (m: MaterialSpec[]) => applyMaterialsLive(path, m) }
+    inspectorTabs = {
+      model: (
+        <ObjectModelTab
+          key={path}
+          {...tabProps}
+          warnings={objectWarnings}
+          transform={
+            <>
+              <TransformSection
+                key={path}
+                value={file.transform}
+                externalChange={externalChange[path] ?? 0}
+                onChange={(t) => stages.current.get(path)?.applyTransform(t)}
+                onCommit={(t) => commitTransform(path, t)}
+                onReload={(pending) => void reloadTransform(path, pending)}
+                onGestureChange={onGestureChange}
+              />
+              {saveError && (
+                <p role="alert" data-testid="save-error" className="m-0 text-label text-danger">
+                  Could not save: {saveError}
+                </p>
+              )}
+            </>
+          }
+          animations={<AnimationSection key={path} {...objectProps} stage={stageMap[path] ?? null} glbClips={stageMap[path]?.glbClipNames() ?? []} />}
+          deformers={<DeformerSection key={path} {...objectProps} />}
+        />
+      ),
+      visual: (
+        <ObjectVisualTab
+          key={path}
+          {...tabProps}
+          material={
+            <MaterialSection
               key={path}
-              value={file.transform}
+              value={file.materials}
+              moduleParams={materialState?.moduleParams ?? null}
+              warnings={materialState?.report.warnings ?? []}
+              error={materialState?.report.error ?? null}
+              errorNodeId={materialState?.report.errorNodeId ?? null}
+              nodeViewHost={nodeViewHost}
+              customPresets={workspaceConfig?.config.presets?.materials}
               externalChange={externalChange[path] ?? 0}
-              onChange={(t) => stages.current.get(path)?.applyTransform(t)}
-              onCommit={(t) => commitTransform(path, t)}
-              onReload={(pending) => void reloadTransform(path, pending)}
-              onGestureChange={(on) => (on ? gestures.current.add(path) : gestures.current.delete(path))}
+              onChange={(m) => applyMaterialsLive(path, m)}
+              onCommit={(m, label) => commitMaterials(path, m, undefined, label)}
+              onReload={(pending) => void reloadMaterials(path, pending)}
+              onGestureChange={onGestureChange}
             />
-            {saveError && (
-              <p role="alert" data-testid="save-error" className="mt-2 text-danger">
-                Could not save: {saveError}
-              </p>
-            )}
-          </>
-        ),
-      },
-      {
-        id: 'material',
-        title: 'Material',
-        render: () => (
-          <MaterialSection
-            key={path}
-            value={file.materials}
-            moduleParams={materialState?.moduleParams ?? null}
-            warnings={materialState?.report.warnings ?? []}
-            error={materialState?.report.error ?? null}
-            errorNodeId={materialState?.report.errorNodeId ?? null}
-            nodeViewHost={nodeViewHost}
-            customPresets={workspaceConfig?.config.presets?.materials}
-            externalChange={externalChange[path] ?? 0}
-            onChange={(m) => applyMaterialsLive(path, m)}
-            onCommit={(m, label) => commitMaterials(path, m, undefined, label)}
-            onReload={(pending) => void reloadMaterials(path, pending)}
-            onGestureChange={(on) => (on ? gestures.current.add(path) : gestures.current.delete(path))}
-          />
-        ),
-      },
-      {
-        id: 'animation',
-        title: 'Animation',
-        render: () => <AnimationSection key={path} {...objectProps} stage={stageMap[path] ?? null} glbClips={stageMap[path]?.glbClipNames() ?? []} />,
-      },
-      { id: 'deformers', title: 'Deformers', render: () => <DeformerSection key={path} {...objectProps} /> },
-    )
+          }
+        />
+      ),
+      export: exportTab(file.id, null),
+    }
   }
 
   const store = layoutStore.current
@@ -914,7 +898,7 @@ function Shell() {
                   )}
                 </>
               }
-              sections={sections}
+              tabs={inspectorTabs}
               emptyMessage={
                 activeTab && fileStateOf(activeTab).status === 'error'
                   ? `This ${activeTab.kind} has errors. Fix the file to edit it.`

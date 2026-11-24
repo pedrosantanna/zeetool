@@ -494,3 +494,23 @@ export function gifFrameData(buf: Buffer): Buffer[] {
   }
   throw new Error('GIF has no trailer')
 }
+
+/**
+ * Shows an inspector tab (Model, Visual, Export) and, with `advanced`, opens its Advanced disclosure (collapsed by
+ * default): Model › Advanced holds animations, deformers and the rig; Visual › Advanced the material section and node graph.
+ */
+export async function showInspector(page: Page, tab: 'Model' | 'Visual' | 'Export', advanced = false): Promise<void> {
+  const tabButton = page.getByRole('tab', { name: tab, exact: true })
+  if ((await tabButton.getAttribute('aria-selected')) !== 'true') await tabButton.click()
+  await expect(tabButton).toHaveAttribute('aria-selected', 'true')
+  if (!advanced) return
+  const trigger = page.getByRole('tabpanel').getByRole('button', { name: /^Advanced/ })
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+}
+
+/** Visual › Advanced: the material section (presets bar, params, node graph button). */
+export const showMaterial = (page: Page) => showInspector(page, 'Visual', true)
+
+/** Model › Advanced: animations, deformers, rig. */
+export const showAnimations = (page: Page) => showInspector(page, 'Model', true)

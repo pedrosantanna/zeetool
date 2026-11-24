@@ -16,6 +16,7 @@ import {
   startDev,
   type DevServer,
   type Workspace,
+  showMaterial,
 } from './helpers/workspace'
 
 // The Phase 5 gate as one named test: a workspace config adds a material preset → it is applied to
@@ -55,6 +56,7 @@ test('Phase 5 acceptance: config preset → node graph edit → optimized GLB ro
   const toon = await expectViewportRendered(page)
 
   // Workspace material preset from zee.config.ts.
+  await showMaterial(page)
   await page.getByTestId('material-preset-custom:mint').click()
   await expect.poll(async () => (await readObject(ws, TORUS)).materials).toEqual([
     { id: 'main', preset: 'pbr', params: { color: '#3ddc97', roughness: 0.4 } },
