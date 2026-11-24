@@ -4,5 +4,5 @@ export * from './humanoid.js'
 export * from './mannequin.js'
 export * from './loops.js'
 export * from './deformers.js'
-// export * from './retarget.js'   // Task 3.6
+export * from './retarget.js'
 export {}
