@@ -1,2 +1,170 @@
-// implemented in Task 0.7
-export {}
+import { promises as fsp } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import path from 'node:path'
+import chokidar, { type FSWatcher } from 'chokidar'
+import type { Plugin } from 'vite'
+import {
+  OBJECT_FILE_SUFFIX,
+  SchemaError,
+  ZEE_HMR_EVENT,
+  ZEE_HTTP_PREFIX,
+  parseObjectFile,
+  serializeObjectFile,
+  type WorkspaceEvent,
+  type WorkspacePaths,
+} from '@zee-tool/engine'
+import { buildIndex } from './workspaceIndex.js'
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.json': 'application/json',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.ts': 'text/javascript',
+  '.js': 'text/javascript',
+  '.png': 'image/png',
+  '.hdr': 'image/vnd.radiance',
+}
+
+const DEBOUNCE_MS = 50
+
+function send(res: ServerResponse, status: number, body?: string, type?: string): void {
+  res.statusCode = status
+  if (type) res.setHeader('Content-Type', type)
+  res.end(body)
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => chunks.push(c))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+/** Resolves a URL path tail to an absolute path inside root, or null if it escapes root. */
+function resolveInside(root: string, encoded: string): string | null {
+  let rel: string
+  try {
+    rel = decodeURIComponent(encoded)
+  } catch {
+    return null
+  }
+  if (rel.includes('\0')) return null
+  const abs = path.resolve(root, rel)
+  const base = path.resolve(root)
+  if (abs === base || !abs.startsWith(base + path.sep)) return null
+  return abs
+}
+
+async function atomicWrite(file: string, content: string): Promise<void> {
+  await fsp.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.tmp-${process.pid}`
+  await fsp.writeFile(tmp, content)
+  await fsp.rename(tmp, file)
+}
+
+function toEvent(kind: string, file: string, root: string): WorkspaceEvent {
+  if (file.endsWith(OBJECT_FILE_SUFFIX)) {
+    const rel = path.relative(root, file).split(path.sep).join('/')
+    if (kind === 'add' || kind === 'change') return { type: 'object-changed', path: rel }
+    if (kind === 'unlink') return { type: 'object-removed', path: rel }
+  }
+  return { type: 'index-changed' }
+}
+
+export function workspacePlugin(ws: WorkspacePaths): Plugin {
+  let watcher: FSWatcher | null = null
+  const timers = new Map<string, NodeJS.Timeout>()
+
+  return {
+    name: 'zee-workspace',
+    configureServer(server) {
+      const filePrefix = `${ZEE_HTTP_PREFIX}/file/`
+      const assetPrefix = `${ZEE_HTTP_PREFIX}/asset/`
+
+      server.middlewares.use(async (req, res, next) => {
+        const url = (req.url ?? '').split('?')[0]!
+        if (!url.startsWith(ZEE_HTTP_PREFIX + '/')) return next()
+        try {
+          if (req.method === 'GET' && url === `${ZEE_HTTP_PREFIX}/index`) {
+            return send(res, 200, JSON.stringify(await buildIndex(ws)), 'application/json')
+          }
+          const isFile = url.startsWith(filePrefix)
+          const isAsset = url.startsWith(assetPrefix)
+          if (!isFile && !isAsset) return send(res, 404)
+          const tail = url.slice((isFile ? filePrefix : assetPrefix).length)
+          const abs = resolveInside(ws.root, tail)
+
+          if (req.method === 'GET') {
+            if (!abs) return send(res, 404)
+            let data: Buffer
+            try {
+              data = await fsp.readFile(abs)
+            } catch {
+              return send(res, 404)
+            }
+            res.statusCode = 200
+            res.setHeader('Content-Type', CONTENT_TYPES[path.extname(abs).toLowerCase()] ?? 'application/octet-stream')
+            return void res.end(data)
+          }
+
+          if (req.method === 'PUT' && isFile) {
+            if (!abs) return send(res, 400)
+            const body = await readBody(req)
+            let content = body
+            if (abs.endsWith(OBJECT_FILE_SUFFIX)) {
+              try {
+                content = serializeObjectFile(parseObjectFile(JSON.parse(body), tail))
+              } catch (err) {
+                if (err instanceof SyntaxError || err instanceof SchemaError) {
+                  return send(res, 422, JSON.stringify({ error: err.message }), 'application/json')
+                }
+                throw err
+              }
+            }
+            await atomicWrite(abs, content)
+            return send(res, 204)
+          }
+          return send(res, 405)
+        } catch (err) {
+          return send(res, 500, JSON.stringify({ error: (err as Error).message }), 'application/json')
+        }
+      })
+
+      const emit = (kind: string, file: string): void => {
+        const event = toEvent(kind, file, ws.root)
+        const key = event.type === 'index-changed' ? `index:${file}` : `${event.type}:${event.path}`
+        clearTimeout(timers.get(key))
+        timers.set(
+          key,
+          setTimeout(() => {
+            timers.delete(key)
+            server.ws.send({ type: 'custom', event: ZEE_HMR_EVENT, data: event })
+          }, DEBOUNCE_MS),
+        )
+      }
+
+      watcher = chokidar.watch(ws.root, {
+        ignoreInitial: true,
+        ignored: [/node_modules/, ws.renders, /\.tmp-\d+$/],
+      })
+      for (const kind of ['add', 'change', 'unlink', 'addDir', 'unlinkDir'] as const) {
+        watcher.on(kind, (file: string) => emit(kind, file))
+      }
+
+      server.httpServer?.once('close', () => void closeWatcher())
+    },
+    async closeBundle() {
+      await closeWatcher()
+    },
+  }
+
+  async function closeWatcher(): Promise<void> {
+    for (const t of timers.values()) clearTimeout(t)
+    timers.clear()
+    const w = watcher
+    watcher = null
+    await w?.close()
+  }
+}

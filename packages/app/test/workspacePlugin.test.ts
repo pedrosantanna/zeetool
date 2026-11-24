@@ -1,0 +1,131 @@
+import { promises as fsp } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createServer, type ViteDevServer } from 'vite'
+import { defaultObjectFile, serializeObjectFile, type WorkspacePaths } from '@zee-tool/engine'
+import { workspacePlugin } from '../src/vite/workspacePlugin'
+
+let tmp: string
+let ws: WorkspacePaths
+let server: ViteDevServer
+let base: string
+
+const box = (id: string) => defaultObjectFile(id, id.toUpperCase(), { kind: 'primitive', primitive: 'box' })
+
+async function writeObject(rel: string, id: string): Promise<void> {
+  const file = path.join(ws.root, rel)
+  await fsp.mkdir(path.dirname(file), { recursive: true })
+  await fsp.writeFile(file, serializeObjectFile(box(id)))
+}
+
+beforeEach(async () => {
+  tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'zee-plugin-'))
+  const root = path.join(tmp, 'zee')
+  ws = {
+    root,
+    objects: path.join(root, 'objects'),
+    scenes: path.join(root, 'scenes'),
+    shaders: path.join(root, 'shaders'),
+    presets: path.join(root, 'presets'),
+    renders: path.join(root, 'renders'),
+    skills: path.join(root, 'skills'),
+    config: path.join(root, 'zee.config.json'),
+  }
+  for (const dir of [ws.objects, ws.scenes, ws.shaders, ws.presets, ws.renders, ws.skills]) {
+    await fsp.mkdir(dir, { recursive: true })
+  }
+  await writeObject('objects/alpha.object.json', 'alpha')
+  await writeObject('objects/beta.object.json', 'beta')
+  server = await createServer({
+    root: tmp,
+    configFile: false,
+    plugins: [workspacePlugin(ws)],
+    server: { port: 0, strictPort: false },
+    logLevel: 'silent',
+  })
+  await server.listen()
+  base = server.resolvedUrls!.local[0]!.replace(/\/$/, '')
+})
+
+afterEach(async () => {
+  await server.close()
+  await fsp.rm(tmp, { recursive: true, force: true })
+})
+
+describe('workspacePlugin', () => {
+  it('GET /__zee/index lists the objects', async () => {
+    const res = await fetch(`${base}/__zee/index`)
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { objects: { path: string; id: string; error: null }[] }
+    expect(body.objects.map((o) => [o.path, o.id, o.error])).toEqual([
+      ['objects/alpha.object.json', 'alpha', null],
+      ['objects/beta.object.json', 'beta', null],
+    ])
+  })
+
+  it('GET of a traversal path returns 404', async () => {
+    const res = await fetch(`${base}/__zee/file/..%2Fpackage.json`)
+    expect(res.status).toBe(404)
+    await fsp.writeFile(path.join(tmp, 'package.json'), '{}')
+    const res2 = await fetch(`${base}/__zee/file/..%2Fpackage.json`)
+    expect(res2.status).toBe(404)
+  })
+
+  it('PUT of invalid content returns 422 and leaves the file untouched', async () => {
+    const rel = 'objects/alpha.object.json'
+    const before = await fsp.readFile(path.join(ws.root, rel), 'utf8')
+    const res = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: '{ not json' })
+    expect(res.status).toBe(422)
+    expect(typeof ((await res.json()) as { error: string }).error).toBe('string')
+    const res2 = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: '{"version":1}' })
+    expect(res2.status).toBe(422)
+    expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(before)
+  })
+
+  it('PUT of a valid object writes the canonical serialization', async () => {
+    const rel = 'objects/gamma.object.json'
+    const file = box('gamma')
+    const messy = JSON.stringify({ name: file.name, id: file.id, mesh: file.mesh, version: 1, transform: file.transform, materials: [], rig: null, deformers: [], animations: [] })
+    const res = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: messy })
+    expect(res.status).toBe(204)
+    expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(serializeObjectFile(file))
+  })
+
+  it('PUT with a traversal path returns 400', async () => {
+    const res = await fetch(`${base}/__zee/file/..%2Fevil.txt`, { method: 'PUT', body: 'x' })
+    expect(res.status).toBe(400)
+    await expect(fsp.stat(path.join(tmp, 'evil.txt'))).rejects.toThrow()
+  })
+
+  it('GET /__zee/asset serves content types by extension', async () => {
+    await fsp.writeFile(path.join(ws.objects, 'model.glb'), Buffer.from([1, 2, 3]))
+    const res = await fetch(`${base}/__zee/asset/objects/model.glb`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('model/gltf-binary')
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([1, 2, 3])
+  })
+
+  it('delivers an object-changed event over the Vite ws within 500 ms of a new file', { timeout: 1500 }, async () => {
+    const ws0 = new WebSocket(base.replace('http', 'ws'), 'vite-hmr')
+    await new Promise<void>((resolve, reject) => {
+      ws0.addEventListener('open', () => resolve())
+      ws0.addEventListener('error', () => reject(new Error('ws error')))
+    })
+    const received = new Promise<{ at: number; data: { type: string; path: string } }>((resolve) => {
+      ws0.addEventListener('message', (m) => {
+        const msg = JSON.parse(String(m.data)) as { event?: string; data?: { type: string; path: string } }
+        if (msg.event === 'zee:workspace' && msg.data?.type === 'object-changed') {
+          resolve({ at: Date.now(), data: msg.data })
+        }
+      })
+    })
+    await new Promise((r) => setTimeout(r, 200)) // let the watcher finish its initial scan
+    const start = Date.now()
+    await writeObject('objects/delta.object.json', 'delta')
+    const { at, data } = await received
+    ws0.close()
+    expect(data.path).toBe('objects/delta.object.json')
+    expect(at - start).toBeLessThan(500)
+  })
+})
