@@ -1,0 +1,270 @@
+/*
+ * Zee Tool design tokens (Phase 6).
+ *
+ * Direction: neutral zinc, monochrome chrome in the shadcn/ui idiom. Light is the default theme
+ * (`:root`, `[data-theme="light"]`); dark is the alternative (`[data-theme="dark"]`, on <html> or on
+ * any subtree, which is how the UI gallery shows both themes side by side). The blue accent is kept
+ * for the 3D canvas only (gizmo, selection outline); UI chrome uses near-black / white primaries.
+ *
+ * Two layers:
+ * 1. Raw `--zee-*` custom properties, switched per theme.
+ * 2. A Tailwind `@theme inline` block exposing them as utilities (`bg-chrome`, `bg-card`, `bg-field`,
+ *    `text-fg-muted`, `border-line`, `bg-primary`, `rounded-control`, `shadow-pill`, `text-body`, …).
+ *    `inline` makes utilities reference the variables, so a `data-theme` switch restyles everything.
+ *
+ * The pre-Phase-6 names (`bg-panel`, `text-muted`, `bg-accent`, `border-border`, …) are aliased at the
+ * end of the theme block so existing screens keep working until Tasks 6.3/6.4.
+ */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces. */
+  --zee-chrome: #fafafa; /* app background: sidebars, inspector, top bar */
+  --zee-card: #ffffff; /* the canvas card, popovers, menus, overlay pills, fields */
+  --zee-field: #f4f4f5; /* muted: segmented tracks, slider tracks, chips */
+  --zee-field-hover: #ececee;
+  --zee-thumb: #ffffff; /* selected segmented pill, switch knob */
+  --zee-hover: rgb(9 9 11 / 0.045);
+  --zee-pressed: rgb(9 9 11 / 0.08);
+  --zee-scrim: rgb(9 9 11 / 0.32);
+
+  /* Text. */
+  --zee-fg: #09090b;
+  --zee-fg-muted: #71717a; /* labels, secondary text */
+  --zee-fg-subtle: #a1a1aa; /* hints, placeholders, disabled */
+
+  /* Lines. */
+  --zee-line: #e4e4e7;
+  --zee-line-strong: #d4d4d8;
+
+  /* Primary (monochrome). */
+  --zee-primary: #18181b;
+  --zee-primary-hover: #27272a;
+  --zee-primary-pressed: #3f3f46;
+  --zee-primary-fg: #fafafa;
+  --zee-fill: rgb(24 24 27 / 0.1); /* slider filled range */
+  --zee-fill-strong: rgb(24 24 27 / 0.15);
+
+  /* Status. */
+  --zee-danger: #dc2626;
+  --zee-danger-soft: #fef2f2;
+  --zee-warning: #b45309;
+  --zee-warning-soft: #fffbeb;
+  --zee-success: #15803d;
+  --zee-success-soft: #f0fdf4;
+
+  /* Focus ring (shadcn `ring`). */
+  --zee-ring: #a1a1aa;
+
+  /* Canvas-only accent: gizmo, selection outline, transform handles. */
+  --zee-accent: #4f7cff;
+  --zee-axis-x: #e5484d;
+  --zee-axis-y: #30a46c;
+  --zee-axis-z: #3e63dd;
+
+  /* Elevation: soft, low. */
+  --zee-shadow-xs: 0 1px 2px rgb(9 9 11 / 0.06);
+  --zee-shadow-pill: 0 1px 2px rgb(9 9 11 / 0.04), 0 4px 12px -2px rgb(9 9 11 / 0.08);
+  --zee-shadow-popover: 0 2px 4px rgb(9 9 11 / 0.04), 0 12px 32px -8px rgb(9 9 11 / 0.16);
+  --zee-shadow-card: 0 0 0 1px rgb(9 9 11 / 0.04), 0 1px 3px rgb(9 9 11 / 0.05);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --zee-chrome: #09090b;
+  --zee-card: #111113;
+  --zee-field: #18181b;
+  --zee-field-hover: #1f1f23;
+  --zee-thumb: #2c2c31;
+  --zee-hover: rgb(250 250 250 / 0.05);
+  --zee-pressed: rgb(250 250 250 / 0.09);
+  --zee-scrim: rgb(0 0 0 / 0.55);
+
+  --zee-fg: #fafafa;
+  --zee-fg-muted: #a1a1aa;
+  --zee-fg-subtle: #71717a;
+
+  --zee-line: #27272a;
+  --zee-line-strong: #3f3f46;
+
+  --zee-primary: #fafafa;
+  --zee-primary-hover: #e4e4e7;
+  --zee-primary-pressed: #d4d4d8;
+  --zee-primary-fg: #18181b;
+  --zee-fill: rgb(250 250 250 / 0.1);
+  --zee-fill-strong: rgb(250 250 250 / 0.15);
+
+  --zee-danger: #f87171;
+  --zee-danger-soft: rgb(248 113 113 / 0.12);
+  --zee-warning: #fbbf24;
+  --zee-warning-soft: rgb(251 191 36 / 0.12);
+  --zee-success: #4ade80;
+  --zee-success-soft: rgb(74 222 128 / 0.12);
+
+  --zee-ring: #71717a;
+
+  --zee-accent: #6b8fff;
+  --zee-axis-x: #ff6b6b;
+  --zee-axis-y: #4cc38a;
+  --zee-axis-z: #6b8fff;
+
+  --zee-shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --zee-shadow-pill: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px -4px rgb(0 0 0 / 0.5);
+  --zee-shadow-popover: 0 2px 4px rgb(0 0 0 / 0.3), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  --zee-shadow-card: 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+:root {
+  /* Radii: 6 inner (pills inside a track), 8 controls (base), 12 cards/canvas/popovers, 999 pills. */
+  --zee-radius-inner: 6px;
+  --zee-radius-control: 8px;
+  --zee-radius-card: 12px;
+  --zee-radius-pill: 999px;
+
+  /* 8-pt grid (4 px half-steps for tight insides). */
+  --zee-space-1: 4px;
+  --zee-space-2: 8px;
+  --zee-space-3: 12px;
+  --zee-space-4: 16px;
+  --zee-space-5: 24px;
+  --zee-space-6: 32px;
+  --zee-space-7: 48px;
+
+  /* Type: Geist when installed, else the system UI face. 11 caption, 12 label, 13 body (base),
+     15 title, 18 heading; numbers always tabular. */
+  --zee-font-sans: 'Geist', 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --zee-font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --zee-text-caption: 11px;
+  --zee-text-label: 12px;
+  --zee-text-body: 13px;
+  --zee-text-title: 15px;
+  --zee-text-heading: 18px;
+
+  /* Control heights. */
+  --zee-control-sm: 24px;
+  --zee-control-md: 28px;
+  --zee-control-lg: 32px;
+
+  /* Motion: short, ease-out, never bouncy. */
+  --zee-duration-fast: 120ms;
+  --zee-duration: 150ms;
+  --zee-duration-slow: 180ms;
+  --zee-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --zee-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --zee-duration-fast: 0ms;
+    --zee-duration: 0ms;
+    --zee-duration-slow: 0ms;
+  }
+}
+
+@theme inline {
+  /* Semantic colours. */
+  --color-chrome: var(--zee-chrome);
+  --color-card: var(--zee-card);
+  --color-field: var(--zee-field);
+  --color-field-hover: var(--zee-field-hover);
+  --color-thumb: var(--zee-thumb);
+  --color-hover: var(--zee-hover);
+  --color-pressed: var(--zee-pressed);
+  --color-scrim: var(--zee-scrim);
+  --color-fg: var(--zee-fg);
+  --color-fg-muted: var(--zee-fg-muted);
+  --color-fg-subtle: var(--zee-fg-subtle);
+  --color-line: var(--zee-line);
+  --color-line-strong: var(--zee-line-strong);
+  --color-primary: var(--zee-primary);
+  --color-primary-hover: var(--zee-primary-hover);
+  --color-primary-pressed: var(--zee-primary-pressed);
+  --color-primary-fg: var(--zee-primary-fg);
+  --color-fill: var(--zee-fill);
+  --color-fill-strong: var(--zee-fill-strong);
+  --color-danger-soft: var(--zee-danger-soft);
+  --color-warning: var(--zee-warning);
+  --color-warning-soft: var(--zee-warning-soft);
+  --color-success: var(--zee-success);
+  --color-success-soft: var(--zee-success-soft);
+  --color-ring: var(--zee-ring);
+  --color-canvas-accent: var(--zee-accent);
+
+  /* Pre-Phase-6 names, aliased (keep until 6.3/6.4 move every screen to the names above). */
+  --color-background: var(--zee-card);
+  --color-panel: var(--zee-chrome);
+  --color-panel-raised: var(--zee-field);
+  --color-border: var(--zee-line);
+  --color-foreground: var(--zee-fg);
+  --color-muted: var(--zee-fg-muted);
+  --color-accent: var(--zee-primary);
+  --color-accent-foreground: var(--zee-primary-fg);
+  --color-danger: var(--zee-danger);
+  --color-danger-surface: var(--zee-danger-soft);
+  --color-axis-x: var(--zee-axis-x);
+  --color-axis-y: var(--zee-axis-y);
+  --color-axis-z: var(--zee-axis-z);
+
+  /* Radii. xs/sm/md keep their old values for existing screens; new UI uses the named ones. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-inner: var(--zee-radius-inner);
+  --radius-control: var(--zee-radius-control);
+  --radius-card: var(--zee-radius-card);
+  --radius-pill: var(--zee-radius-pill);
+
+  /* Shadows. */
+  --shadow-xs: var(--zee-shadow-xs);
+  --shadow-pill: var(--zee-shadow-pill);
+  --shadow-popover: var(--zee-shadow-popover);
+  --shadow-card: var(--zee-shadow-card);
+
+  /* Type. Named sizes so Tailwind's text-xs/sm/base stay as existing screens expect. */
+  --font-sans: var(--zee-font-sans);
+  --font-mono: var(--zee-font-mono);
+  --text-caption: var(--zee-text-caption);
+  --text-caption--line-height: 14px;
+  --text-label: var(--zee-text-label);
+  --text-label--line-height: 16px;
+  --text-body: var(--zee-text-body);
+  --text-body--line-height: 18px;
+  --text-title: var(--zee-text-title);
+  --text-title--line-height: 20px;
+  --text-heading: var(--zee-text-heading);
+  --text-heading--line-height: 24px;
+
+  /* Motion. */
+  --ease-zee: var(--zee-ease-out);
+}
+
+/*
+ * Interaction variants also match `data-preview="hover|active|focus"`, so the UI gallery can show
+ * every state at once. Plain `hover` also drops Tailwind's `@media (hover: hover)` guard (desktop app).
+ */
+@custom-variant hover (&:hover, &[data-preview~='hover']);
+@custom-variant active (&:active, &[data-preview~='active']);
+@custom-variant focus-visible (&:focus-visible, &[data-preview~='focus']);
+
+/* Focus ring: 2 px `ring` outline with a 2 px offset (shadcn idiom). */
+@utility zee-focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  &:focus-visible,
+  &[data-preview~='focus'] {
+    outline-color: var(--zee-ring);
+  }
+}
+
+@utility zee-numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility zee-transition {
+  transition-duration: var(--zee-duration);
+  transition-timing-function: var(--zee-ease-out);
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+}

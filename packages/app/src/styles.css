@@ -1,35 +1,9 @@
 @import "tailwindcss";
-
-/*
- * Dark theme tokens (the only theme for now). Values follow the Figma-like dense dark look the
- * Toolcraft spike recommended reusing; Tailwind 4 turns each --color-* into utilities
- * (bg-panel, border-border, text-muted, ring-accent, text-danger, ...).
- */
-@theme {
-  --color-background: #1e1e1e; /* viewport, active tab */
-  --color-panel: #2c2c2c; /* inventory, drawer, tab strip */
-  --color-panel-raised: #383838; /* fields, hover fills */
-  --color-border: #444444;
-  --color-foreground: #e8e8e8;
-  --color-muted: #9b9b9b;
-  --color-accent: #0d99ff;
-  --color-accent-foreground: #ffffff;
-  --color-danger: #f24822;
-  --color-danger-surface: #3a1f1a;
-  --color-axis-x: #f26b6b;
-  --color-axis-y: #7bd88f;
-  --color-axis-z: #6ba8ff;
-
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
+/* Design tokens (theme variables + Tailwind theme aliases). Imported right after Tailwind so its
+   @theme block overrides Tailwind's defaults (font-sans, radii). */
+@import "./ui/tokens.css";
 
 :root {
-  color-scheme: dark;
   /* Shader graph port types (node view). Plain variables, not @theme: they are read from inline
      styles only, and Tailwind drops theme variables no utility uses. */
   --color-port-float: #a3a3a3;
