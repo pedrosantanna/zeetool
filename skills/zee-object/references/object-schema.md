@@ -9,13 +9,14 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | `version` | 3 | yes |  | Schema version. Always 3; never edit by hand. Version 1 and 2 files are migrated on load. |
 | `id` | string | yes |  | Kebab-case identifier; must match the file name without .object.json. (pattern `^[a-z0-9][a-z0-9-]*$`) |
 | `name` | string | yes |  | Human-readable name shown in the inventory. |
-| `mesh` | one of the variant tables below | yes |  | Mesh source: a primitive, a GLB reference, a procedural operation tree or a generated character. |
+| `mesh` | one of the variant tables below | yes |  | Mesh source: a primitive, a GLB reference, a procedural operation tree, a generated character or a code-modeled module. |
 | `transform` | object | no | `{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}` | Object transform. |
 | `materials` | array of the variant tables below | no | `[]` | Shader materials. [] keeps the mesh materials (GLB) or the default grey PBR; otherwise materials[0] applies to the whole object. |
 | `rig` | one of the variant tables below \| null | no | `null` | Skeleton: null (none), { kind: "procedural" } for character meshes or { kind: "glb", humanoid } for a GLB rig. |
 | `deformers` | array of the variant tables below | no | `[]` | Deformers applied to the mesh, in order. |
 | `animations` | object[] | no | `[]` | Animations available on this object. |
 | `activeAnimation` | string \| null | no | `null` | Id of the animation that plays by default, or null. Must match an animations[].id. |
+| `look` | object | no |  | View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance. |
 
 ## mesh (kind `primitive`)
 
@@ -50,6 +51,14 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | `skin` | string | no | `"#e8b996"` | Skin color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
 | `outfit` | string | no | `"#3b5bdb"` | Outfit color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
 
+## mesh (kind `model`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "model" | yes |  |  |
+| `module` | string | yes |  | Path to a code-modeled object module (*.model.js, no imports, `export default function build(kit, params)` returning a THREE.Group), relative to the object file. See the zee-mesh skill. |
+| `params` | object | no |  | Values passed to build(kit, params) as `params`; the module decides their meaning and defaults. |
+
 ## transform
 
 Object transform.
@@ -60,12 +69,12 @@ Object transform.
 | `rotation` | [number, number, number] | no | `[0,0,0]` | Rotation [x, y, z] in degrees. |
 | `scale` | [number, number, number] | no | `[1,1,1]` | Scale [x, y, z]. |
 
-## materials[] (preset `pbr` | `toon` | `pixel` | `matcap` | `clay` | `glass`)
+## materials[] (preset `pbr` | `toon` | `pixel` | `matcap` | `clay` | `glass` | `illustration` | `plush`)
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
-| `preset` | "pbr" \| "toon" \| "pixel" \| "matcap" \| "clay" \| "glass" | yes |  | Built-in shader preset. |
+| `preset` | "pbr" \| "toon" \| "pixel" \| "matcap" \| "clay" \| "glass" \| "illustration" \| "plush" | yes |  | Built-in shader preset. |
 | `params` | object | no | `{}` | Parameter values by key; missing keys use the preset or module defaults. |
 
 ## materials[] (has `module`)
@@ -127,6 +136,18 @@ Object transform.
 | `source` | one of the variant tables below | yes |  | Where the animation comes from. |
 | `speed` | number | no | `1` | Playback speed multiplier, 0.1 to 4. (min 0.1) |
 | `loop` | boolean | no | `true` | Whether the animation repeats. |
+
+## look
+
+View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `style` | "source" \| "illustration" \| "plush" | no | `"source"` | Shading: "source" keeps the materials, "illustration" is two-tone flat shading, "plush" is soft banded shading with a fuzzy rim. |
+| `background` | "auto" \| object | no | `"auto"` | "auto" uses the stage background and derives its dark tone; or an explicit { color, dark }. |
+| `light` | object | no | `{"azimuth":-30,"elevation":62,"followCamera":false}` | One key light by azimuth and elevation. |
+| `outline` | object | no | `{"enabled":true,"width":1.25,"crease":35,"color":"#1a1714"}` | Outlines from object id, normal creases and depth jumps. |
+| `shadow` | "flat" \| "contact" \| "none" | no | `"flat"` | Cast shadow: "flat" projects the meshes onto the ground in the background dark tone, "contact" is a soft blob, "none". |
 
 ## mesh.root (op `primitive`)
 
@@ -215,6 +236,27 @@ Node graph compiled to a standard node material.
 | --- | --- | --- | --- | --- |
 | `kind` | "motion" | yes |  | A whole-object motion preset that moves the object root; works for any object, rigged or not. |
 | `motion` | "spin" \| "float" \| "bounce" \| "sway" \| "pulse" | yes |  | Motion name: spin, float, bounce, sway or pulse. |
+
+## look.light
+
+One key light by azimuth and elevation.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `azimuth` | number | no | `-30` | Key light azimuth in degrees around +Y (0 = from +Z, 90 = from +X). (min -360) |
+| `elevation` | number | no | `62` | Key light elevation in degrees above the ground. (min 1) |
+| `followCamera` | boolean | no | `false` | Keep the light angle relative to the camera while orbiting. |
+
+## look.outline
+
+Outlines from object id, normal creases and depth jumps.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean | no | `true` | Draw screen-space outlines. |
+| `width` | number | no | `1.25` | Line width in CSS px (output px in renders). (min 0) |
+| `crease` | number | no | `35` | Faces of one part meeting at this angle (degrees) or more draw a crease line. (min 1) |
+| `color` | string | no | `"#1a1714"` | Line color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
 
 ## materials[].graph.nodes[]
 

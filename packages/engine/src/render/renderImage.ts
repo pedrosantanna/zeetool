@@ -18,6 +18,8 @@ export interface RenderHooks {
   pause(): () => void
   /** Applies `aspect` to the active camera (perspective aspect or ortho frustum) and returns a restore function. */
   setAspect(aspect: number): () => void
+  /** Optional: tells the scene the render supersample (screen-space widths such as outlines scale with it); returns a restore function. */
+  setSupersample?(supersample: 1 | 2 | 4): () => void
   /**
    * Optional: draws one frame into `renderer.domElement` synchronously (e.g. through the post pipeline).
    * When absent, `renderer.render(scene, camera)` is used.
@@ -57,11 +59,13 @@ export async function renderImage(hooks: RenderHooks, preset: RenderPreset): Pro
   const prevClearAlpha = renderer.getClearAlpha()
   const prevBackground = scene.background
   let restoreAspect: (() => void) | undefined
+  let restoreSupersample: (() => void) | undefined
 
   try {
     renderer.setPixelRatio(1)
     renderer.setSize(backingW, backingH, false)
     restoreAspect = hooks.setAspect(preset.width / preset.height)
+    restoreSupersample = hooks.setSupersample?.(supersample)
     if (preset.transparent) {
       scene.background = null
       renderer.setClearColor(prevClearColor, 0)
@@ -91,6 +95,7 @@ export async function renderImage(hooks: RenderHooks, preset: RenderPreset): Pro
     renderer.setClearColor(prevClearColor, prevClearAlpha)
     scene.background = prevBackground
     restoreAspect?.()
+    restoreSupersample?.()
     resume()
   }
 }

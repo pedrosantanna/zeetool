@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { ID_PATTERN, PRIMITIVE_KINDS, type PrimitiveKind, type Vec3, vec3Schema } from './common.js'
 import { SchemaError } from './errors.js'
-import { type MaterialSpec, materialSpecSchema } from './material.js'
+import { type Look, lookSchema } from './look.js'
+import { type MaterialSpec, type ParamValue, materialSpecSchema } from './material.js'
 import { type MeshOp, checkMeshOpLimits, meshOpSchema } from './meshOps.js'
 import { migrateObjectFile } from './migrations.js'
 import {
@@ -23,6 +24,9 @@ export type { CharacterParams, CharacterStyle, DeformerSpec, HumanoidBone, LoopI
 
 export const OBJECT_FILE_SUFFIX = '.object.json'
 
+/** Code-modeled objects are plain ES modules with no imports: `export default function build(kit, params)` (see skills/zee-mesh). */
+export const MODEL_MODULE_SUFFIX = '.model.js'
+
 export type { Vec3 }
 
 export const OBJECT_FILE_VERSION = 3
@@ -32,6 +36,7 @@ export type MeshSource =
   | { kind: 'glb'; src: string } // path relative to the object file
   | { kind: 'procedural'; root: MeshOp }
   | { kind: 'character'; style: CharacterStyle; params: CharacterParams; skin: string; outfit: string } // skin/outfit are #rrggbb
+  | { kind: 'model'; module: string; params?: Record<string, ParamValue> } // module: ./x.model.js, relative to the object file
 
 export type RigSpec =
   | { kind: 'procedural' } // skeleton built by the character generator
@@ -59,6 +64,8 @@ export interface ObjectFile {
   animations: AnimationSpec[]
   /** id of the animation that plays by default, or null */
   activeAnimation: string | null
+  /** View look (style, background, light, outline, shadow); absent = the stage's default appearance */
+  look?: Look
 }
 
 const COLOR_HEX = /^#[0-9a-fA-F]{6}$/
@@ -200,6 +207,21 @@ const meshSchema = z.discriminatedUnion('kind', [
       outfit: z.string().regex(COLOR_HEX, 'Expected #rrggbb').default('#3b5bdb').describe('Outfit color as #rrggbb.'),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal('model'),
+      module: z
+        .string()
+        .refine((s) => s.endsWith(MODEL_MODULE_SUFFIX), { message: `must end with ${MODEL_MODULE_SUFFIX}` })
+        .describe(
+          'Path to a code-modeled object module (*.model.js, no imports, `export default function build(kit, params)` returning a THREE.Group), relative to the object file. See the zee-mesh skill.',
+        ),
+      params: z
+        .record(z.string(), z.union([z.number(), z.boolean(), z.string()]))
+        .optional()
+        .describe('Values passed to build(kit, params) as `params`; the module decides their meaning and defaults.'),
+    })
+    .strict(),
 ])
 
 export const objectFileSchema = z
@@ -210,7 +232,7 @@ export const objectFileSchema = z
       .regex(ID_PATTERN)
       .describe('Kebab-case identifier; must match the file name without .object.json.'),
     name: z.string().describe('Human-readable name shown in the inventory.'),
-    mesh: meshSchema.describe('Mesh source: a primitive, a GLB reference, a procedural operation tree or a generated character.'),
+    mesh: meshSchema.describe('Mesh source: a primitive, a GLB reference, a procedural operation tree, a generated character or a code-modeled module.'),
     transform: z
       .object({
         position: vec3Schema.default([0, 0, 0]).describe('Position [x, y, z].'),
@@ -235,6 +257,7 @@ export const objectFileSchema = z
       .nullable()
       .default(null)
       .describe('Id of the animation that plays by default, or null. Must match an animations[].id.'),
+    look: lookSchema.optional().describe('View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance.'),
   })
   .strict()
   .superRefine((file, ctx) => {
@@ -292,6 +315,7 @@ export function serializeObjectFile(file: ObjectFile): string {
     deformers: file.deformers,
     animations: file.animations,
     activeAnimation: file.activeAnimation,
+    ...(file.look ? { look: file.look } : {}),
   }
   return JSON.stringify(ordered, null, 2) + '\n'
 }

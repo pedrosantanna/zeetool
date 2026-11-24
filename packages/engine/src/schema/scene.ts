@@ -1,6 +1,7 @@
 // Scene file types (Phase 2). Task 2.1 adds the zod schema and parse/serialize functions below the
 // types; Tasks 2.2–2.6 import only the types and constants, which are fixed here.
 import { z } from 'zod'
+import { type Look, lookSchema } from './look.js'
 import { ID_PATTERN, type Vec3, vec3Schema } from './common.js'
 import { SchemaError } from './errors.js'
 import { type MaterialSpec, materialSpecSchema } from './material.js'
@@ -106,6 +107,8 @@ export interface SceneFile {
   environment: SceneEnvironment
   post: { effects: PostEffect[] }
   timeline: SceneTimeline
+  /** View look (style, background, light, outline, shadow); absent = the scene's own environment and lights only */
+  look?: Look
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -281,6 +284,7 @@ export const sceneFileSchema = z
       .strict()
       .default({ ...timelineDefault, tracks: [] })
       .describe('Animation timeline.'),
+    look: lookSchema.optional().describe('View look: style, background, key light, outlines and cast shadow. Absent keeps the scene appearance.'),
   })
   .strict()
   .superRefine((scene, ctx) => {
@@ -371,6 +375,7 @@ export function serializeSceneFile(file: SceneFile): string {
         keys: t.keys.map((k) => ({ t: k.t, value: k.value, ease: k.ease })),
       })),
     },
+    ...(file.look ? { look: file.look } : {}),
   }
   return JSON.stringify(ordered, null, 2) + '\n'
 }

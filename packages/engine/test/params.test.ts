@@ -72,7 +72,16 @@ describe('PRESET_PARAMS', () => {
       expect(PRESET_LABELS[p]).toBeTruthy()
       expect(PRESET_PARAMS[p].length).toBeGreaterThan(0)
     }
-    expect(PRESET_LABELS).toEqual({ pbr: 'PBR', toon: 'Toon', pixel: 'Pixel', matcap: 'Matcap', clay: 'Clay', glass: 'Glass' })
+    expect(PRESET_LABELS).toEqual({
+      pbr: 'PBR',
+      toon: 'Toon',
+      pixel: 'Pixel',
+      matcap: 'Matcap',
+      clay: 'Clay',
+      glass: 'Glass',
+      illustration: 'Illustration',
+      plush: 'Plush',
+    })
   })
 
   it('every default resolves with zero warnings', () => {

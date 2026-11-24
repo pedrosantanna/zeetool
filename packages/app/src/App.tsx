@@ -164,6 +164,8 @@ function Shell() {
   const [sceneReports, setSceneReports] = useState<Record<string, SceneReport>>({})
   /** bumped on every object-changed / object-removed event, so scene tabs re-load their instances */
   const [objectEventCount, setObjectEventCount] = useState(0)
+  /** bumped on every model-changed event (a `*.model.js` module changed): model-built object tabs rebuild */
+  const [modelEventCount, setModelEventCount] = useState(0)
   /** the Stages as state, so the active scene tab can subscribe to its Stage's events */
   const [stageMap, setStageMap] = useState<Record<string, Stage>>({})
   const workspaceEventCountRef = useRef(workspaceEventCount)
@@ -268,6 +270,7 @@ function Shell() {
         void refreshIndex()
         if (event.type === 'index-changed') void refreshConfig()
         if (event.type === 'object-changed' || event.type === 'object-removed') setObjectEventCount((n) => n + 1)
+        if (event.type === 'model-changed') setModelEventCount((n) => n + 1)
         if (event.type === 'object-removed' || event.type === 'scene-removed') {
           closeTab(event.path)
           return
@@ -711,7 +714,9 @@ function Shell() {
                     ? file.mesh.primitive
                     : file.mesh.kind === 'character'
                       ? `Character (${file.mesh.style})`
-                      : 'Procedural'}
+                      : file.mesh.kind === 'model'
+                        ? file.mesh.module
+                        : 'Procedural'}
               </dd>
             </dl>
             {objectWarnings.length > 0 && (
@@ -835,6 +840,7 @@ function Shell() {
           onCameraPreset={cameraPreset}
           onToggleProjection={toggleProjection}
           objectEventCount={objectEventCount}
+          modelEventCount={modelEventCount}
           onSceneReport={onSceneReport}
           scene={{ selected: scene.selected, gizmoMode: scene.gizmoMode, onGizmoMode: scene.setGizmoMode }}
         />

@@ -29,6 +29,12 @@ import { LIGHTING_PRESETS } from '../lighting/presets.js'
 import { buildEnvironment, type EnvironmentHandle } from '../lighting/environment.js'
 import { buildLightRig } from '../lighting/rig.js'
 import { PostPipeline } from '../post/pipeline.js'
+import { assignOutlineIds } from '../post/outline.js'
+import { pixelWorldSize } from '../post/outlineMath.js'
+import { azimuthOf, illustrationTones, isoDirection, lightDirection } from '../lighting/illustration.js'
+import { autoDarkTone, type Look, resolveLook } from '../schema/look.js'
+import { createLookUniforms, type LookUniforms } from '../shaders/lookUniforms.js'
+import { LookShadows } from './lookShadows.js'
 import type { Vec3 } from '../schema/common.js'
 import type { MaterialSpec } from '../schema/material.js'
 import type { ObjectFile } from '../schema/object.js'
@@ -50,7 +56,7 @@ import { type AnimationInfo, collectExportClips, deformMeshes, disposeOriginals,
 import { loadMesh } from './loadMesh.js'
 import { wrapInZeeRoot } from './zeeRoot.js'
 import { loadRig } from './rigLoader.js'
-import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
+import { MaterialBinder, type OwnStyle, SHELL_NAME } from './materialBinding.js'
 import {
   animatedState,
   environmentKey,
@@ -92,6 +98,11 @@ const WORLD_UP = new Vector3(0, 1, 0)
 const PLACEHOLDER_SIZE = 0.25
 const PLACEHOLDER_COLOR = 0x808080
 const PLACEHOLDER_NAME = '__zee_placeholder'
+/** Default sun of object mode: 45° elevation, height equal to the horizontal distance (sqrt(5² + 5²)). */
+const SUN_POSITION = new Vector3(5, Math.SQRT2 * 5, 5)
+
+/** What `setLook` accepts: any subset of the look; missing fields take the defaults. */
+export type LookInput = { [K in keyof Look]?: Look[K] extends object ? Partial<Look[K]> | Look[K] : Look[K] }
 
 /** Disposes geometries, materials and the textures those materials reference (GLB maps). */
 function disposeObject(root: Object3D): void {
@@ -286,6 +297,17 @@ export class Stage {
   private exporting = false
   private readonly timeListeners = new Set<(t: number, playing: boolean) => void>()
 
+  // Look (illustration renderer)
+  /** Shared uniforms every look material reads (key light, background tones, pixel size). */
+  readonly lookUniforms: LookUniforms = createLookUniforms()
+  private lookValue: Look | null = null
+  private readonly lookShadows = new LookShadows()
+  private readonly lookBackground = new Color()
+  /** The orthographic projection was chosen by an illustration look's default camera, not by the user. */
+  private lookAutoOrtho = false
+  private renderSupersample = 1
+  private readonly sun: DirectionalLight
+
   // Selection and gizmo
   private selectedId: string | null = null
   private readonly gizmo: TransformControls
@@ -306,7 +328,7 @@ export class Stage {
     this.renderer = renderer
     this.backend = backend
     this.builtinBaseUrl = opts.builtinBaseUrl ?? defaultBuiltinBaseUrl()
-    this.materials = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl })
+    this.materials = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl, look: this.lookUniforms })
     const { canvas } = opts
     this.canvas = canvas
     this.width = Math.max(1, canvas.clientWidth || canvas.width)
@@ -320,13 +342,15 @@ export class Stage {
     const grid = new GridHelper(10, 10)
     const hemi = new HemisphereLight(0xffffff, 0x444444, 1)
     const sun = new DirectionalLight(0xffffff, 2)
-    // 45° elevation: height equals horizontal distance (sqrt(5² + 5²)).
-    sun.position.set(5, Math.SQRT2 * 5, 5)
+    sun.position.copy(SUN_POSITION)
+    this.sun = sun
     this.helpers.push(grid, hemi, sun)
     this.defaultLights.push(hemi, sun)
     this.scene.add(grid, hemi, sun)
     this.instanceGroup.name = '__zee_instances'
     this.scene.add(this.instanceGroup)
+    this.lookShadows.setMode('none')
+    this.scene.add(this.lookShadows.group)
 
     this.perspective = new PerspectiveCamera(FOV, this.width / this.height, 0.01, 1000)
     this.orthographic = new OrthographicCamera(-1, 1, 1, -1, 0.01, 1000)
@@ -443,7 +467,13 @@ export class Stage {
     this.scene.add(next)
     this.applyTransform(file.transform)
     this.startObjectAnimation(file.activeAnimation)
-    if (shouldFrameObject(opts)) this.frameObject()
+    this.lookValue = file.look ? resolveLook(file.look) : null
+    this.applyLook()
+    this.refreshLookContent()
+    if (shouldFrameObject(opts)) {
+      this.applyLookCamera()
+      this.frameObject()
+    }
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings], error: report.error }, problems)
   }
@@ -545,6 +575,9 @@ export class Stage {
     }
     rt.fileActive = file.activeAnimation
     this.applyTransform(file.transform)
+    this.lookValue = file.look ? resolveLook(file.look) : null
+    this.applyLook()
+    this.refreshLookContent()
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(obj), ...deformWarnings, ...report.warnings], error: report.error }, rt.problems)
   }
@@ -588,6 +621,7 @@ export class Stage {
     this.lastAnimTick = null
     this.animClock = 0
     rt?.player?.dispose()
+    this.lookShadows.setContent([], 0)
     if (this.object) {
       this.materials.detach()
       this.scene.remove(this.object)
@@ -649,7 +683,10 @@ export class Stage {
       this.appliedCamera = null
     }
     this.timeValue = this.clampTime(this.timeValue)
+    this.lookValue = file.look ? resolveLook(file.look) : null
+    this.applyLook()
     this.applyStatic(file)
+    this.refreshLookContent()
     if (this.selectedId !== null && !this.instances.has(this.selectedId)) this.selectedId = null
     this.attachGizmo()
     this.applyTime()
@@ -671,6 +708,8 @@ export class Stage {
     this.sceneFile = file
     if (this.rigPreset !== file.lighting.preset) this.rebuildRig(file.lighting.preset)
     this.timeValue = this.clampTime(this.timeValue)
+    this.lookValue = file.look ? resolveLook(file.look) : null
+    this.applyLook()
     this.applyStatic(file)
     this.applyTime()
   }
@@ -822,7 +861,29 @@ export class Stage {
 
   /** Draws one frame into the canvas synchronously, through the post pipeline when effects are active. */
   renderFrame(): void {
+    this.updateLookFrame()
     this.post.render()
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Look
+  // -------------------------------------------------------------------------------------------
+
+  /** The look in effect (from the file or the last `setLook`), every field resolved; null when none. */
+  get look(): Look | null {
+    return this.lookValue
+  }
+
+  /**
+   * Sets the view look: shading style of the meshes' own materials ("illustration" / "plush"; "source"
+   * keeps them), the background and the dark tone shade and shadow mix toward ("auto" derives it from
+   * the stage or scene background), the key light by azimuth/elevation (optionally following the camera),
+   * screen-space outlines and the cast shadow. Missing fields take the defaults; `null` removes the look.
+   * The next `setObject`/`setScene`/`updateScene` applies the file's `look` again (files win).
+   */
+  setLook(look: LookInput | null): void {
+    this.lookValue = look ? resolveLook(look) : null
+    this.applyLook()
   }
 
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
@@ -868,6 +929,7 @@ export class Stage {
     this.disposeCurrentObject()
     this.materials.dispose()
     this.post.dispose()
+    this.lookShadows.dispose()
     for (const h of this.helpers) {
       this.scene.remove(h)
       if (h instanceof GridHelper) h.dispose()
@@ -930,6 +992,15 @@ export class Stage {
           }
           this.isPlaying = wasPlaying
           if (wasRunning) this.start()
+        }
+      },
+      setSupersample: (ss) => {
+        const prev = this.renderSupersample
+        this.renderSupersample = ss
+        this.post.supersample = ss
+        return () => {
+          this.renderSupersample = prev
+          this.post.supersample = prev
         }
       },
       setAspect: (aspect) => {
@@ -1014,7 +1085,8 @@ export class Stage {
         entry.animationIds = objectFile.animations.map((a) => a.id)
         setTransform(entry.inner, objectFile.transform)
         enableShadows(content)
-        const binder = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl })
+        const binder = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl, look: this.lookUniforms })
+        binder.setOwnStyle(this.ownStyle())
         binder.attach(content, baseUrl)
         entry.binder = binder
         const report = await binder.apply(materials)
@@ -1146,6 +1218,7 @@ export class Stage {
     this.scene.environmentIntensity = 1
     this.scene.background = this.defaultBackground
     this.scene.backgroundBlurriness = 0
+    this.lookShadows.setContent([], 0)
     this.renderer.shadowMap.enabled = false
     for (const l of this.defaultLights) l.visible = true
     this.perspective.fov = FOV
@@ -1166,6 +1239,7 @@ export class Stage {
     else if (env.background === 'environment' && texture) this.scene.background = texture
     else this.scene.background = this.sceneBackground.set(env.color)
     this.scene.backgroundBlurriness = env.blur
+    this.applyLookBackground()
     this.post.setEffects(file.post.effects)
     this.applyFileCamera(file.camera)
   }
@@ -1299,6 +1373,122 @@ export class Stage {
       if (node && !hidden) return node.userData.zeeInstanceId as string
     }
     return null
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Look internals
+  // -------------------------------------------------------------------------------------------
+
+  private ownStyle(): OwnStyle | null {
+    const style = this.lookValue?.style
+    return style === 'illustration' || style === 'plush' ? style : null
+  }
+
+  /** Background the look shades against: the look's color, else the scene's or stage's own background. */
+  private lookBaseColor(): string {
+    const look = this.lookValue
+    if (look && look.background !== 'auto') return look.background.color
+    if (this.modeValue === 'scene' && this.sceneFile) return this.sceneFile.environment.color
+    return `#${this.defaultBackground.getHexString()}`
+  }
+
+  /** Everything of the look except the per-frame values and the background (see `applyLookBackground`). */
+  private applyLook(): void {
+    const look = this.lookValue
+    const style = this.ownStyle()
+    this.materials.setOwnStyle(style)
+    for (const e of this.instances.values()) e.binder?.setOwnStyle(style)
+    if (!look) {
+      this.post.setOutline(null)
+      this.lookShadows.setMode('none')
+      this.sun.position.copy(SUN_POSITION)
+      this.applyLookBackground()
+      return
+    }
+    const color = this.lookBaseColor()
+    const dark = look.background === 'auto' ? autoDarkTone(color) : look.background.dark
+    const tones = illustrationTones(color, dark)
+    ;(this.lookUniforms.hue.value as Color).setRGB(...tones.hue)
+    ;(this.lookUniforms.dark.value as Color).setRGB(...tones.dark)
+    this.lookShadows.setColors(tones.shadow, tones.dark)
+    this.lookShadows.setMode(look.shadow)
+    this.post.setOutline(look.outline.enabled ? { width: look.outline.width, crease: look.outline.crease, color: look.outline.color } : null)
+    this.applyLookBackground()
+  }
+
+  /** An explicit look background replaces the stage or scene background color (not a transparent one). */
+  private applyLookBackground(): void {
+    const look = this.lookValue
+    const explicit = look && look.background !== 'auto' ? look.background.color : null
+    if (this.modeValue === 'object') {
+      this.scene.background = explicit ? this.lookBackground.set(explicit) : this.defaultBackground
+    } else if (explicit && this.sceneFile?.environment.background === 'color') {
+      this.scene.background = this.lookBackground.set(explicit)
+    }
+  }
+
+  /** Outline ids and shadow casters for what is shown; object mode shadows fall on the object's lowest point. */
+  private refreshLookContent(): void {
+    if (this.modeValue === 'scene') {
+      const roots = [...this.instances.values()].map((e) => e.content)
+      assignOutlineIds(roots)
+      this.lookShadows.setContent(roots, 0)
+      return
+    }
+    const obj = this.object
+    if (!obj) {
+      this.lookShadows.setContent([], 0)
+      return
+    }
+    assignOutlineIds([obj])
+    obj.updateMatrixWorld(true)
+    const box = new Box3().setFromObject(obj)
+    this.lookShadows.setContent([obj], box.isEmpty() ? 0 : box.min.y)
+  }
+
+  /** Fresh object load: an illustration look starts from the true isometric orthographic camera. */
+  private applyLookCamera(): void {
+    if (this.lookValue?.style === 'illustration') {
+      if (this.camera !== this.orthographic) {
+        this.setProjection('orthographic')
+        this.lookAutoOrtho = true
+      }
+      const target = this.controls.target
+      const distance = Math.max(this.camera.position.distanceTo(target), 1e-3)
+      const d = isoDirection()
+      this.camera.position.set(d[0], d[1], d[2]).multiplyScalar(distance).add(target)
+      this.camera.up.copy(WORLD_UP)
+      this.camera.lookAt(target)
+    } else if (this.lookAutoOrtho) {
+      this.lookAutoOrtho = false
+      if (this.camera === this.orthographic) this.setProjection('perspective')
+    }
+  }
+
+  /** Per frame: pixel size for screen-space widths, the key light (following the camera), the flat shadow. */
+  private updateLookFrame(): void {
+    const u = this.lookUniforms
+    const size = this.renderer.getDrawingBufferSize(new Vector2())
+    u.pixelScale.value = this.renderer.getPixelRatio() * this.renderSupersample
+    const cam = this.camera
+    const px =
+      cam === this.orthographic
+        ? pixelWorldSize({ ortho: true, top: cam.top, bottom: cam.bottom, zoom: cam.zoom }, size.y)
+        : pixelWorldSize({ ortho: false, fov: this.perspective.fov }, size.y)
+    u.ortho.value = cam === this.orthographic ? 1 : 0
+    u.px0.value = px.px0
+    u.pxK.value = px.pxK
+    const look = this.lookValue
+    if (!look) return
+    const offset = cam.position.clone().sub(this.controls.target)
+    const l = lightDirection(look.light, azimuthOf(offset.x, offset.z))
+    ;(u.lightDir.value as Vector3).set(l[0], l[1], l[2])
+    this.sun.position.set(l[0], l[1], l[2]).multiplyScalar(SUN_POSITION.length())
+    this.lookShadows.setLight(l)
+    if (look.shadow === 'flat') {
+      this.scene.updateMatrixWorld()
+      this.lookShadows.update()
+    }
   }
 
   // -------------------------------------------------------------------------------------------

@@ -13,6 +13,9 @@ import { PRESET_PARAMS, type ParamDef, resolveParams } from './params.js'
 import { createModuleMaterial, ShaderModuleError } from './moduleMaterial.js'
 import { buildClay } from './presets/clay.js'
 import { buildGlass } from './presets/glass.js'
+import { buildIllustration } from './presets/illustration.js'
+import { buildPlush } from './presets/plush.js'
+import type { LookUniforms } from './lookUniforms.js'
 import { buildMatcap } from './presets/matcap.js'
 import { buildPbr } from './presets/pbr.js'
 import { buildPixel } from './presets/pixel.js'
@@ -30,6 +33,8 @@ export interface MaterialContext {
   loadTexture?(url: string): Promise<Texture>
   /** Appended as `?v=<n>` to the module URL so an edited module is imported again. */
   moduleVersion?: number
+  /** Shared look uniforms the Stage owns (key light, background tones, pixel size); default: `defaultLookUniforms()`. */
+  look?: LookUniforms
 }
 
 export interface MaterialBuild {
@@ -83,6 +88,8 @@ const PRESET_BUILDERS: Record<ShaderPreset, PresetBuilder> = {
   matcap: buildMatcap,
   clay: buildClay,
   glass: buildGlass,
+  illustration: buildIllustration,
+  plush: buildPlush,
 }
 
 export interface MaterialContextOptions {
@@ -92,6 +99,7 @@ export interface MaterialContextOptions {
   builtinBaseUrl: string
   loadTexture?: (url: string) => Promise<Texture>
   moduleVersion?: number
+  look?: LookUniforms
 }
 
 export function createMaterialContext(opts: MaterialContextOptions): MaterialContext {
@@ -103,6 +111,7 @@ export function createMaterialContext(opts: MaterialContextOptions): MaterialCon
     resolveModule: (ref) => new URL(ref, opts.objectBaseUrl).href,
     ...(opts.loadTexture ? { loadTexture: opts.loadTexture } : {}),
     ...(opts.moduleVersion === undefined ? {} : { moduleVersion: opts.moduleVersion }),
+    ...(opts.look ? { look: opts.look } : {}),
   }
 }
 

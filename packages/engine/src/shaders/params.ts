@@ -21,6 +21,8 @@ export const PRESET_LABELS: Record<ShaderPreset, string> = {
   matcap: 'Matcap',
   clay: 'Clay',
   glass: 'Glass',
+  illustration: 'Illustration',
+  plush: 'Plush',
 }
 
 const num = (key: string, label: string, def: number, min: number, max: number, step: number, integer = false): ParamDef => ({
@@ -50,6 +52,8 @@ export const PRESET_PARAMS: Record<ShaderPreset, ParamDef[]> = {
     color('rimColor', 'Rim color', '#ffffff'),
     num('outlineWidth', 'Outline width', 0.015, 0, 0.1, 0.001),
     color('outlineColor', 'Outline color', '#111111'),
+    num('softness', 'Softness', 0, 0, 1, 0.01),
+    num('outlinePx', 'Outline px', 0, 0, 12, 0.25),
   ],
   pixel: [
     color('color', 'Color', '#e07a5f'),
@@ -72,6 +76,24 @@ export const PRESET_PARAMS: Record<ShaderPreset, ParamDef[]> = {
     num('roughness', 'Roughness', 0.05, 0, 1, 0.01),
     num('ior', 'IOR', 1.5, 1, 2.333, 0.01),
     num('thickness', 'Thickness', 0.5, 0, 5, 0.05),
+  ],
+  // Two-tone illustration: lit = color; shade = mix(color × shade × ambient tint, background dark, k).
+  illustration: [
+    color('color', 'Color', '#ffb59e'),
+    num('shade', 'Shade', 0.56, 0, 1, 0.01),
+    num('k', 'Dark mix', 0.36, 0, 1, 0.01),
+    num('tint', 'Ambient tint', 0.5, 0, 1, 0.01),
+    num('softness', 'Softness', 0, 0, 1, 0.01),
+  ],
+  // Plush: low-contrast soft bands and a fuzzy rim.
+  plush: [
+    color('color', 'Color', '#f2b8c6'),
+    num('bands', 'Bands', 3, 2, 8, 1, true),
+    num('contrast', 'Contrast', 0.3, 0, 1, 0.01),
+    num('softness', 'Softness', 0.35, 0, 1, 0.01),
+    num('rim', 'Rim', 0.55, 0, 1, 0.01),
+    num('fuzz', 'Fuzz', 0.5, 0, 1, 0.01),
+    num('k', 'Dark mix', 0.2, 0, 1, 0.01),
   ],
 }
 

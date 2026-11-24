@@ -15,6 +15,7 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | `environment` | object | no | `{"kind":"studio","intensity":1,"background":"color","color":"#1e1e1e","blur":0.4}` | Environment lighting and background. |
 | `post` | object | no | `{"effects":[]}` | Post-processing. |
 | `timeline` | object | no | `{"duration":4,"fps":30,"loop":true,"tracks":[]}` | Animation timeline. |
+| `look` | object | no |  | View look: style, background, key light, outlines and cast shadow. Absent keeps the scene appearance. |
 
 ## instances[]
 
@@ -80,6 +81,18 @@ Animation timeline.
 | `loop` | boolean | no | `true` | Whether playback wraps around. |
 | `tracks` | object[] | no | `[]` | Animation tracks. |
 
+## look
+
+View look: style, background, key light, outlines and cast shadow. Absent keeps the scene appearance.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `style` | "source" \| "illustration" \| "plush" | no | `"source"` | Shading: "source" keeps the materials, "illustration" is two-tone flat shading, "plush" is soft banded shading with a fuzzy rim. |
+| `background` | "auto" \| object | no | `"auto"` | "auto" uses the stage background and derives its dark tone; or an explicit { color, dark }. |
+| `light` | object | no | `{"azimuth":-30,"elevation":62,"followCamera":false}` | One key light by azimuth and elevation. |
+| `outline` | object | no | `{"enabled":true,"width":1.25,"crease":35,"color":"#1a1714"}` | Outlines from object id, normal creases and depth jumps. |
+| `shadow` | "flat" \| "contact" \| "none" | no | `"flat"` | Cast shadow: "flat" projects the meshes onto the ground in the background dark tone, "contact" is a soft blob, "none". |
+
 ## instances[].transform
 
 Instance transform, applied on top of the object transform.
@@ -90,12 +103,12 @@ Instance transform, applied on top of the object transform.
 | `rotation` | [number, number, number] | no | `[0,0,0]` | Rotation [x, y, z] in degrees. |
 | `scale` | [number, number, number] | no | `[1,1,1]` | Scale [x, y, z]. |
 
-## instances[].materials[] (preset `pbr` | `toon` | `pixel` | `matcap` | `clay` | `glass`)
+## instances[].materials[] (preset `pbr` | `toon` | `pixel` | `matcap` | `clay` | `glass` | `illustration` | `plush`)
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
-| `preset` | "pbr" \| "toon" \| "pixel" \| "matcap" \| "clay" \| "glass" | yes |  | Built-in shader preset. |
+| `preset` | "pbr" \| "toon" \| "pixel" \| "matcap" \| "clay" \| "glass" \| "illustration" \| "plush" | yes |  | Built-in shader preset. |
 | `params` | object | no | `{}` | Parameter values by key; missing keys use the preset or module defaults. |
 
 ## instances[].materials[] (has `module`)
@@ -159,6 +172,27 @@ Instance transform, applied on top of the object transform.
 | --- | --- | --- | --- | --- |
 | `target` | string | yes |  | Animated property: instance:<id>.position\|rotation\|scale, camera.position\|target\|fov, lighting.rotation\|intensity or environment.intensity. (pattern `^(instance:[a-z0-9][a-z0-9-]*\.(position\|rotation\|scale)\|camera\.(position\|target\|fov)\|lighting\.(rotation\|intensity)\|environment\.intensity)$`) |
 | `keys` | object[] | yes |  | Keyframes; sorted by time on evaluation. |
+
+## look.light
+
+One key light by azimuth and elevation.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `azimuth` | number | no | `-30` | Key light azimuth in degrees around +Y (0 = from +Z, 90 = from +X). (min -360) |
+| `elevation` | number | no | `62` | Key light elevation in degrees above the ground. (min 1) |
+| `followCamera` | boolean | no | `false` | Keep the light angle relative to the camera while orbiting. |
+
+## look.outline
+
+Outlines from object id, normal creases and depth jumps.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `enabled` | boolean | no | `true` | Draw screen-space outlines. |
+| `width` | number | no | `1.25` | Line width in CSS px (output px in renders). (min 0) |
+| `crease` | number | no | `35` | Faces of one part meeting at this angle (degrees) or more draw a crease line. (min 1) |
+| `color` | string | no | `"#1a1714"` | Line color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
 
 ## instances[].materials[].graph
 

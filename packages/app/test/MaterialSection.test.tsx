@@ -34,10 +34,10 @@ afterEach(cleanup)
 describe('MaterialSection', () => {
   it('shows the preset bar in order with Source pressed for materials: []', () => {
     setup()
-    const ids = ['source', 'pbr', 'toon', 'pixel', 'matcap', 'clay', 'glass']
+    const ids = ['source', 'pbr', 'toon', 'pixel', 'matcap', 'clay', 'glass', 'illustration', 'plush']
     const buttons = screen.getAllByTestId(/^material-preset-/)
     expect(buttons.map((b) => b.dataset.testid)).toEqual(ids.map((id) => `material-preset-${id}`))
-    expect(buttons.map((b) => b.textContent)).toEqual(['Source', 'PBR', 'Toon', 'Pixel', 'Matcap', 'Clay', 'Glass'])
+    expect(buttons.map((b) => b.textContent)).toEqual(['Source', 'PBR', 'Toon', 'Pixel', 'Matcap', 'Clay', 'Glass', 'Illustration', 'Plush'])
     expect(preset('source').getAttribute('aria-pressed')).toBe('true')
     expect(preset('toon').getAttribute('aria-pressed')).toBe('false')
     expect(screen.queryByTestId('material-preset-custom')).toBeNull()

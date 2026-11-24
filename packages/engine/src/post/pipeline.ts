@@ -6,6 +6,7 @@ import {
 import {
   float,
   floor,
+  renderOutput,
   length,
   luminance,
   mix,
@@ -20,6 +21,17 @@ import {
 } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { film } from 'three/addons/tsl/display/FilmNode.js'
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
+import {
+  createOutlineIdPass,
+  createOutlineUniforms,
+  drawingBufferSize,
+  outlineComposite,
+  type OutlineSettings,
+  type OutlineUniforms,
+  writeOutlineFrame,
+  writeOutlineSettings,
+} from './outline.js'
 import type { PostEffect } from '../schema/scene.js'
 
 // TSL's generics are too strict for numeric uniforms mixed into float math; the graph is checked at build time.
@@ -90,7 +102,12 @@ export class PostPipeline {
   private uniforms: Uniforms[] = []
   private pipeline: RenderPipeline | null = null
   private scenePass: PassNodeLike | null = null
+  private idPass: PassNodeLike | null = null
+  private outline: OutlineSettings | null = null
+  private readonly outlineUniforms: OutlineUniforms = createOutlineUniforms()
   private rebuilds = 0
+  /** Render supersample (renderImage); the outline width scales with it and the pixel ratio. */
+  supersample = 1
 
   constructor(
     private readonly renderer: WebGPURenderer,
@@ -109,12 +126,33 @@ export class PostPipeline {
   }
 
   get active(): boolean {
-    return this.effects.length > 0
+    return this.effects.length > 0 || this.outline !== null
+  }
+
+  /** Current outline settings; null when outlines are off. */
+  get outlineSettings(): OutlineSettings | null {
+    return this.outline
+  }
+
+  /** Test-only: the outline uniforms. */
+  get outlineUniformValues(): OutlineUniforms {
+    return this.outlineUniforms
   }
 
   setCamera(camera: Camera): void {
     this.camera = camera
     if (this.scenePass) this.scenePass.camera = camera
+    if (this.idPass) this.idPass.camera = camera
+  }
+
+  /**
+   * Screen-space outlines (post/outline.ts) after the effects, then FXAA. Turning them on or off rebuilds
+   * the graph; width, crease and color are uniforms.
+   */
+  setOutline(settings: OutlineSettings | null): void {
+    const was = this.outline !== null
+    this.outline = settings ? { ...settings } : null
+    if (was !== (settings !== null)) this.rebuild()
   }
 
   setEffects(effects: PostEffect[]): void {
@@ -132,12 +170,18 @@ export class PostPipeline {
   }
 
   render(): void {
+    if (this.outline) {
+      const size = drawingBufferSize(this.renderer)
+      writeOutlineSettings(this.outlineUniforms, this.outline, this.renderer.getPixelRatio(), this.supersample)
+      writeOutlineFrame(this.outlineUniforms, this.camera, size.x, size.y)
+    }
     if (this.active && this.pipeline) this.pipeline.render()
     else this.renderer.render(this.scene, this.camera)
   }
 
   dispose(): void {
     this.teardown()
+    this.outline = null
     this.effects = []
     this.kinds = ''
     this.uniforms = []
@@ -146,8 +190,10 @@ export class PostPipeline {
   private teardown(): void {
     this.pipeline?.dispose()
     this.scenePass?.dispose()
+    this.idPass?.dispose()
     this.pipeline = null
     this.scenePass = null
+    this.idPass = null
   }
 
   private rebuild(): void {
@@ -157,10 +203,18 @@ export class PostPipeline {
       for (const [k, v] of Object.entries(paramsOf(e))) u[k] = uniform(v)
       return u
     })
-    if (this.effects.length === 0) return
+    if (!this.active) return
     this.rebuilds++
     this.scenePass = pass(this.scene, this.camera)
-    const out = buildPostGraph(this.scenePass, this.effects, this.uniforms)
-    this.pipeline = new RenderPipeline(this.renderer, out)
+    const color = buildPostGraph(this.scenePass, this.effects, this.uniforms)
+    if (this.outline) {
+      // Ink goes over the output-transformed (sRGB) image like the reference, then FXAA smooths the lines.
+      this.idPass = createOutlineIdPass(this.scene, this.camera)
+      const out = fxaa(outlineComposite(renderOutput(color), this.idPass, this.outlineUniforms))
+      this.pipeline = new RenderPipeline(this.renderer, out)
+      this.pipeline.outputColorTransform = false
+    } else {
+      this.pipeline = new RenderPipeline(this.renderer, color)
+    }
   }
 }

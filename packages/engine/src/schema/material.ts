@@ -3,7 +3,7 @@ import { GRAPH_NODES } from '../shaders/graph/nodes.js'
 import { ID_PATTERN, vec2Schema } from './common.js'
 
 /** Built-in TSL shader presets. Their parameters are defined in `shaders/params.ts`. */
-export const SHADER_PRESETS = ['pbr', 'toon', 'pixel', 'matcap', 'clay', 'glass'] as const
+export const SHADER_PRESETS = ['pbr', 'toon', 'pixel', 'matcap', 'clay', 'glass', 'illustration', 'plush'] as const
 export type ShaderPreset = (typeof SHADER_PRESETS)[number]
 
 /**

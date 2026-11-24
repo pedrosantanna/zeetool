@@ -1,4 +1,5 @@
-import { type Material, Mesh, type Object3D, SkinnedMesh, type Texture } from 'three'
+import { Color, type Material, Mesh, type Object3D, SkinnedMesh, type Texture } from 'three'
+import type { NodeMaterial } from 'three/webgpu'
 import { isGraphMaterial, type MaterialSpec } from '../schema/material.js'
 import {
   createMaterial,
@@ -10,7 +11,13 @@ import {
   materialKey,
   ShaderModuleError,
 } from '../shaders/createMaterial.js'
-import type { ParamDef } from '../shaders/params.js'
+import type { LookUniforms } from '../shaders/lookUniforms.js'
+import { PRESET_PARAMS, type ParamDef, resolveParams } from '../shaders/params.js'
+import { buildIllustration } from '../shaders/presets/illustration.js'
+import { buildPlush } from '../shaders/presets/plush.js'
+
+/** Look styles that restyle a mesh's own materials (`materials: []`) from their base color. */
+export type OwnStyle = 'illustration' | 'plush'
 
 /** Name of the child meshes that carry extra hull passes (toon outline). */
 export const SHELL_NAME = '__zee_shell'
@@ -24,6 +31,8 @@ export interface MaterialBinderOptions {
   loadTexture?: (url: string) => Promise<Texture>
   /** Test seam; defaults to `createMaterial`. */
   create?: typeof createMaterial
+  /** Shared look uniforms passed to every material build (the Stage's). */
+  look?: LookUniforms
 }
 
 interface Current {
@@ -63,6 +72,11 @@ export class MaterialBinder {
   private moduleVersion = 0
   private disposed = false
   private readonly create: typeof createMaterial
+  /** True while `materials: []` is applied (meshes show their own materials, possibly restyled). */
+  private onOwn = false
+  private ownStyle: OwnStyle | null = null
+  /** Restyled own materials by `style|color|side`, shared by meshes of the same color. */
+  private readonly styled = new Map<string, NodeMaterial>()
 
   constructor(private readonly opts: MaterialBinderOptions) {
     this.create = opts.create ?? createMaterial
@@ -84,6 +98,20 @@ export class MaterialBinder {
     this.restoreOriginals()
     this.originals.clear()
     this.root = null
+    this.disposeStyled()
+  }
+
+  /**
+   * Look style for the meshes' own materials: with `materials: []`, every mesh gets an illustration or
+   * plush material built from its own material's base color (and side); `null` shows the originals.
+   */
+  setOwnStyle(style: OwnStyle | null): void {
+    if (style === this.ownStyle) return
+    this.ownStyle = style
+    const stale = [...this.styled.values()]
+    this.styled.clear()
+    if (this.onOwn) this.assignOwn()
+    for (const m of stale) m.dispose()
   }
 
   currentModuleParams(): ParamDef[] | null {
@@ -98,7 +126,8 @@ export class MaterialBinder {
     if (opts.moduleVersion !== undefined) this.moduleVersion = opts.moduleVersion
     const version = this.moduleVersion
     if (materials.length === 0) {
-      this.restoreOriginals()
+      this.onOwn = true
+      this.assignOwn()
       this.disposeCurrent()
       return { warnings: [], error: null }
     }
@@ -182,10 +211,48 @@ export class MaterialBinder {
       builtinBaseUrl: this.opts.builtinBaseUrl,
       moduleVersion,
       ...(this.opts.loadTexture ? { loadTexture: this.opts.loadTexture } : {}),
+      ...(this.opts.look ? { look: this.opts.look } : {}),
     })
   }
 
+  /** Own materials on every mesh: the originals, or their restyled versions when an own style is set. */
+  private assignOwn(): void {
+    const style = this.ownStyle
+    for (const [mesh, material] of this.originals) {
+      removeShells(mesh)
+      mesh.material = style ? this.styledFor(style, Array.isArray(material) ? material[0] : material) : material
+    }
+    this.assignedTo = null
+  }
+
+  private styledFor(style: OwnStyle, source: Material | undefined): NodeMaterial | Material {
+    if (!source) return source as unknown as Material
+    const raw = (source as { color?: unknown }).color
+    const hex = raw instanceof Color ? `#${raw.getHexString()}` : '#bfbfbf'
+    const key = `${style}|${hex}|${source.side}`
+    let m = this.styled.get(key)
+    if (!m) {
+      const values = resolveParams(PRESET_PARAMS[style], { color: hex }).values
+      const ctx = this.context(this.moduleVersion)
+      // Both builders are synchronous (no textures).
+      const parts = (style === 'illustration' ? buildIllustration : buildPlush)(values, ctx) as { material: NodeMaterial }
+      m = parts.material
+      m.side = source.side
+      m.name = source.name
+      m.userData.zeePreset = style
+      m.userData.zeeParams = { ...values }
+      this.styled.set(key, m)
+    }
+    return m
+  }
+
+  private disposeStyled(): void {
+    for (const m of this.styled.values()) m.dispose()
+    this.styled.clear()
+  }
+
   private swap(next: Current): void {
+    this.onOwn = false
     const old = this.current
     this.current = next
     this.assign(next.build)
@@ -195,6 +262,7 @@ export class MaterialBinder {
   private assign(build: MaterialBuild): void {
     const root = this.root
     if (!root) return
+    this.onOwn = false
     for (const mesh of this.originals.keys()) {
       removeShells(mesh)
       mesh.material = build.material
