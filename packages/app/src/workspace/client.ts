@@ -52,6 +52,20 @@ export async function saveObject(path: string, file: ObjectFile): Promise<void> 
   if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
 }
 
+/** Raw text of a workspace file; `null` when it does not exist. */
+export async function fetchText(path: string): Promise<string | null> {
+  const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`)
+  return res.text()
+}
+
+/** PUT text as is (the server validates and canonicalizes object files). */
+export async function saveText(path: string, text: string): Promise<void> {
+  const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`, { method: 'PUT', body: text })
+  if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
+}
+
 /** URL of a file referenced (relative) from an object file, e.g. its glb. */
 export function assetUrl(objectPath: string, rel: string): string {
   const segments = objectPath.split('/').slice(0, -1)

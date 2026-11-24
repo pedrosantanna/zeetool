@@ -13,17 +13,20 @@ export interface DrawerProps {
   sections: DrawerSection[]
   /** shown when `sections` is empty */
   emptyMessage?: string
+  /** optional strip pinned above the sections (undo/redo) */
+  header?: ReactNode
 }
 
 export const DRAWER_WIDTH = 320
 
-export function Drawer({ sections, emptyMessage = 'Select an object to see its properties.' }: DrawerProps) {
+export function Drawer({ sections, emptyMessage = 'Select an object to see its properties.', header }: DrawerProps) {
   return (
     <aside
       aria-label="Properties"
       style={{ width: DRAWER_WIDTH }}
       className="flex h-full shrink-0 flex-col border-l border-border bg-panel"
     >
+      {header}
       {sections.length === 0 ? (
         <p className="m-auto max-w-56 px-4 text-center text-muted">{emptyMessage}</p>
       ) : (

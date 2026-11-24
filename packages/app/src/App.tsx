@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { SchemaError, type ObjectFile, type ObjectIndexEntry, type WorkspaceEvent } from '@zee-tool/engine'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Tooltip } from '@base-ui/react/tooltip'
+import { SchemaError, parseObjectFile, serializeObjectFile, type ObjectFile, type ObjectIndexEntry, type WorkspaceEvent } from '@zee-tool/engine'
 import type { CameraPreset, Stage } from '@zee-tool/engine/stage'
-import { NotFoundError, fetchIndex, fetchObject, saveObject, subscribe } from './workspace/client'
+import { NotFoundError, fetchIndex, fetchObject, fetchText, saveObject, saveText, subscribe } from './workspace/client'
 import { TabsProvider, basenameOf, useTabs, type ObjectState } from './state/tabs'
+import { History, type HistoryResult } from './state/history'
 import { isTypingTarget } from './keyboard'
 import { Inventory, INVENTORY_WIDTH, type Connection } from './components/Inventory'
 import { TabStrip, type TabStripItem } from './components/TabStrip'
@@ -29,6 +31,50 @@ function sameTransform(a: Transform, b: Transform): boolean {
   return (['position', 'rotation', 'scale'] as const).every((g) => a[g].every((v, i) => v === b[g][i]))
 }
 
+const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
+
+function HistoryButtons({ history, onUndo, onRedo }: { history: History; onUndo(): void; onRedo(): void }) {
+  useSyncExternalStore(history.subscribe, history.getVersion)
+  const undoLabel = `Undo${history.nextUndo ? ` ${history.nextUndo.label}` : ''} (${IS_MAC ? '⌘Z' : 'Ctrl+Z'})`
+  const redoLabel = `Redo${history.nextRedo ? ` ${history.nextRedo.label}` : ''} (${IS_MAC ? '⇧⌘Z' : 'Ctrl+Y'})`
+  const button =
+    'grid size-6 place-items-center rounded-sm text-foreground hover:bg-panel-raised disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-accent'
+  const icon = (d: string) => (
+    <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  )
+  return (
+    <Tooltip.Provider delay={500}>
+      <div className="flex shrink-0 items-center gap-0.5 border-b border-border px-2 py-1">
+        {[
+          { id: 'undo', label: undoLabel, enabled: history.canUndo, click: onUndo, d: 'M6 3 3 6l3 3M3 6h6a4 4 0 0 1 0 8H7' },
+          { id: 'redo', label: redoLabel, enabled: history.canRedo, click: onRedo, d: 'm10 3 3 3-3 3M13 6H7a4 4 0 0 0 0 8h2' },
+        ].map((b) => (
+          <Tooltip.Root key={b.id}>
+            <Tooltip.Trigger
+              data-testid={b.id}
+              aria-label={b.label}
+              disabled={!b.enabled}
+              onClick={b.click}
+              className={button}
+            >
+              {icon(b.d)}
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Positioner side="bottom" sideOffset={6}>
+                <Tooltip.Popup className="rounded-sm bg-panel-raised px-2 py-1 text-[11px] text-foreground shadow-lg ring-1 ring-border">
+                  {b.label}
+                </Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+        ))}
+      </div>
+    </Tooltip.Provider>
+  )
+}
+
 function Shell() {
   const { state, dispatch } = useTabs()
   const stateRef = useRef(state)
@@ -47,6 +93,10 @@ function Shell() {
   const gestures = useRef(new Set<string>())
   /** last transform this app saved per path, to tell our own write's echo from an outside edit */
   const lastSaved = useRef(new Map<string, Transform>())
+  const history = useRef<History | null>(null)
+  history.current ??= new History({ read: fetchText, write: saveText })
+  const [notice, setNotice] = useState<string | null>(null)
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const refreshIndex = useCallback(async () => {
     try {
@@ -131,9 +181,51 @@ function Shell() {
     dispatch({ type: 'set-projection', path: active.path, projection })
   }, [dispatch])
 
-  // Document-level viewport shortcuts (Cmd/Ctrl+W lives in TabStrip; Cmd/Ctrl+Z is reserved for Task 1.9).
+  const runHistory = useCallback(
+    async (kind: 'undo' | 'redo') => {
+      const h = history.current!
+      let result: HistoryResult
+      try {
+        result = await (kind === 'undo' ? h.undo() : h.redo())
+      } catch {
+        return
+      }
+      if (result.status === 'skipped') {
+        const name = basenameOf(result.entry.path)
+        setNotice(`${kind === 'undo' ? 'Undo' : 'Redo'} skipped: ${name} changed outside Zee Tool`)
+        clearTimeout(noticeTimer.current)
+        noticeTimer.current = setTimeout(() => setNotice(null), 4000)
+      } else if (result.status === 'applied') {
+        const { path } = result.entry
+        const text = kind === 'undo' ? result.entry.before : result.entry.after
+        try {
+          lastSaved.current.set(path, parseObjectFile(JSON.parse(text), path).transform)
+        } catch {
+          lastSaved.current.delete(path)
+        }
+        setExternalChange((m) => ({ ...m, [path]: (m[path] ?? 0) + 1 }))
+        if (stateRef.current.tabs.some((t) => t.path === path)) void loadObject(path)
+      }
+    },
+    [loadObject],
+  )
+  useEffect(() => () => clearTimeout(noticeTimer.current), [])
+
+  // Document-level shortcuts (Cmd/Ctrl+W lives in TabStrip).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isTypingTarget(e.target)) return
+      const key = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && key === 'z') {
+        e.preventDefault()
+        void runHistory(e.shiftKey ? 'redo' : 'undo')
+        return
+      }
+      if (e.ctrlKey && !e.metaKey && key === 'y') {
+        e.preventDefault()
+        void runHistory('redo')
+        return
+      }
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
       const presetIndex = e.key.length === 1 ? '1234567'.indexOf(e.key) : -1
       if (presetIndex >= 0) {
@@ -146,22 +238,38 @@ function Shell() {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [cameraPreset, toggleProjection])
+  }, [cameraPreset, toggleProjection, runHistory])
+
+  /** Save an object file and record the edit in the undo history. */
+  const commitObject = useCallback(
+    (path: string, next: ObjectFile, label: string) => {
+      const tab = stateRef.current.tabs.find((t) => t.path === path)
+      if (tab?.object.status === 'ready') {
+        history.current!.push({
+          path,
+          label,
+          before: serializeObjectFile(tab.object.file),
+          after: serializeObjectFile(next),
+        })
+      }
+      dispatch({ type: 'set-object', path, object: { status: 'ready', file: next } })
+      lastSaved.current.set(path, next.transform)
+      setSaveErrors(({ [path]: _, ...rest }) => rest)
+      saveObject(path, next).catch((err: unknown) => {
+        setSaveErrors((m) => ({ ...m, [path]: err instanceof Error ? err.message : String(err) }))
+      })
+    },
+    [dispatch],
+  )
 
   const commitTransform = useCallback(
     (path: string, transform: Transform, base?: ObjectFile) => {
       const tab = stateRef.current.tabs.find((t) => t.path === path)
       const current = base ?? (tab?.object.status === 'ready' ? tab.object.file : null)
       if (!current) return
-      const file: ObjectFile = { ...current, transform }
-      dispatch({ type: 'set-object', path, object: { status: 'ready', file } })
-      lastSaved.current.set(path, transform)
-      setSaveErrors(({ [path]: _, ...rest }) => rest)
-      saveObject(path, file).catch((err: unknown) => {
-        setSaveErrors((m) => ({ ...m, [path]: err instanceof Error ? err.message : String(err) }))
-      })
+      commitObject(path, { ...current, transform }, 'transform')
     },
-    [dispatch],
+    [commitObject],
   )
 
   // The file changed on disk during a gesture: re-read it and show the disk values (disk wins).
@@ -267,6 +375,20 @@ function Shell() {
         />
       </main>
       <Drawer
+        header={
+          <>
+            <HistoryButtons
+              history={history.current}
+              onUndo={() => void runHistory('undo')}
+              onRedo={() => void runHistory('redo')}
+            />
+            {notice && (
+              <p role="status" data-testid="history-notice" className="border-b border-border px-3 py-1.5 text-[11px] text-muted">
+                {notice}
+              </p>
+            )}
+          </>
+        }
         sections={sections}
         emptyMessage={
           activeTab?.object.status === 'error'
