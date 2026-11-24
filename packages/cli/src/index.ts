@@ -43,6 +43,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
       scene: { type: 'boolean' },
       time: { type: 'string' },
       browser: { type: 'string' },
+      'max-tris': { type: 'string' },
+      'max-texture': { type: 'string' },
+      json: { type: 'boolean' },
     },
   })
   const cmd = positionals[0]
@@ -70,6 +73,9 @@ Options:
   --browser <name>    chromium|chrome, default chromium; chrome uses Google Chrome (render)
   --camera <name>     front|back|left|right|top|bottom|iso (render)
   --software          Use software (SwiftShader) rendering (render)
+  --max-tris <n>      Triangle budget per object, default 500000 (validate)
+  --max-texture <n>   Maximum texture side in px, default 4096 (validate)
+  --json              Print {ok, problems, objects, scenes} as JSON (validate)
   --open              Open the browser (dev)
   --force             Overwrite an existing zee/ (init)
   --eject             Reserved for a later phase (init)
@@ -107,10 +113,25 @@ export async function main(argv: string[]): Promise<number> {
       return 0
     }
     if (command === 'validate') {
+      const limits: { maxTris?: number; maxTexture?: number } = {}
+      for (const [flag, key] of [['max-tris', 'maxTris'], ['max-texture', 'maxTexture']] as const) {
+        const raw = options[flag]
+        if (raw === undefined) continue
+        if (typeof raw !== 'string' || !/^\d+$/.test(raw) || Number(raw) < 1) {
+          console.error(`Invalid --${flag} "${String(raw)}": expected a positive integer`)
+          return 2
+        }
+        limits[key] = Number(raw)
+      }
       const result = await runValidate({
         cwd: process.cwd(),
         workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
+        ...limits,
       })
+      if (options.json === true) {
+        console.log(JSON.stringify({ ok: result.ok, problems: result.problems, objects: result.objects, scenes: result.scenes }))
+        return result.ok ? 0 : 2
+      }
       for (const p of result.problems) console.error(`${p.path}: ${p.message}`)
       if (!result.ok) return 2
       console.log(`OK: ${result.objects} objects, ${result.scenes} scenes`)

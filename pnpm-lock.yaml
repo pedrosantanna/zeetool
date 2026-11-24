@@ -87,6 +87,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@gltf-transform/core':
+        specifier: ^4.5.1
+        version: 4.5.1
       '@zee-tool/app':
         specifier: workspace:*
         version: link:../app

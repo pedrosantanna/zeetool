@@ -23,6 +23,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
     "@zee-tool/app": "workspace:*",
     "@zee-tool/engine": "workspace:*",
     "chokidar": "^6.0.0",

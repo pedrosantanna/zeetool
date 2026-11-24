@@ -1,13 +1,26 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { parseObjectFile, parseSceneFile } from '@zee-tool/engine'
+import { isModuleMaterial, parseObjectFile, parseSceneFile } from '@zee-tool/engine'
 import type { WorkspacePaths } from '@zee-tool/engine'
+import {
+  DEFAULT_MAX_TEXTURE,
+  DEFAULT_MAX_TRIANGLES,
+  countBuiltTriangles,
+  hasModuleImports,
+  imageSize,
+  isTextureParam,
+  readGlbStats,
+} from '../budgets.js'
 import { buildIndex, resolveWorkspace } from '../workspace/paths.js'
 
 export interface ValidateOptions {
   cwd: string
   /** Workspace folder path or an already resolved workspace. */
   workspace?: string | WorkspacePaths
+  /** Triangle budget per object (default 500000). */
+  maxTris?: number
+  /** Maximum texture side in pixels (default 4096). */
+  maxTexture?: number
 }
 
 export interface ValidateProblem {
@@ -32,6 +45,8 @@ export async function runValidate(opts: ValidateOptions): Promise<ValidateResult
       : resolveWorkspace(opts.cwd, opts.workspace)
   const index = await buildIndex(ws)
   const problems: ValidateProblem[] = []
+  const maxTris = opts.maxTris ?? DEFAULT_MAX_TRIANGLES
+  const maxTexture = opts.maxTexture ?? DEFAULT_MAX_TEXTURE
   for (const entry of index.objects) {
     if (entry.error !== null) {
       problems.push({ path: entry.path, message: entry.error })
@@ -39,8 +54,44 @@ export async function runValidate(opts: ValidateOptions): Promise<ValidateResult
     }
     const file = path.join(ws.root, entry.path)
     const parsed = parseObjectFile(JSON.parse(fs.readFileSync(file, 'utf8')), entry.path)
-    if (parsed.mesh.kind === 'glb' && !fs.existsSync(path.resolve(path.dirname(file), parsed.mesh.src))) {
-      problems.push({ path: entry.path, message: `missing file: ${parsed.mesh.src}` })
+    const dir = path.dirname(file)
+    const addProblem = (message: string) => problems.push({ path: entry.path, message })
+    const checkSize = (label: string, size: { width: number; height: number } | null) => {
+      if (size && (size.width > maxTexture || size.height > maxTexture)) {
+        addProblem(`texture ${label} is ${size.width}\u00d7${size.height} (max ${maxTexture})`)
+      }
+    }
+    try {
+      let triangles = 0
+      if (parsed.mesh.kind === 'glb') {
+        const glb = path.resolve(dir, parsed.mesh.src)
+        if (!fs.existsSync(glb)) addProblem(`missing file: ${parsed.mesh.src}`)
+        else {
+          const stats = await readGlbStats(glb)
+          triangles = stats.triangles
+          for (const image of stats.images) checkSize(`${parsed.mesh.src}#${image.name}`, image.size)
+        }
+      } else {
+        triangles = await countBuiltTriangles(parsed.mesh)
+      }
+      if (triangles > maxTris) addProblem(`over budget: ${triangles} triangles (max ${maxTris})`)
+    } catch (err) {
+      addProblem(`cannot read mesh: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    for (const material of parsed.materials) {
+      if (isModuleMaterial(material)) {
+        const mod = path.resolve(dir, material.module)
+        if (!fs.existsSync(mod)) addProblem(`module ${material.module} not found`)
+        else if (hasModuleImports(fs.readFileSync(mod, 'utf8'))) {
+          addProblem(`module ${material.module} must not import other modules`)
+        }
+      }
+      for (const value of Object.values(material.params)) {
+        if (!isTextureParam(value)) continue
+        const tex = path.resolve(dir, value)
+        if (!fs.existsSync(tex)) addProblem(`missing file: ${value}`)
+        else checkSize(value, imageSize(fs.readFileSync(tex)))
+      }
     }
   }
   for (const entry of index.scenes) {
