@@ -59,6 +59,8 @@ export interface MaterialReport {
   error: string | null
   /** Graph materials: the node the error belongs to, when there is one. */
   errorNodeId?: string
+  /** Rig and animation problems of the object (e.g. `No humanoid bone map: …`), set by the Stage when there are any (RF4). */
+  problems?: string[]
 }
 
 /** What a preset builder returns; `createMaterial` adds param resolution around it. */

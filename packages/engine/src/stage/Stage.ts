@@ -1,6 +1,8 @@
 import {
+  type AnimationClip,
   BoxGeometry,
   Box3,
+  type BufferGeometry,
   Color,
   DirectionalLight,
   GridHelper,
@@ -44,7 +46,9 @@ import { ZEE_HTTP_PREFIX } from '../workspace/protocol.js'
 import { CAMERA_PRESETS, type CameraPreset, type Projection } from './cameraPresets.js'
 import { type Backend, createRenderer } from './createRenderer.js'
 import { FrameStats } from './FrameStats.js'
+import { type AnimationInfo, deformMeshes, disposeOriginals, instanceAnimation, RigPlayer } from './animationTime.js'
 import { loadMesh } from './loadMesh.js'
+import { loadRig } from './rigLoader.js'
 import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
 import {
   animatedState,
@@ -142,6 +146,41 @@ function placeholderBox(): Mesh {
   return mesh
 }
 
+/** Puts `problems` on a report only when there are any (RF4). */
+function withProblems<T extends MaterialReport>(report: T, problems: string[]): T {
+  return problems.length > 0 ? { ...report, problems } : report
+}
+
+/**
+ * The clip player for a loaded object (`loadRig`), or null when the object has neither a rig nor
+ * animations. Rig problems come back for the report; loops on an object without a rig are reported too.
+ */
+async function buildPlayer(file: ObjectFile, root: Object3D): Promise<{ player: RigPlayer | null; problems: string[] }> {
+  if (!file.rig && file.animations.length === 0) return { player: null, problems: [] }
+  const glbClips: unknown = root.userData.zeeClips
+  const rig = await loadRig(file, root, Array.isArray(glbClips) ? (glbClips as AnimationClip[]) : [])
+  const problems = [...rig.problems]
+  if (!file.rig) {
+    for (const a of file.animations) if (a.source.kind === 'loop') problems.push(`Animation "${a.id}": loops need a rig`)
+  }
+  return { player: new RigPlayer(rig.root, rig.clips, file.animations), problems }
+}
+
+/** Object-mode runtime state of the loaded object: what `setObject` can reuse when only deformers, rig or animations change. */
+interface ObjectRuntime {
+  /** JSON of the mesh source the object was loaded from. */
+  meshKey: string
+  baseUrl: string
+  /** JSON of `[rig, animations]` the player was built from. */
+  rigKey: string
+  player: RigPlayer | null
+  problems: string[]
+  /** mesh → original geometry, for meshes the deformers replaced. */
+  originals: Map<Mesh, BufferGeometry>
+  /** The file's `activeAnimation` last applied. */
+  fileActive: string | null
+}
+
 /** One scene instance: `root` (instance transform) > `inner` (object file transform) > `content` (mesh or placeholder). */
 interface InstanceEntry {
   id: string
@@ -157,6 +196,16 @@ interface InstanceEntry {
   objectMaterials: MaterialSpec[]
   error: string | null
   warnings: string[]
+  /** Clip player on `content`; null without rig/animations or for a placeholder. */
+  player: RigPlayer | null
+  /** Rig problems of the object (RF4). */
+  problems: string[]
+  /** The object's `activeAnimation`, played when the instance has no `animation` field. */
+  activeAnimation: string | null
+  /** The object's animation ids, to report an instance `animation` that names none of them. */
+  animationIds: string[]
+  /** mesh → original geometry, for meshes the object's deformers replaced. */
+  originals: Map<Mesh, BufferGeometry>
 }
 
 interface PreparedInstance {
@@ -192,6 +241,11 @@ export class Stage {
   private readonly defaultBackground: Color
   private readonly builtinBaseUrl: string
   private object: Object3D | null = null
+  private objectRuntime: ObjectRuntime | null = null
+  /** Object-mode animation clock (seconds); advanced by real time only while `animPlaying`. */
+  private animClock = 0
+  private animPlaying = false
+  private lastAnimTick: number | null = null
   private readonly materials: MaterialBinder
   private loadToken = 0
   private width: number
@@ -323,30 +377,83 @@ export class Stage {
   // -------------------------------------------------------------------------------------------
 
   /**
-   * Loads the mesh, applies the transform and the materials. Rejects with `MeshLoadError` when the mesh
-   * cannot load; material problems never reject, they come back in the report. Leaves scene mode.
+   * Loads the mesh, applies the deformers (non-skinned meshes), builds the rig and clip player, applies
+   * the transform and the materials, and plays `activeAnimation` in a loop. Rejects with `MeshLoadError`
+   * when the mesh cannot load; material and rig problems never reject, they come back in the report
+   * (`problems` for the rig, RF4). Called again with the same non-GLB mesh source and base URL, the loaded
+   * mesh is kept: deformers are re-applied from the original geometry, the player is rebuilt only when
+   * the rig or animations changed, and the view is not re-framed. Leaves scene mode.
    */
   async setObject(file: ObjectFile, baseUrl: string): Promise<MaterialReport> {
     const token = ++this.loadToken
     this.sceneToken++ // supersedes an unfinished setScene
+    const meshKey = JSON.stringify(file.mesh)
+    const rt = this.objectRuntime
+    if (this.modeValue === 'object' && this.object && rt && file.mesh.kind !== 'glb' && rt.meshKey === meshKey && rt.baseUrl === baseUrl) {
+      return this.updateObject(file, this.object, rt, token)
+    }
     const next = await loadMesh(file.mesh, baseUrl)
     if (token !== this.loadToken || this.disposed) {
       disposeObject(next)
       return { warnings: [], error: null }
     }
-    if (this.modeValue === 'scene') this.clearScene()
-    if (this.object) {
-      this.materials.detach()
-      this.scene.remove(this.object)
-      disposeObject(this.object)
+    const originals = new Map<Mesh, BufferGeometry>()
+    const deformWarnings = deformMeshes(next, file.deformers, originals)
+    const { player, problems } = await buildPlayer(file, next)
+    if (token !== this.loadToken || this.disposed) {
+      player?.dispose()
+      disposeObject(next)
+      disposeOriginals(originals)
+      return { warnings: [], error: null }
     }
+    if (this.modeValue === 'scene') this.clearScene()
+    this.disposeCurrentObject()
     this.object = next
+    this.objectRuntime = {
+      meshKey,
+      baseUrl,
+      rigKey: JSON.stringify([file.rig, file.animations]),
+      player,
+      problems,
+      originals,
+      fileActive: file.activeAnimation,
+    }
     this.materials.attach(next, baseUrl)
     this.scene.add(next)
     this.applyTransform(file.transform)
+    this.startObjectAnimation(file.activeAnimation)
     this.frameObject()
     const report = await this.applyMaterials(file.materials)
-    return { warnings: [...meshWarnings(next), ...report.warnings], error: report.error }
+    return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings], error: report.error }, problems)
+  }
+
+  /**
+   * Object mode: plays animation `id` from 0 in a loop (`null` stops and returns to the rest pose). An id
+   * without a clip also goes to the rest pose. Ignored in scene mode, where the timeline poses instances.
+   */
+  playAnimation(id: string | null): void {
+    if (this.modeValue !== 'object') return
+    this.startObjectAnimation(id)
+  }
+
+  /** Object mode: poses the current animation at clock time `t` (seconds; deterministic, for exports and scrubbing). */
+  setAnimationTime(t: number): void {
+    if (this.modeValue !== 'object') return
+    this.animClock = Number.isFinite(t) ? t : 0
+    this.lastAnimTick = null
+    const player = this.objectRuntime?.player
+    if (player) player.pose(this.animClock)
+  }
+
+  /** Object mode: the playable animations, `duration` in clock seconds (clip length ÷ speed). Empty in scene mode. */
+  get animations(): AnimationInfo[] {
+    if (this.modeValue !== 'object') return []
+    return this.objectRuntime?.player?.animations ?? []
+  }
+
+  /** Object mode: true while an animation plays in the render loop. */
+  get animationPlaying(): boolean {
+    return this.modeValue === 'object' && this.animPlaying
   }
 
   /**
@@ -369,6 +476,85 @@ export class Stage {
     if (!obj) return
     setTransform(obj, t)
     obj.updateMatrixWorld(true)
+  }
+
+  /** `setObject` with the mesh already loaded: deformers, rig/player, active animation, transform, materials. */
+  private async updateObject(file: ObjectFile, obj: Object3D, rt: ObjectRuntime, token: number): Promise<MaterialReport> {
+    const deformWarnings = deformMeshes(obj, file.deformers, rt.originals)
+    const rigKey = JSON.stringify([file.rig, file.animations])
+    if (rigKey !== rt.rigKey) {
+      const prevActive = rt.player?.active ?? null
+      // Back to the rest pose first: loadRig reads GLB rest rotations from the bones.
+      rt.player?.dispose()
+      rt.player = null
+      rt.rigKey = ''
+      const { player, problems } = await buildPlayer(file, obj)
+      if (token !== this.loadToken || this.disposed || this.objectRuntime !== rt) {
+        player?.dispose()
+        return { warnings: [], error: null }
+      }
+      rt.player = player
+      rt.problems = problems
+      rt.rigKey = rigKey
+      if (player && prevActive !== null && player.has(prevActive) && file.activeAnimation === rt.fileActive) {
+        player.select(prevActive) // same animation: the clock and playing state carry on
+        player.pose(this.animClock)
+      } else this.startObjectAnimation(file.activeAnimation)
+    } else if (file.activeAnimation !== rt.fileActive) {
+      this.startObjectAnimation(file.activeAnimation)
+    }
+    rt.fileActive = file.activeAnimation
+    this.applyTransform(file.transform)
+    const report = await this.applyMaterials(file.materials)
+    return withProblems({ warnings: [...meshWarnings(obj), ...deformWarnings, ...report.warnings], error: report.error }, rt.problems)
+  }
+
+  private startObjectAnimation(id: string | null): void {
+    const player = this.objectRuntime?.player ?? null
+    this.animClock = 0
+    this.lastAnimTick = null
+    if (!player) {
+      this.animPlaying = false
+      return
+    }
+    const ok = player.select(id)
+    this.animPlaying = ok && id !== null
+    player.pose(0)
+  }
+
+  /** Object mode loop: advances the animation clock by real elapsed seconds, wrapping at the clip length. */
+  private advanceAnimation(now: number): void {
+    if (!this.animPlaying) {
+      this.lastAnimTick = null
+      return
+    }
+    const last = this.lastAnimTick
+    this.lastAnimTick = now
+    const player = this.objectRuntime?.player
+    const id = player?.active ?? null
+    if (!player || id === null || last === null) return
+    const length = player.length(id)
+    let t = this.animClock + (now - last) / 1000
+    if (length > 0 && t >= length) t %= length
+    this.animClock = t
+    player.pose(t)
+  }
+
+  /** Removes and disposes the object-mode object with its player and kept geometries. */
+  private disposeCurrentObject(): void {
+    const rt = this.objectRuntime
+    this.objectRuntime = null
+    this.animPlaying = false
+    this.lastAnimTick = null
+    this.animClock = 0
+    rt?.player?.dispose()
+    if (this.object) {
+      this.materials.detach()
+      this.scene.remove(this.object)
+      disposeObject(this.object)
+      this.object = null
+    }
+    if (rt) disposeOriginals(rt.originals)
   }
 
   // -------------------------------------------------------------------------------------------
@@ -581,6 +767,7 @@ export class Stage {
     this.running = true
     this.lastFrame = null
     this.lastTick = null
+    this.lastAnimTick = null
     this.rafId = globalThis.requestAnimationFrame(this.frame)
   }
 
@@ -590,6 +777,7 @@ export class Stage {
     this.rafId = null
     this.lastFrame = null
     this.lastTick = null
+    this.lastAnimTick = null
   }
 
   /** Draws one frame into the canvas synchronously, through the post pipeline when effects are active. */
@@ -637,13 +825,9 @@ export class Stage {
     this.gizmo.dispose()
     this.scene.remove(this.gizmoHelper)
     this.controls.dispose()
+    this.disposeCurrentObject()
     this.materials.dispose()
     this.post.dispose()
-    if (this.object) {
-      this.scene.remove(this.object)
-      disposeObject(this.object)
-      this.object = null
-    }
     for (const h of this.helpers) {
       this.scene.remove(h)
       if (h instanceof GridHelper) h.dispose()
@@ -661,6 +845,7 @@ export class Stage {
     if (this.lastFrame !== null) this.stats.push(now - this.lastFrame)
     this.lastFrame = now
     if (this.isPlaying) this.advance(now)
+    if (this.modeValue === 'object') this.advanceAnimation(now)
     this.controls.update()
     this.renderFrame()
     if (this.running) this.rafId = globalThis.requestAnimationFrame(this.frame)
@@ -762,7 +947,13 @@ export class Stage {
       const materials = inst.materials ?? objectFile.materials
       if (prev && prev.binder && prev.path === path && prev.text === text) {
         const report = await prev.binder.apply(materials)
-        return { inst, entry: prev, reused: true, report: { warnings: [...prev.warnings, ...report.warnings], error: report.error } }
+        const problems = [...prev.problems, ...instanceAnimationProblems(inst, prev)]
+        return {
+          inst,
+          entry: prev,
+          reused: true,
+          report: withProblems({ warnings: [...prev.warnings, ...report.warnings], error: report.error }, problems),
+        }
       }
       const baseUrl = deps.objectBaseUrl(path)
       let content: Object3D | null = null
@@ -775,14 +966,27 @@ export class Stage {
         const entry = this.makeEntry(inst.id, path, content)
         entry.text = text
         entry.objectMaterials = objectFile.materials
-        entry.warnings = meshWarnings(content)
+        entry.warnings = [...meshWarnings(content), ...deformMeshes(content, objectFile.deformers, entry.originals)]
+        const { player, problems } = await buildPlayer(objectFile, content)
+        entry.player = player
+        entry.problems = problems
+        entry.activeAnimation = objectFile.activeAnimation
+        entry.animationIds = objectFile.animations.map((a) => a.id)
         setTransform(entry.inner, objectFile.transform)
         enableShadows(content)
         const binder = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl })
         binder.attach(content, baseUrl)
         entry.binder = binder
         const report = await binder.apply(materials)
-        return { inst, entry, reused: false, report: { warnings: [...entry.warnings, ...report.warnings], error: report.error } }
+        return {
+          inst,
+          entry,
+          reused: false,
+          report: withProblems(
+            { warnings: [...entry.warnings, ...report.warnings], error: report.error },
+            [...problems, ...instanceAnimationProblems(inst, entry)],
+          ),
+        }
       }
     }
 
@@ -801,7 +1005,23 @@ export class Stage {
     inner.name = '__zee_object_transform'
     root.add(inner)
     inner.add(content)
-    return { id, path, root, inner, content, binder: null, text: null, objectMaterials: [], error: null, warnings: [] }
+    return {
+      id,
+      path,
+      root,
+      inner,
+      content,
+      binder: null,
+      text: null,
+      objectMaterials: [],
+      error: null,
+      warnings: [],
+      player: null,
+      problems: [],
+      activeAnimation: null,
+      animationIds: [],
+      originals: new Map(),
+    }
   }
 
   private disposeEntry(e: InstanceEntry): void {
@@ -810,8 +1030,11 @@ export class Stage {
       this.gizmoHelper.visible = false
     }
     e.binder?.dispose()
+    e.player?.dispose()
+    e.player = null
     e.root.removeFromParent()
     disposeObject(e.content)
+    disposeOriginals(e.originals)
   }
 
   private async prepareEnvironment(spec: SceneEnvironment, scenePath: string, deps: SceneDeps): Promise<PreparedEnvironment> {
@@ -856,12 +1079,7 @@ export class Stage {
   }
 
   private enterSceneMode(): void {
-    if (this.object) {
-      this.materials.detach()
-      this.scene.remove(this.object)
-      disposeObject(this.object)
-      this.object = null
-    }
+    this.disposeCurrentObject()
     for (const l of this.defaultLights) l.visible = false
     this.modeValue = 'scene'
   }
@@ -943,6 +1161,16 @@ export class Stage {
       if (!e) continue
       setTransform(e.root, t)
       e.root.updateMatrixWorld(true)
+    }
+    // Characters: every instance clip is posed from the scene time (pure function of t, RF5).
+    for (const inst of file.instances) {
+      const e = this.instances.get(inst.id)
+      const player = e?.player
+      if (!e || !player) continue
+      const a = instanceAnimation(inst.animation, e)
+      const id = a && player.has(a.id) ? a.id : null
+      player.select(id)
+      if (a && id !== null) player.pose(this.timeValue, a.offset, a.speed)
     }
     if (this.rig) {
       this.rig.rotation.y = MathUtils.degToRad(state.lighting.rotation)
@@ -1083,6 +1311,13 @@ export class Stage {
     this.updateOrthoFrustum()
     this.controls.update()
   }
+}
+
+/** An instance `animation` (or the object's activeAnimation) naming none of the object's animations. */
+function instanceAnimationProblems(inst: SceneInstance, e: InstanceEntry): string[] {
+  const a = instanceAnimation(inst.animation, e)
+  if (!a || e.animationIds.includes(a.id)) return []
+  return [`Animation "${a.id}" is not one of the object's animations`]
 }
 
 function rootTransform(root: Object3D): SceneTransform {
