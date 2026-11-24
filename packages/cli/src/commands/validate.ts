@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { parseObjectFile } from '@zee-tool/engine'
+import { parseObjectFile, parseSceneFile } from '@zee-tool/engine'
 import type { WorkspacePaths } from '@zee-tool/engine'
 import { buildIndex, resolveWorkspace } from '../workspace/paths.js'
 
@@ -20,9 +20,11 @@ export interface ValidateResult {
   problems: ValidateProblem[]
   /** Number of object files found. */
   objects: number
+  /** Number of scene files found. */
+  scenes: number
 }
 
-/** Phase 0 stub: parses every object file and checks that referenced GLB files exist. */
+/** Parses every object and scene file; checks referenced GLB files and scene instance objects exist. */
 export async function runValidate(opts: ValidateOptions): Promise<ValidateResult> {
   const ws =
     opts.workspace !== undefined && typeof opts.workspace !== 'string'
@@ -41,5 +43,18 @@ export async function runValidate(opts: ValidateOptions): Promise<ValidateResult
       problems.push({ path: entry.path, message: `missing file: ${parsed.mesh.src}` })
     }
   }
-  return { ok: problems.length === 0, problems, objects: index.objects.length }
+  for (const entry of index.scenes) {
+    if (entry.error !== null) {
+      problems.push({ path: entry.path, message: entry.error })
+      continue
+    }
+    const file = path.join(ws.root, entry.path)
+    const parsed = parseSceneFile(JSON.parse(fs.readFileSync(file, 'utf8')), entry.path)
+    for (const instance of parsed.instances) {
+      if (!fs.existsSync(path.resolve(path.dirname(file), instance.object))) {
+        problems.push({ path: entry.path, message: `missing object: ${instance.object}` })
+      }
+    }
+  }
+  return { ok: problems.length === 0, problems, objects: index.objects.length, scenes: index.scenes.length }
 }

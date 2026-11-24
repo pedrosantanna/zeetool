@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createServer, type ViteDevServer } from 'vite'
-import { defaultObjectFile, serializeObjectFile, type WorkspacePaths } from '@zee-tool/engine'
+import { defaultObjectFile, defaultSceneFile, serializeObjectFile, serializeSceneFile, type WorkspacePaths } from '@zee-tool/engine'
 import { workspacePlugin } from '../src/vite/workspacePlugin'
 
 let tmp: string
@@ -58,11 +58,60 @@ describe('workspacePlugin', () => {
   it('GET /__zee/index lists the objects', async () => {
     const res = await fetch(`${base}/__zee/index`)
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { objects: { path: string; id: string; error: null }[] }
+    const body = (await res.json()) as { objects: { path: string; id: string; error: null }[]; scenes: unknown[] }
+    expect(body.scenes).toEqual([])
     expect(body.objects.map((o) => [o.path, o.id, o.error])).toEqual([
       ['objects/alpha.object.json', 'alpha', null],
       ['objects/beta.object.json', 'beta', null],
     ])
+  })
+
+  it('GET /__zee/index lists scenes with instance counts and errors', async () => {
+    const scene = defaultSceneFile('shot', 'Shot')
+    await fsp.writeFile(path.join(ws.scenes, 'shot.scene.json'), serializeSceneFile(scene))
+    await fsp.writeFile(path.join(ws.scenes, 'bad.scene.json'), '{ nope')
+    const body = (await (await fetch(`${base}/__zee/index`)).json()) as {
+      scenes: { path: string; id: string | null; error: string | null; instances: number }[]
+    }
+    expect(body.scenes.map((s) => [s.path, s.id, s.instances, s.error === null])).toEqual([
+      ['scenes/bad.scene.json', null, 0, false],
+      ['scenes/shot.scene.json', 'shot', 0, true],
+    ])
+  })
+
+  it('PUT of an invalid scene returns 422 and leaves the file untouched; a valid one is canonicalized', async () => {
+    const rel = 'scenes/shot.scene.json'
+    const bad = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: JSON.stringify({ version: 1, id: 'shot', name: 'S', extra: 1 }) })
+    expect(bad.status).toBe(422)
+    await expect(fsp.stat(path.join(ws.root, rel))).rejects.toThrow()
+    const messy = JSON.stringify({ name: 'Shot', id: 'shot', version: 1 })
+    const ok = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: messy })
+    expect(ok.status).toBe(204)
+    expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(serializeSceneFile(defaultSceneFile('shot', 'Shot')))
+  })
+
+  it('delivers scene-changed for a new scene file and scene-removed on unlink', { timeout: 8000 }, async () => {
+    const ws0 = new WebSocket(base.replace('http', 'ws'), 'vite-hmr')
+    await new Promise<void>((resolve, reject) => {
+      ws0.addEventListener('open', () => resolve())
+      ws0.addEventListener('error', () => reject(new Error('ws error')))
+    })
+    const wait = (type: string) =>
+      new Promise<void>((resolve) => {
+        ws0.addEventListener('message', (m) => {
+          const msg = JSON.parse(String(m.data)) as { event?: string; data?: { type: string; path: string } }
+          if (msg.event === 'zee:workspace' && msg.data?.type === type && msg.data.path === 'scenes/new.scene.json') resolve()
+        })
+      })
+    await new Promise((r) => setTimeout(r, 750))
+    const changed = wait('scene-changed')
+    const file = path.join(ws.scenes, 'new.scene.json')
+    await fsp.writeFile(file, serializeSceneFile(defaultSceneFile('new', 'New')))
+    await changed
+    const removed = wait('scene-removed')
+    await fsp.unlink(file)
+    await removed
+    ws0.close()
   })
 
   it('GET of a traversal path returns 404', async () => {

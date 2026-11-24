@@ -6,11 +6,14 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import type { Plugin } from 'vite'
 import {
   OBJECT_FILE_SUFFIX,
+  SCENE_FILE_SUFFIX,
   SchemaError,
   ZEE_HMR_EVENT,
   ZEE_HTTP_PREFIX,
   parseObjectFile,
+  parseSceneFile,
   serializeObjectFile,
+  serializeSceneFile,
   type WorkspaceEvent,
   type WorkspacePaths,
 } from '@zee-tool/engine'
@@ -87,6 +90,11 @@ function toEvent(kind: string, file: string, root: string): WorkspaceEvent {
     if (kind === 'add' || kind === 'change') return { type: 'object-changed', path: rel }
     if (kind === 'unlink') return { type: 'object-removed', path: rel }
   }
+  if (file.endsWith(SCENE_FILE_SUFFIX)) {
+    const rel = path.relative(root, file).split(path.sep).join('/')
+    if (kind === 'add' || kind === 'change') return { type: 'scene-changed', path: rel }
+    if (kind === 'unlink') return { type: 'scene-removed', path: rel }
+  }
   return { type: 'index-changed' }
 }
 
@@ -134,9 +142,13 @@ export function workspacePlugin(ws: WorkspacePaths): Plugin {
             if (!abs) return send(res, 400)
             const body = await readBody(req)
             let content: string | Buffer = body
-            if (abs.endsWith(OBJECT_FILE_SUFFIX)) {
+            const isObject = abs.endsWith(OBJECT_FILE_SUFFIX)
+            if (isObject || abs.endsWith(SCENE_FILE_SUFFIX)) {
               try {
-                content = serializeObjectFile(parseObjectFile(JSON.parse(body.toString('utf8')), tail))
+                const json: unknown = JSON.parse(body.toString('utf8'))
+                content = isObject
+                  ? serializeObjectFile(parseObjectFile(json, tail))
+                  : serializeSceneFile(parseSceneFile(json, tail))
               } catch (err) {
                 if (err instanceof SyntaxError || err instanceof SchemaError) {
                   return send(res, 422, JSON.stringify({ error: err.message }), 'application/json')

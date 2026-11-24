@@ -104,7 +104,7 @@ export async function main(argv: string[]): Promise<number> {
       })
       for (const p of result.problems) console.error(`${p.path}: ${p.message}`)
       if (!result.ok) return 2
-      console.log(`OK: ${result.objects} objects`)
+      console.log(`OK: ${result.objects} objects, ${result.scenes} scenes`)
       return 0
     }
     if (command === 'render') {

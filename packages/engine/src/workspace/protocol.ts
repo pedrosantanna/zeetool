@@ -7,15 +7,29 @@ export interface ObjectIndexEntry {
   error: string | null
 }
 
+/** One scene file found under zee/scenes. `error` is set (and id/name null, instances 0) when the file is invalid. */
+export interface SceneIndexEntry {
+  /** POSIX path relative to the workspace root, e.g. 'scenes/hero-shot.scene.json' */
+  path: string
+  id: string | null
+  name: string | null
+  error: string | null
+  /** Number of instances in the scene; 0 when the file is invalid. */
+  instances: number
+}
+
 /** Snapshot of everything the workspace contains; served at GET /__zee/index. */
 export interface WorkspaceIndex {
   objects: ObjectIndexEntry[]
+  scenes: SceneIndexEntry[]
 }
 
 /** Change notification pushed from the dev server to the app. */
 export type WorkspaceEvent =
   | { type: 'object-changed'; path: string }
   | { type: 'object-removed'; path: string }
+  | { type: 'scene-changed'; path: string }
+  | { type: 'scene-removed'; path: string }
   | { type: 'index-changed' }
 
 /** HTTP prefix of the dev server API: GET /__zee/index, GET|PUT /__zee/file/<path>, GET /__zee/asset/<path>. */

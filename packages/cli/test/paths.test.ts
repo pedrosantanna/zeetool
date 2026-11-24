@@ -81,6 +81,34 @@ describe('buildIndex', () => {
     const [entry] = (await buildIndex(ws)).objects
     expect(entry!.error).toBeTruthy()
     await fs.rm(ws.objects, { recursive: true })
-    expect(await buildIndex(ws)).toEqual({ objects: [] })
+    expect(await buildIndex(ws)).toEqual({ objects: [], scenes: [] })
+  })
+})
+
+describe('buildIndex scenes', () => {
+  it('lists scenes sorted with instance counts, and invalid ones with an error and 0 instances', async () => {
+    await fs.mkdir(path.join(tmp, 'zee', 'scenes'), { recursive: true })
+    const ws = resolveWorkspace(tmp)
+    const inst = (id: string) => ({ id, object: `../objects/${id}.object.json` })
+    await fs.writeFile(
+      path.join(ws.scenes, 'b.scene.json'),
+      JSON.stringify({ version: 1, id: 'b', name: 'Bee', instances: [inst('one'), inst('two')] }),
+    )
+    await fs.writeFile(path.join(ws.scenes, 'a.scene.json'), JSON.stringify({ version: 1, id: 'a', name: 'Ay' }))
+    await fs.writeFile(path.join(ws.scenes, 'bad.scene.json'), JSON.stringify({ version: 1, id: 'bad', name: 'Bad', extra: 1 }))
+    await fs.writeFile(path.join(ws.scenes, 'broken.scene.json'), '{nope')
+    const { scenes } = await buildIndex(ws)
+    expect(scenes.map((s) => s.path)).toEqual([
+      'scenes/a.scene.json',
+      'scenes/b.scene.json',
+      'scenes/bad.scene.json',
+      'scenes/broken.scene.json',
+    ])
+    expect(scenes[0]).toEqual({ path: 'scenes/a.scene.json', id: 'a', name: 'Ay', error: null, instances: 0 })
+    expect(scenes[1]).toEqual({ path: 'scenes/b.scene.json', id: 'b', name: 'Bee', error: null, instances: 2 })
+    expect(scenes[2]).toMatchObject({ id: null, name: null, instances: 0 })
+    expect(scenes[2]!.error).toBeTruthy()
+    expect(scenes[3]).toMatchObject({ id: null, instances: 0 })
+    expect(scenes[3]!.error).toBeTruthy()
   })
 })
