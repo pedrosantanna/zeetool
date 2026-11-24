@@ -22,6 +22,12 @@ export interface ParamFieldProps {
   /** Escape, or blur with an invalid draft: restore the value the gesture started from. */
   onCancelGesture?(): void
   disabled?: boolean
+  /** Test id of the main control (default `param-<key>`); sub-elements append `-scrub`, `-swatch`, … */
+  testId?: string
+}
+
+function testIdOf(props: Pick<ParamFieldProps, 'def' | 'testId'>): string {
+  return props.testId ?? `param-${props.def.key}`
 }
 
 /** Default scrub step per pointer pixel when a (module) def has none. */
@@ -72,7 +78,7 @@ function useLatest<T>(v: T) {
  * Number: typed (live per keystroke, Enter/blur commits, Escape cancels) or scrubbed on the handle
  * (`def.step` per px, Shift ×10, Alt ×0.1), always clamped to min/max and rounded when `integer`.
  */
-function NumberControl({ def, value, onChange, onCommitGesture, onCancelGesture, disabled = false }: ParamFieldProps) {
+function NumberControl({ testId, def, value, onChange, onCommitGesture, onCancelGesture, disabled = false }: ParamFieldProps) {
   const latest = useLatest({ onCommitGesture })
   const [draft, setDraft] = useState<string | null>(null)
   /** Unrounded scrub value, so slow (Alt) drags on integer params still accumulate. */
@@ -126,7 +132,7 @@ function NumberControl({ def, value, onChange, onCommitGesture, onCancelGesture,
   return (
     <div data-invalid={invalid || undefined} data-scrubbing={scrubbing !== null || undefined} className={FIELD_CLASS}>
       <span
-        data-testid={`param-${def.key}-scrub`}
+        data-testid={`${testIdOf({ def, testId })}-scrub`}
         aria-hidden
         title={disabled ? undefined : `Drag to change ${def.label.toLowerCase()} (Shift ×10, Alt ×0.1)`}
         {...handlers}
@@ -137,7 +143,7 @@ function NumberControl({ def, value, onChange, onCommitGesture, onCancelGesture,
         </svg>
       </span>
       <input
-        data-testid={`param-${def.key}`}
+        data-testid={testIdOf({ def, testId })}
         aria-label={def.label}
         aria-invalid={invalid || undefined}
         inputMode="decimal"
@@ -162,7 +168,7 @@ function NumberControl({ def, value, onChange, onCommitGesture, onCancelGesture,
  * Color: a swatch that opens the native picker (live while picking, commits when it closes) and a
  * hex input. A hex that is not `#rrggbb` marks the field invalid and is never applied or committed.
  */
-function ColorControl({ def, value, onChange, onCommitGesture, onCancelGesture, disabled = false }: ParamFieldProps) {
+function ColorControl({ testId, def, value, onChange, onCommitGesture, onCancelGesture, disabled = false }: ParamFieldProps) {
   const latest = useLatest({ onCommitGesture })
   const [draft, setDraft] = useState<string | null>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -202,7 +208,7 @@ function ColorControl({ def, value, onChange, onCommitGesture, onCancelGesture, 
     <div data-invalid={invalid || undefined} className={`relative ${FIELD_CLASS}`}>
       <button
         type="button"
-        data-testid={`param-${def.key}-swatch`}
+        data-testid={`${testIdOf({ def, testId })}-swatch`}
         aria-label={`Pick ${def.label.toLowerCase()}`}
         disabled={disabled}
         onClick={() => picker.current?.click()}
@@ -212,7 +218,7 @@ function ColorControl({ def, value, onChange, onCommitGesture, onCancelGesture, 
       <input
         ref={picker}
         type="color"
-        data-testid={`param-${def.key}-picker`}
+        data-testid={`${testIdOf({ def, testId })}-picker`}
         tabIndex={-1}
         aria-hidden
         disabled={disabled}
@@ -221,7 +227,7 @@ function ColorControl({ def, value, onChange, onCommitGesture, onCancelGesture, 
         className="sr-only"
       />
       <input
-        data-testid={`param-${def.key}`}
+        data-testid={testIdOf({ def, testId })}
         aria-label={def.label}
         aria-invalid={invalid || undefined}
         autoComplete="off"
@@ -242,10 +248,10 @@ function ColorControl({ def, value, onChange, onCommitGesture, onCancelGesture, 
   )
 }
 
-function BooleanControl({ def, value, onChange, onCommitGesture, disabled = false }: ParamFieldProps) {
+function BooleanControl({ testId, def, value, onChange, onCommitGesture, disabled = false }: ParamFieldProps) {
   return (
     <Switch.Root
-      data-testid={`param-${def.key}`}
+      data-testid={testIdOf({ def, testId })}
       aria-label={def.label}
       checked={value === true}
       disabled={disabled}
@@ -263,7 +269,7 @@ function BooleanControl({ def, value, onChange, onCommitGesture, disabled = fals
 const CUSTOM_TEXTURE = 'custom'
 
 /** Texture: a built-in from the select, or "Custom path…" with a path relative to the object file. */
-function TextureControl({ def, value, onChange, onCommitGesture, disabled = false }: ParamFieldProps) {
+function TextureControl({ testId, def, value, onChange, onCommitGesture, disabled = false }: ParamFieldProps) {
   const text = typeof value === 'string' ? value : String(def.default)
   const builtin = BUILTIN_TEXTURES.some((t) => t.ref === text)
   const [customOpen, setCustomOpen] = useState(false)
@@ -292,7 +298,7 @@ function TextureControl({ def, value, onChange, onCommitGesture, disabled = fals
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <select
-        data-testid={`param-${def.key}`}
+        data-testid={testIdOf({ def, testId })}
         aria-label={def.label}
         disabled={disabled}
         value={custom ? CUSTOM_TEXTURE : text}
@@ -320,7 +326,7 @@ function TextureControl({ def, value, onChange, onCommitGesture, disabled = fals
         <div className={FIELD_CLASS}>
           <input
             ref={pathInput}
-            data-testid={`param-${def.key}-path`}
+            data-testid={`${testIdOf({ def, testId })}-path`}
             aria-label={`${def.label} path`}
             placeholder="./texture.png"
             autoComplete="off"

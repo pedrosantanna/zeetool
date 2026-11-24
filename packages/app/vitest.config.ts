@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@zee-tool/engine/stage': path.resolve(import.meta.dirname, '../engine/src/stage/index.ts'),
+      '@zee-tool/engine/rig': path.resolve(import.meta.dirname, '../engine/src/rig/index.ts'),
       '@zee-tool/engine': path.resolve(import.meta.dirname, '../engine/src/index.ts'),
     },
   },

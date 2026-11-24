@@ -1,5 +1,10 @@
+import { useEffect, useState } from 'react'
 import { Switch } from '@base-ui/react/switch'
+import type { ObjectFile, SceneFile, SceneInstance } from '@zee-tool/engine'
+import { ParamField } from '../../components/ParamField'
 import { TransformSection } from '../../components/TransformSection'
+import { useGesture } from '../../state/gesture'
+import { fetchObject } from '../../workspace/client'
 import { withInstance, withoutInstance } from '../useSceneTab'
 import type { SceneSectionProps } from './index'
 
@@ -56,6 +61,16 @@ export function InstanceSection({ file, selected, report, onChange, onCommit, on
         onCommit={(t) => onCommit(withInstance(file, id, { transform: t }), `Transform ${id}`)}
         onReload={() => onReload()}
       />
+      <InstanceAnimation
+        key={`animation-${id}`}
+        file={file}
+        instance={instance}
+        report={report}
+        onChange={onChange}
+        onCommit={onCommit}
+        onReload={onReload}
+        externalChange={externalChange}
+      />
       <div className="flex items-center justify-between gap-2">
         <label className="flex items-center gap-2 text-muted">
           <Switch.Root
@@ -79,6 +94,114 @@ export function InstanceSection({ file, selected, report, onChange, onCommit, on
           Remove
         </button>
       </div>
+    </div>
+  )
+}
+
+const DEFAULT_VALUE = '__default'
+const NONE_VALUE = '__none'
+const SELECT_CLASS =
+  'h-6 w-full min-w-0 rounded-sm border border-transparent bg-panel-raised px-1 text-foreground outline-none hover:border-border focus-visible:border-accent disabled:opacity-40'
+
+type InstanceAnimationValue = NonNullable<SceneInstance['animation']>
+
+/** The instance object's animations and active one, re-read when the scene report changes (after every load). */
+function useObjectAnimations(path: string, reload: unknown): Pick<ObjectFile, 'animations' | 'activeAnimation'> | null {
+  const [state, setState] = useState<{ path: string; value: Pick<ObjectFile, 'animations' | 'activeAnimation'> } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    fetchObject(path).then(
+      (f) => {
+        if (!cancelled) setState({ path, value: { animations: f.animations, activeAnimation: f.activeAnimation } })
+      },
+      () => {
+        if (!cancelled) setState(null)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [path, reload])
+  return state?.path === path ? state.value : null
+}
+
+/**
+ * Which of the object's animations the instance plays (object default, none, or one of them), with
+ * offset (s) and speed. Commits are labeled `Animation <instance>`.
+ */
+function InstanceAnimation({
+  file,
+  instance,
+  report,
+  onChange,
+  onCommit,
+  onReload,
+  externalChange,
+}: Pick<SceneSectionProps, 'file' | 'report' | 'onChange' | 'onCommit' | 'onReload' | 'externalChange'> & { instance: SceneInstance }) {
+  const { id } = instance
+  const object = useObjectAnimations(instance.object, report)
+  const label = `Animation ${id}`
+  const withAnimation = (animation: SceneInstance['animation']): SceneFile => withInstance(file, id, { animation })
+  const gesture = useGesture<InstanceAnimationValue | null>({
+    value: instance.animation ?? null,
+    externalChange,
+    onChange: (v) => onChange(withAnimation(v)),
+    onCommit: (v) => onCommit(withAnimation(v), label),
+    onReload: () => onReload(),
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  })
+  const shown = gesture.live ?? instance.animation
+  const ids = object?.animations.map((a) => a.id) ?? []
+  // Keep a picked id listed even before the object's file has been read (or when it no longer has it).
+  if (shown && !ids.includes(shown.id)) ids.push(shown.id)
+  const defaultLabel = object ? `Object default (${object.activeAnimation ?? 'none'})` : 'Object default'
+  const value = shown === undefined ? DEFAULT_VALUE : shown === null ? NONE_VALUE : shown.id
+
+  const pick = (v: string) => {
+    gesture.end('commit')
+    const next: SceneInstance['animation'] =
+      v === DEFAULT_VALUE ? undefined : v === NONE_VALUE ? null : { id: v, offset: shown?.offset ?? 0, speed: shown?.speed ?? 1 }
+    if (JSON.stringify(next) === JSON.stringify(instance.animation)) return
+    onCommit(withAnimation(next), label)
+  }
+
+  const numberRow = (key: 'offset' | 'speed', text: string, min: number, max: number, step: number) =>
+    shown ? (
+      <ParamField
+        testId={`instance-animation-${key}`}
+        def={{ key: `animation-${key}`, label: text, type: 'number', default: shown[key], min, max, step }}
+        value={shown[key]}
+        onChange={(v) => {
+          const base = gesture.current() ?? shown
+          gesture.update({ ...base, [key]: Number(v) })
+        }}
+        onCommitGesture={() => gesture.end('commit')}
+        onCancelGesture={() => gesture.end('cancel')}
+      />
+    ) : null
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="grid grid-cols-[96px_1fr] items-center gap-1">
+        <span className="truncate text-muted">Animation</span>
+        <select
+          data-testid="instance-animation"
+          aria-label="Animation"
+          value={value}
+          onChange={(e) => pick(e.target.value)}
+          className={SELECT_CLASS}
+        >
+          <option value={DEFAULT_VALUE}>{defaultLabel}</option>
+          <option value={NONE_VALUE}>None</option>
+          {ids.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      </div>
+      {numberRow('offset', 'Offset (s)', -3600, 3600, 0.01)}
+      {numberRow('speed', 'Speed', 0.1, 4, 0.05)}
     </div>
   )
 }

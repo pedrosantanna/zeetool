@@ -22,6 +22,8 @@ export interface InventoryProps {
   onOpenScene(path: string): void
   /** Creates a scene from the typed name; rejects with a message to show. */
   onNewScene(name: string): Promise<void>
+  /** Creates a character object from the typed name; rejects with a message to show. */
+  onNewCharacter(name: string): Promise<void>
   /** True while a scene tab is active (enables "Add to scene" on object rows). */
   canAddToScene: boolean
   onAddToScene(entry: ObjectIndexEntry): void
@@ -40,6 +42,7 @@ export function Inventory(props: InventoryProps) {
   const { connection, entries, scenes, selectedPath, onOpen, width, onWidthChange } = props
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const [naming, setNaming] = useState(false)
+  const [namingCharacter, setNamingCharacter] = useState(false)
 
   const onHandleDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -86,7 +89,16 @@ export function Inventory(props: InventoryProps) {
             </button>
           </GroupHeader>
           {connection === 'loading' && <Skeleton label="Loading scenes" />}
-          {connected && naming && <NewSceneField onCreate={props.onNewScene} onDone={() => setNaming(false)} />}
+          {connected && naming && (
+            <NewNameField
+              testId="inventory-new-scene-name"
+              label="New scene name"
+              placeholder="Scene name"
+              icon={<SceneIcon />}
+              onCreate={props.onNewScene}
+              onDone={() => setNaming(false)}
+            />
+          )}
           {connected && scenes.length === 0 && !naming && (
             <p className="px-3 py-2 text-muted">No scenes yet. Use + to create one.</p>
           )}
@@ -121,6 +133,33 @@ export function Inventory(props: InventoryProps) {
                 )
               })}
             </ul>
+          )}
+
+          <GroupHeader title="Characters" count={null}>
+            <button
+              type="button"
+              data-testid="inventory-new-character"
+              aria-label="New character"
+              title="New character"
+              disabled={!connected}
+              onClick={() => setNamingCharacter(true)}
+              className={ICON_BUTTON}
+            >
+              <PlusIcon />
+            </button>
+          </GroupHeader>
+          {connected && namingCharacter && (
+            <NewNameField
+              testId="inventory-new-character-name"
+              label="New character name"
+              placeholder="Character name"
+              icon={<PersonIcon />}
+              onCreate={props.onNewCharacter}
+              onDone={() => setNamingCharacter(false)}
+            />
+          )}
+          {connected && !namingCharacter && (
+            <p className="px-3 py-2 text-muted">Use + to generate a character. It is saved as an object.</p>
           )}
 
           <GroupHeader title="Objects" count={connected ? entries.length : null} />
@@ -233,8 +272,22 @@ function ErrorBadge({ error }: { error: string }) {
   )
 }
 
-/** Inline name field for a new scene: Enter creates, Escape (or leaving it empty) cancels. */
-function NewSceneField({ onCreate, onDone }: { onCreate(name: string): Promise<void>; onDone(): void }) {
+/** Inline name field for a new scene or character: Enter creates, Escape (or leaving it empty) cancels. */
+function NewNameField({
+  testId,
+  label,
+  placeholder,
+  icon,
+  onCreate,
+  onDone,
+}: {
+  testId: string
+  label: string
+  placeholder: string
+  icon: ReactNode
+  onCreate(name: string): Promise<void>
+  onDone(): void
+}) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -256,12 +309,12 @@ function NewSceneField({ onCreate, onDone }: { onCreate(name: string): Promise<v
   return (
     <div className="px-2 py-1">
       <div className="flex h-6 items-center gap-2 rounded-sm border border-accent bg-panel-raised px-1.5">
-        <SceneIcon />
+        {icon}
         <input
           autoFocus
-          aria-label="New scene name"
-          data-testid="inventory-new-scene-name"
-          placeholder="Scene name"
+          aria-label={label}
+          data-testid={testId}
+          placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
           value={name}
@@ -304,6 +357,15 @@ function SceneIcon() {
     <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="1.2">
       <rect x="1.75" y="3.25" width="12.5" height="9.5" rx="1" />
       <path d="M1.75 6.25h12.5M5.5 3.25l-1.5 3M9.5 3.25l-1.5 3M13.5 3.25l-1.5 3" />
+    </svg>
+  )
+}
+
+function PersonIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
+      <circle cx="8" cy="4" r="2.25" />
+      <path d="M3.5 14.25v-2.5a4.5 4.5 0 0 1 9 0v2.5" />
     </svg>
   )
 }

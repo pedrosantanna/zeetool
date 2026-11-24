@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 // The longer key must come first: '@zee-tool/engine' would otherwise also match '@zee-tool/engine/stage'.
 const engineAliases = {
   '@zee-tool/engine/stage': path.resolve(import.meta.dirname, '../engine/src/stage/index.ts'),
+  '@zee-tool/engine/rig': path.resolve(import.meta.dirname, '../engine/src/rig/index.ts'),
   '@zee-tool/engine': path.resolve(import.meta.dirname, '../engine/src/index.ts'),
 }
 

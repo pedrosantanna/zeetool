@@ -27,6 +27,7 @@ import {
   fetchObject,
   fetchScene,
   fetchText,
+  objectBaseUrl,
   saveBinary,
   saveObject,
   saveScene,
@@ -42,6 +43,10 @@ import { CAMERA_PRESET_ORDER, Viewport } from './components/Viewport'
 import { Drawer, type DrawerSection } from './components/Drawer'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
+import { CharacterPanel, newCharacterFile } from './components/CharacterPanel'
+import { AnimationSection } from './components/AnimationSection'
+import { DeformerSection } from './components/DeformerSection'
+import type { ObjectSectionProps } from './components/objectSections'
 import { RenderDialog } from './components/RenderDialog'
 import { ExportDialog, type ExportRequestOptions } from './components/ExportDialog'
 import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
@@ -511,6 +516,20 @@ function Shell() {
     [applyMaterialsLive, commitMaterials, loadObject],
   )
 
+  // Same rule as reloadTransform, for the whole-file edits of the Character, Animation and Deformers sections.
+  const reloadObjectFile = useCallback(
+    async (path: string, pending: ObjectFile, label: string) => {
+      const saved = savedObject(path)
+      const disk = await loadObject(path)
+      if (!disk || !saved) return
+      const text = serializeObjectFile(disk)
+      if (text === serializeObjectFile(saved) && text !== serializeObjectFile(pending)) {
+        commitFile(path, { kind: 'object', file: pending }, label, { kind: 'object', file: disk })
+      }
+    },
+    [commitFile, loadObject],
+  )
+
   const activeTab = state.tabs.find((t) => t.path === state.activePath) ?? null
   const activeFile = readyFile(activeTab ?? undefined)
   const renderable = activeFile !== null
@@ -541,6 +560,21 @@ function Shell() {
       void refreshIndex()
     },
     [dispatch, refreshIndex, scenes],
+  )
+
+  const createCharacter = useCallback(
+    async (name: string) => {
+      const taken = entries.flatMap((e) => (e.id ? [e.id, basenameOf(e.path)] : [basenameOf(e.path)]))
+      const id = uniqueId(toKebabId(name, 'character'), taken)
+      const path = `objects/${id}.object.json`
+      const file = newCharacterFile(id, name)
+      await saveText(path, serializeObjectFile(file))
+      lastSaved.current.set(path, { kind: 'object', file })
+      dispatch({ type: 'open', path })
+      dispatch({ type: 'set-object', path, object: { status: 'ready', file } })
+      void refreshIndex()
+    },
+    [dispatch, entries, refreshIndex],
   )
 
   const renderActive = useCallback(async (preset: RenderPreset) => {
@@ -625,7 +659,19 @@ function Shell() {
     const file = activeTab.object.file
     const saveError = saveErrors[path]
     const materialState = materialReports[path]
-    const objectWarnings = materialState?.report.warnings ?? []
+    // Rig problems (RF4) are listed with the mesh and material warnings.
+    const objectWarnings = [...(materialState?.report.warnings ?? []), ...(materialState?.report.problems ?? [])]
+    const objectProps: ObjectSectionProps = {
+      file,
+      externalChange: externalChange[path] ?? 0,
+      onCommit: (next, label) => commitObject(path, next, label),
+      onReload: (pending, label) => void reloadObjectFile(path, pending, label),
+      onLive: (next) => void stages.current.get(path)?.setObject(next, objectBaseUrl(path)).catch(() => {}),
+      onGestureChange: (on) => (on ? gestures.current.add(path) : gestures.current.delete(path)),
+    }
+    if (file.mesh.kind === 'character') {
+      sections.push({ id: 'character', title: 'Character', render: () => <CharacterPanel key={path} {...objectProps} /> })
+    }
     sections.push(
       {
         id: 'object',
@@ -702,6 +748,12 @@ function Shell() {
           />
         ),
       },
+      {
+        id: 'animation',
+        title: 'Animation',
+        render: () => <AnimationSection key={path} {...objectProps} stage={stageMap[path] ?? null} />,
+      },
+      { id: 'deformers', title: 'Deformers', render: () => <DeformerSection key={path} {...objectProps} /> },
     )
   }
 
@@ -715,6 +767,7 @@ function Shell() {
         onOpen={openObject}
         onOpenScene={openScene}
         onNewScene={createScene}
+        onNewCharacter={createCharacter}
         canAddToScene={scene.file !== null}
         onAddToScene={(entry) => scene.addInstance(entry.path, entry.id ?? basenameOf(entry.path))}
         width={inventoryWidth}

@@ -243,10 +243,11 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
   }, [stage, projection])
 
   // Object → stage. Same mesh as last loaded: re-apply the transform, and the materials when they
-  // changed. A missing GLB retries on the next WorkspaceEvent (any type), so the placeholder goes away
+  // changed; a rig, deformer or animation change goes through `setObject` again (the Stage keeps the
+  // mesh and does not re-frame). A missing GLB retries on the next WorkspaceEvent (any type), so the placeholder goes away
   // once the file appears. With a shader module, every WorkspaceEvent re-applies the materials with
   // `moduleVersion = workspaceEventCount`, so edits to the module hot-reload.
-  const loaded = useRef<{ stage: Stage; meshKey: string; materialsKey: string; moduleVersion: number } | null>(null)
+  const loaded = useRef<{ stage: Stage; meshKey: string; rigKey: string; materialsKey: string; moduleVersion: number } | null>(null)
   const latestFile = useRef<ObjectFile | null>(null)
   const file = object.status === 'ready' ? object.file : null
   latestFile.current = file
@@ -258,9 +259,10 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
   useEffect(() => {
     if (!stage || !file) return
     const meshKey = JSON.stringify(file.mesh)
+    const rigKey = JSON.stringify([file.rig, file.deformers, file.animations, file.activeAnimation])
     const materialsKey = JSON.stringify(file.materials)
     const current = loaded.current
-    if (current?.stage === stage && current.meshKey === meshKey) {
+    if (current?.stage === stage && current.meshKey === meshKey && current.rigKey === rigKey) {
       stage.applyTransform(file.transform)
       if (current.materialsKey === materialsKey && current.moduleVersion === moduleVersion) return
       current.materialsKey = materialsKey
@@ -285,7 +287,7 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
       .setObject(file, objectBaseUrl(path))
       .then((r) => {
         if (id !== request.current) return
-        loaded.current = { stage, meshKey, materialsKey, moduleVersion }
+        loaded.current = { stage, meshKey, rigKey, materialsKey, moduleVersion }
         setMissing(null)
         report(path, r)
         const latest = latestFile.current
