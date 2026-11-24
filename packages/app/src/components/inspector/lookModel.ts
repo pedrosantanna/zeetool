@@ -70,6 +70,8 @@ export function styleOf(materials: readonly MaterialSpec[] | undefined, look?: L
   const m = materials?.[0]
   if (m && 'preset' in m) return m.preset
   if (m) return 'custom'
+  // Files store the legacy plush look as the felt style; this inspector still calls it plush (until the Visual tab).
+  if (look && look.style === 'felt') return 'plush'
   if (look && isLookStyle(look.style)) return look.style
   return 'source'
 }

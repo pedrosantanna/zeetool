@@ -1,11 +1,16 @@
 import { z } from 'zod'
+import { normalizeStyleId, STYLE_IDS, type LegacyStyleId, type StyleId } from '../styles/ids.js'
 
 /**
  * View look of an object or scene: shading style, background with the dark tone shade and shadow mix
  * toward, the key light, screen-space outlines and the cast shadow. Node-safe (zod only).
  */
-export const LOOK_STYLES = ['source', 'illustration', 'plush'] as const
-export type LookStyle = (typeof LOOK_STYLES)[number]
+export const LOOK_STYLES = STYLE_IDS
+/**
+ * A style id. Parsing maps the legacy `plush` to `felt`, so a resolved look never carries it; the type still admits
+ * it so code written against the old three-style list keeps compiling (the Stage normalizes it too).
+ */
+export type LookStyle = StyleId | LegacyStyleId
 
 export const LOOK_SHADOWS = ['flat', 'contact', 'none'] as const
 export type LookShadow = (typeof LOOK_SHADOWS)[number]
@@ -16,7 +21,7 @@ export const LOOK_INK = '#1a1714'
 export const LOOK_DARK_ON_DARK = '#222169'
 
 export const LOOK_DEFAULTS = {
-  style: 'source' as LookStyle,
+  style: 'source' as StyleId,
   background: 'auto' as const,
   light: { azimuth: -30, elevation: 62, followCamera: false },
   outline: { enabled: true, width: 1.25, crease: 35, color: LOOK_INK },
@@ -49,12 +54,17 @@ export interface LookOutline {
   color: string
 }
 
+/** A style parameter value (number, boolean, #rrggbb colour or select option). */
+export type LookParamValue = number | boolean | string
+
 export interface Look {
   style: LookStyle
   background: LookBackground | 'auto'
   light: LookLight
   outline: LookOutline
   shadow: LookShadow
+  /** Style parameters keyed `<group>.<key>` (see the style catalog); only values that differ from the style's defaults are stored. */
+  params?: Record<string, LookParamValue>
 }
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb')
@@ -62,9 +72,9 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb')
 export const lookSchema = z
   .object({
     style: z
-      .enum(LOOK_STYLES)
+      .preprocess((v) => normalizeStyleId(v) ?? v, z.enum(STYLE_IDS))
       .default(LOOK_DEFAULTS.style)
-      .describe('Shading: "source" keeps the materials, "illustration" is two-tone flat shading, "plush" is soft banded shading with a fuzzy rim.'),
+      .describe('Style: material, light rig, ground, background and post together ("source" keeps the materials). See the style catalog; the legacy "plush" reads as "felt".'),
     background: z
       .union([
         z.literal('auto'),
@@ -100,6 +110,10 @@ export const lookSchema = z
       .enum(LOOK_SHADOWS)
       .default(LOOK_DEFAULTS.shadow)
       .describe('Cast shadow: "flat" projects the meshes onto the ground in the background dark tone, "contact" is a soft blob, "none".'),
+    params: z
+      .record(z.string().regex(/^[a-z]+(:[a-z0-9-]+)?\.[a-zA-Z0-9]+$/, 'Expected <group>.<key>'), z.union([z.number(), z.boolean(), z.string()]))
+      .optional()
+      .describe('Style parameters keyed <group>.<key> (e.g. "material.shade", "light:key.azimuth", "post:grain.amount"); only values that differ from the style defaults are stored.'),
   })
   .strict()
 

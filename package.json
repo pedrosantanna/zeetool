@@ -15,7 +15,8 @@
     "typecheck": "tsc -b",
     "fixtures": "node scripts/make-fixtures.mjs",
     "docs:schema": "pnpm --filter @zee-tool/engine build && node scripts/gen-schema-docs.mjs",
-    "pack:check": "node scripts/pack-check.mjs"
+    "pack:check": "node scripts/pack-check.mjs",
+    "styles:sheet": "pnpm --filter @zee-tool/engine build && pnpm --filter zee-tool build && pnpm --filter @zee-tool/app build:node && node scripts/style-sheet.mjs"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

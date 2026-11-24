@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ID_PATTERN, PRIMITIVE_KINDS, type PrimitiveKind, type Vec3, vec3Schema } from './common.js'
 import { SchemaError } from './errors.js'
 import { type Look, lookSchema } from './look.js'
+import { compactLook } from '../styles/catalog.js'
 import { type MaterialSpec, type ParamValue, materialSpecSchema } from './material.js'
 import { type MeshOp, checkMeshOpLimits, meshOpSchema } from './meshOps.js'
 import { migrateObjectFile } from './migrations.js'
@@ -341,7 +342,7 @@ export function serializeObjectFile(file: ObjectFile): string {
     deformers: file.deformers,
     animations: file.animations,
     activeAnimation: file.activeAnimation,
-    ...(file.look ? { look: file.look } : {}),
+    ...(file.look ? { look: compactLook(file.look) } : {}),
     ...(file.motion ? { motion: file.motion } : {}),
   }
   return JSON.stringify(ordered, null, 2) + '\n'

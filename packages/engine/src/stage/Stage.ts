@@ -59,7 +59,11 @@ import { type AnimationInfo, collectExportClips, deformMeshes, disposeOriginals,
 import { loadMesh } from './loadMesh.js'
 import { wrapInZeeRoot } from './zeeRoot.js'
 import { loadRig } from './rigLoader.js'
-import { MaterialBinder, type OwnStyle, SHELL_NAME } from './materialBinding.js'
+import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
+import { StyleBinding, type StyleBindingState } from './styleBinding.js'
+import { type ResolvedLookStyle, resolveLookStyle } from '../styles/catalog.js'
+import { normalizeStyleId, type StyleId } from '../styles/ids.js'
+import type { StyleEnv, StyleQuality } from '../styles/runtime/types.js'
 import {
   animatedState,
   environmentKey,
@@ -363,6 +367,14 @@ export class Stage {
   /** The orthographic projection was chosen by an illustration look's default camera, not by the user. */
   private lookAutoOrtho = false
   private renderSupersample = 1
+  /** Style of the look (catalog definition, parameter values, look fields in effect); null without a look. */
+  private lookStyle: ResolvedLookStyle | null = null
+  /** Applies the look's style runtime (materials, lights, ground, background, post, extras). */
+  private readonly styles: StyleBinding
+  /** Object-mode style clock (seconds): real time in the viewport, the frame time in exports. */
+  private objectTime = 0
+  /** Style quality of the viewport (renders use 'high'). */
+  private viewQuality: StyleQuality = 'normal'
   private readonly sun: DirectionalLight
   /** Version of `*.model.js` modules last passed (`SetObjectOptions.modelVersion` / `SceneDeps.modelVersion`). */
   private modelVersion = 0
@@ -460,6 +472,13 @@ export class Stage {
     })
 
     this.post = new PostPipeline(renderer, this.scene, this.camera)
+    this.styles = new StyleBinding({
+      scene: this.scene,
+      post: this.post,
+      lookUniforms: this.lookUniforms,
+      backend,
+      binders: () => [this.materials, ...[...this.instances.values()].flatMap((e) => (e.binder ? [e.binder] : []))],
+    })
   }
 
   /** `'scene'` after a `setScene`, `'object'` otherwise. */
@@ -548,8 +567,9 @@ export class Stage {
       this.frameObject()
     }
     this.setupMotion(file)
+    this.objectTime = 0
     const report = await this.applyMaterials(file.materials)
-    return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings], error: report.error }, problems)
+    return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings, ...this.styles.warnings], error: report.error }, problems)
   }
 
   /**
@@ -665,6 +685,7 @@ export class Stage {
 
   /** Poses the object-mode object at time `t` for an export frame: part motion and the active animation. */
   private poseObjectAt(t: number): void {
+    this.objectTime = t
     this.motion?.pose(t)
     this.objectRuntime?.player?.pose(t) // loops wrap inside the player
   }
@@ -741,7 +762,7 @@ export class Stage {
     this.refreshLookContent()
     if (motionKey(file) !== this.motionKeyValue) this.setupMotion(file)
     const report = await this.applyMaterials(file.materials)
-    return withProblems({ warnings: [...meshWarnings(obj), ...deformWarnings, ...report.warnings], error: report.error }, rt.problems)
+    return withProblems({ warnings: [...meshWarnings(obj), ...deformWarnings, ...report.warnings, ...this.styles.warnings], error: report.error }, rt.problems)
   }
 
   private startObjectAnimation(id: string | null): void {
@@ -789,6 +810,7 @@ export class Stage {
     this.motionClock = 0
     this.lastMotionTick = null
     this.lookShadows.setContent([], 0)
+    this.styles.setContent({ roots: [], groundY: 0, bounds: new Box3(), mode: 'object' })
     if (this.object) {
       this.materials.detach()
       this.scene.remove(this.object)
@@ -859,7 +881,7 @@ export class Stage {
     this.attachGizmo()
     this.applyTime()
 
-    const warnings = env.warning ? [env.warning] : []
+    const warnings = [...(env.warning ? [env.warning] : []), ...this.styles.warnings]
     const instances: SceneReport['instances'] = {}
     for (const p of prepared) instances[p.inst.id] = p.report
     return { instances, warnings }
@@ -1029,6 +1051,7 @@ export class Stage {
 
   /** Draws one frame into the canvas synchronously, through the post pipeline when effects are active. */
   renderFrame(): void {
+    this.styles.setTime(this.styleTime())
     this.updateLookFrame()
     if (this.exporting) this.post.nextFrame() // export frames come faster than the browser's
     this.post.render()
@@ -1037,6 +1060,15 @@ export class Stage {
   // -------------------------------------------------------------------------------------------
   // Look
   // -------------------------------------------------------------------------------------------
+
+  /**
+   * CSS colour (`#rrggbb`) of the viewport background when it is a flat colour; null for a transparent,
+   * textured or environment background. The app paints it around the canvas while a panel moves.
+   */
+  get backgroundCss(): string | null {
+    const b = this.scene.background
+    return b instanceof Color ? `#${b.getHexString()}` : null
+  }
 
   /** Interactive-viewport options in effect. */
   get viewOptions(): ViewOptions {
@@ -1094,7 +1126,9 @@ export class Stage {
   /** The grid shows when the view asks for it, outside renders, and never under an illustration look (flat ground). */
   private syncGrid(): void {
     const grid = this.helpers.find((h) => h instanceof GridHelper)
-    if (grid) grid.visible = this.view.grid && !this.exporting && this.lookValue?.style !== 'illustration'
+    // Styles bring their own ground; only `source` (and no look) keeps the editor grid.
+    const style = this.lookValue ? normalizeStyleId(this.lookValue.style) : null
+    if (grid) grid.visible = this.view.grid && !this.exporting && (style === null || style === 'source')
   }
 
   /** The look in effect (from the file or the last `setLook`), every field resolved; null when none. */
@@ -1112,6 +1146,31 @@ export class Stage {
   setLook(look: LookInput | null): void {
     this.lookValue = look ? resolveLook(look) : null
     this.applyLook()
+  }
+
+  /** Report lines of the look's style: no runtime yet (shown as `source`), invalid parameters, runtime warnings. */
+  get styleWarnings(): string[] {
+    return this.styles.warnings
+  }
+
+  /** The style of the look with its parameter values and the look fields in effect; null without a look. */
+  get styleInfo(): ResolvedLookStyle | null {
+    return this.lookStyle
+  }
+
+  /** Test seam: what the style binding has put in the stage. */
+  get styleState(): StyleBindingState {
+    return this.styles.state
+  }
+
+  /** Style quality in the viewport (the quality chip: `low` for draft); renders and exports always use `high`. */
+  setStyleQuality(q: StyleQuality): void {
+    this.viewQuality = q
+    if (!this.exporting) this.styles.setQuality(q)
+  }
+
+  get styleQuality(): StyleQuality {
+    return this.viewQuality
   }
 
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
@@ -1194,6 +1253,7 @@ export class Stage {
     this.scene.remove(this.gizmoHelper)
     this.controls.dispose()
     this.disposeCurrentObject()
+    this.styles.dispose()
     this.materials.dispose()
     this.post.dispose()
     this.lookShadows.dispose()
@@ -1211,7 +1271,10 @@ export class Stage {
   private readonly tick = (): void => {
     if (!this.running) return
     const now = globalThis.performance.now()
-    if (this.lastFrame !== null) this.stats.push(now - this.lastFrame)
+    if (this.lastFrame !== null) {
+      this.stats.push(now - this.lastFrame)
+      if (this.modeValue === 'object') this.objectTime += (now - this.lastFrame) / 1000
+    }
     this.lastFrame = now
     if (this.isPlaying) this.advance(now)
     if (this.modeValue === 'object') {
@@ -1255,11 +1318,13 @@ export class Stage {
         this.stop()
         this.isPlaying = false
         this.exporting = true
+        this.styles.setQuality('high')
         this.renderer.setClearAlpha(1)
         this.applyLook() // render background, tones and shadow, independent of the view options
         this.applyViewOptions()
         return () => {
           this.exporting = false
+          this.styles.setQuality(this.viewQuality)
           this.applyLook()
           this.applyViewOptions()
           // The video renderers leave the scene (or the object) at the last frame time.
@@ -1375,7 +1440,7 @@ export class Stage {
         if (partsRoot) entry.motion = new PartMotion(partsRoot, { entry: false, idle: true })
         enableShadows(content)
         const binder = new MaterialBinder({ builtinBaseUrl: this.builtinBaseUrl, look: this.lookUniforms })
-        binder.setOwnStyle(this.ownStyle())
+        binder.setOwnRestyle(this.styles.ownRestyle)
         binder.attach(content, baseUrl)
         entry.binder = binder
         const report = await binder.apply(materials)
@@ -1468,7 +1533,7 @@ export class Stage {
     this.rig = rig
     this.rigPreset = preset
     this.scene.add(rig)
-    this.renderer.shadowMap.enabled = LIGHTING_PRESETS[preset].lights.some((l) => l.castShadow === true)
+    this.syncLights()
   }
 
   private disposeRig(): void {
@@ -1479,12 +1544,13 @@ export class Stage {
     this.rig.removeFromParent()
     this.rig = null
     this.rigPreset = null
+    this.syncLights()
   }
 
   private enterSceneMode(): void {
     this.disposeCurrentObject()
-    for (const l of this.defaultLights) l.visible = false
     this.modeValue = 'scene'
+    this.syncLights()
   }
 
   /** Removes all scene content and restores the object-mode look (default lights, background, fov). */
@@ -1510,11 +1576,11 @@ export class Stage {
     this.scene.background = this.defaultBackground
     this.scene.backgroundBlurriness = 0
     this.lookShadows.setContent([], 0)
-    this.renderer.shadowMap.enabled = false
-    for (const l of this.defaultLights) l.visible = true
+    this.styles.setContent({ roots: [], groundY: 0, bounds: new Box3(), mode: 'object' })
     this.perspective.fov = FOV
     this.syncAfterMove()
     this.modeValue = 'object'
+    this.syncLights()
   }
 
   /** Non-animated file values: visibility, environment background, post, camera projection/fov/pose. */
@@ -1672,15 +1738,15 @@ export class Stage {
   // Look internals
   // -------------------------------------------------------------------------------------------
 
-  private ownStyle(): OwnStyle | null {
-    const style = this.lookValue?.style
-    return style === 'illustration' || style === 'plush' ? style : null
+  /** Background of the look in effect: the style's (params, look field or default), else 'auto'. */
+  private effectiveBackground(): Look['background'] {
+    return this.lookStyle?.effective.background ?? this.lookValue?.background ?? 'auto'
   }
 
   /** Background the look shades against: the look's color, else the scene's or stage's own background. */
   private lookBaseColor(): string {
-    const look = this.lookValue
-    if (look && look.background !== 'auto') return look.background.color
+    const bg = this.effectiveBackground()
+    if (this.lookValue && bg !== 'auto') return bg.color
     if (this.modeValue === 'scene' && this.sceneFile) return this.sceneFile.environment.color
     const view = this.view.background
     if (!this.exporting && view === 'light') return VIEW_LIGHT_BACKGROUND
@@ -1688,37 +1754,65 @@ export class Stage {
     return `#${this.defaultBackground.getHexString()}`
   }
 
+  /** Stage time styles animate with: the scene timeline, or the object clock. */
+  private styleTime(): number {
+    return this.modeValue === 'scene' ? this.timeValue : this.objectTime
+  }
+
+  /**
+   * Light visibility and the shadow map: a style rig replaces the default lights (object mode) and the scene's
+   * lighting rig; the shadow map is on when the rig or the style casts.
+   */
+  private syncLights(): void {
+    const replaced = this.styles.replacesSceneLights
+    for (const l of this.defaultLights) l.visible = this.modeValue === 'object' && !replaced
+    if (this.rig) this.rig.visible = !replaced
+    const rigCasts = this.rigPreset !== null && !replaced && LIGHTING_PRESETS[this.rigPreset].lights.some((l) => l.castShadow === true)
+    this.renderer.shadowMap.enabled = rigCasts || this.styles.castsShadow
+  }
+
   /** Everything of the look except the per-frame values and the background (see `applyLookBackground`). */
   private applyLook(): void {
     const look = this.lookValue
-    const style = this.ownStyle()
     this.syncGrid()
-    this.materials.setOwnStyle(style)
-    for (const e of this.instances.values()) e.binder?.setOwnStyle(style)
     if (!look) {
+      this.lookStyle = null
+      this.styles.apply(null, null)
       this.post.setOutline(null)
       const tones = illustrationTones(this.lookBaseColor(), autoDarkTone(this.lookBaseColor()))
       this.lookShadows.setColors(tones.shadow, tones.dark)
       this.lookShadows.setMode(this.view.contactShadow && !this.exporting ? 'contact' : 'none')
       this.sun.position.copy(SUN_POSITION)
       this.applyLookBackground()
+      this.syncLights()
       return
     }
+    const style = resolveLookStyle(look)
+    this.lookStyle = style
+    const eff = style.effective
     const color = this.lookBaseColor()
-    const dark = look.background === 'auto' ? autoDarkTone(color) : look.background.dark
+    const dark = eff.background === 'auto' ? autoDarkTone(color) : eff.background.dark
     const tones = illustrationTones(color, dark)
     ;(this.lookUniforms.hue.value as Color).setRGB(...tones.hue)
     ;(this.lookUniforms.dark.value as Color).setRGB(...tones.dark)
+    // The style's ground replaces the stage's own look shadow (kept for content without a look).
     this.lookShadows.setColors(tones.shadow, tones.dark)
-    this.lookShadows.setMode(look.shadow)
-    this.post.setOutline(look.outline.enabled ? { width: look.outline.width, crease: look.outline.crease, color: look.outline.color } : null)
+    this.lookShadows.setMode('none')
+    this.post.setOutline(eff.outline.enabled ? { width: eff.outline.width, crease: eff.outline.crease, color: eff.outline.color } : null)
+    const env: StyleEnv = { effective: eff, background: { color, dark, auto: eff.background === 'auto' } }
+    this.styles.apply(look, env)
     this.applyLookBackground()
+    this.syncLights()
   }
 
-  /** An explicit look background replaces the stage or scene background color (not a transparent one). */
+  /**
+   * An explicit look background (or a style that draws its own) replaces the stage or scene background color (not a
+   * transparent one).
+   */
   private applyLookBackground(): void {
     const look = this.lookValue
-    const explicit = look && look.background !== 'auto' ? look.background.color : null
+    const bg = this.effectiveBackground()
+    const explicit = look && bg !== 'auto' ? bg.color : look && this.styles.hasBackground ? this.lookBaseColor() : null
     if (this.modeValue === 'object') {
       const view = this.exporting ? 'default' : this.view.background
       let clearAlpha = 1
@@ -1744,17 +1838,24 @@ export class Stage {
       const roots = [...this.instances.values()].map((e) => e.content)
       assignOutlineIds(roots)
       this.lookShadows.setContent(roots, 0)
+      this.instanceGroup.updateMatrixWorld(true)
+      const bounds = new Box3()
+      for (const e of this.instances.values()) if (e.root.visible) bounds.expandByObject(e.content)
+      this.styles.setContent({ roots, groundY: 0, bounds, mode: 'scene' })
       return
     }
     const obj = this.object
     if (!obj) {
       this.lookShadows.setContent([], 0)
+      this.styles.setContent({ roots: [], groundY: 0, bounds: new Box3(), mode: 'object' })
       return
     }
     assignOutlineIds([obj])
     obj.updateMatrixWorld(true)
     const box = new Box3().setFromObject(obj)
-    this.lookShadows.setContent([obj], box.isEmpty() ? 0 : box.min.y)
+    const groundY = box.isEmpty() ? 0 : box.min.y
+    this.lookShadows.setContent([obj], groundY)
+    this.styles.setContent({ roots: [obj], groundY, bounds: box, mode: 'object' })
   }
 
   /** Fresh object load: an illustration look starts from the true isometric orthographic camera. */
@@ -1792,14 +1893,23 @@ export class Stage {
     const look = this.lookValue
     if (!look) return
     const offset = cam.position.clone().sub(this.controls.target)
-    const l = lightDirection(look.light, azimuthOf(offset.x, offset.z))
+    const cameraAzimuth = azimuthOf(offset.x, offset.z)
+    const l = lightDirection(this.lookStyle?.effective.light ?? look.light, cameraAzimuth)
     ;(u.lightDir.value as Vector3).set(l[0], l[1], l[2])
     this.sun.position.set(l[0], l[1], l[2]).multiplyScalar(SUN_POSITION.length())
     this.lookShadows.setLight(l)
-    if (look.shadow === 'flat') {
-      this.scene.updateMatrixWorld()
-      this.lookShadows.update()
-    }
+    this.scene.updateMatrixWorld()
+    this.styles.frame({
+      camera: cam,
+      keyDirection: l,
+      cameraAzimuth,
+      time: this.styleTime(),
+      // renderImage/renderVideo clear the background for transparent output; the object view's transparent option too.
+      transparent: this.scene.background === null && this.renderer.getClearAlpha() < 1,
+      width: size.x,
+      height: size.y,
+      pixelScale: this.renderer.getPixelRatio() * this.renderSupersample,
+    })
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1815,10 +1925,10 @@ export class Stage {
     if (!obj) return
     const box = this.atRest(() => new Box3().setFromObject(obj))
     if (box.isEmpty()) return
-    const look = this.lookValue
-    if (look && look.shadow === 'flat') {
+    const eff = this.lookValue ? (this.lookStyle?.effective ?? resolveLookStyle(this.lookValue).effective) : undefined
+    if (eff && eff.shadow === 'flat') {
       const view = this.camera.position.clone().sub(this.controls.target)
-      const l = lightDirection(look.light, view.lengthSq() > 1e-12 ? azimuthOf(view.x, view.z) : undefined)
+      const l = lightDirection(eff.light, view.lengthSq() > 1e-12 ? azimuthOf(view.x, view.z) : undefined)
       const b = boundsWithShadow(box.min.toArray(), box.max.toArray(), l, box.min.y)
       box.min.fromArray(b.min)
       box.max.fromArray(b.max)

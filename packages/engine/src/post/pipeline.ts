@@ -1,4 +1,4 @@
-import type { Camera, Scene } from 'three'
+import { type Camera, OrthographicCamera, PerspectiveCamera, type Scene, Vector2 } from 'three'
 import {
   RenderPipeline,
   type WebGPURenderer,
@@ -33,6 +33,7 @@ import {
   writeOutlineSettings,
 } from './outline.js'
 import type { PostEffect } from '../schema/scene.js'
+import type { PostInput, StyleFrameUniforms } from '../styles/runtime/types.js'
 
 // TSL's generics are too strict for numeric uniforms mixed into float math; the graph is checked at build time.
 type Uniforms = Record<string, any>
@@ -51,11 +52,12 @@ function paramsOf(effect: PostEffect): Record<string, number> {
  * listed before it also operate on the pixelated image. (`pixelationPass` from the addons renders the
  * scene a second time at low resolution; sampling the existing scene pass avoids that.)
  */
-export function buildPostGraph(scenePass: PassNodeLike, effects: PostEffect[], uniforms: Uniforms[]) {
+export function buildPostGraph(scenePass: PassNodeLike, effects: PostEffect[], uniforms: Uniforms[], styleColor: any = null) {
   const sceneTex = scenePass.getTextureNode()
   const pixelIndex = effects.findIndex((e) => e.kind === 'pixelate')
-  let color: any = sceneTex
-  if (pixelIndex >= 0) {
+  // A style post stage replaces the scene source; `pixelate` then has no texture to resample and is skipped.
+  let color: any = styleColor ?? sceneTex
+  if (pixelIndex >= 0 && styleColor === null) {
     const size = uniforms[pixelIndex]!.size!
     const snapped = floor(screenCoordinate.div(size)).mul(size).add(size.mul(0.5))
     color = sceneTex.sample(snapped.div(screenSize))
@@ -90,6 +92,24 @@ export function buildPostGraph(scenePass: PassNodeLike, effects: PostEffect[], u
   return color
 }
 
+/** Per-frame uniforms of the style post stage and screen-space style materials (see `StyleFrameUniforms`). */
+export function createStyleFrameUniforms(): StyleFrameUniforms {
+  return {
+    resolution: uniform(new Vector2(1, 1)),
+    pixelScale: uniform(1),
+    dpr: uniform(1),
+    supersample: uniform(1),
+    transparent: uniform(0),
+    time: uniform(0),
+    near: uniform(0.1),
+    far: uniform(100),
+    ortho: uniform(0),
+  } as unknown as StyleFrameUniforms
+}
+
+/** A style's post stage: builds the node that replaces the scene colour, before the scene effects and the outline. */
+export type StylePostBuilder = (input: PostInput) => any
+
 /**
  * Post-processing for the stage. With no effects it renders straight to the canvas; with effects it
  * renders the scene through a `RenderPipeline` (three 0.187 name; `PostProcessing` is a deprecated
@@ -106,6 +126,9 @@ export class PostPipeline {
   private outline: OutlineSettings | null = null
   private readonly outlineUniforms: OutlineUniforms = createOutlineUniforms()
   private rebuilds = 0
+  private stylePost: StylePostBuilder | null = null
+  /** Shared per-frame uniforms of the style post stage (written on every `render`). */
+  readonly styleFrame: StyleFrameUniforms = createStyleFrameUniforms()
   /** Render supersample (renderImage); the outline width scales with it and the pixel ratio. */
   supersample = 1
 
@@ -126,7 +149,27 @@ export class PostPipeline {
   }
 
   get active(): boolean {
-    return this.effects.length > 0 || this.outline !== null
+    return this.effects.length > 0 || this.outline !== null || this.stylePost !== null
+  }
+
+  /** Test seam: an id/normal pass exists (outlines on, or the style post stage read `ids`). */
+  get hasIdPass(): boolean {
+    return this.idPass !== null
+  }
+
+  /** Test seam: a style post stage is set. */
+  get hasStylePost(): boolean {
+    return this.stylePost !== null
+  }
+
+  /**
+   * The style post stage (between the scene pass and the effects), or null. Every call rebuilds the graph, so call it
+   * when the style changes or asks for a rebuild, not on parameter changes (those are uniforms).
+   */
+  setStylePost(builder: StylePostBuilder | null): void {
+    if (builder === null && this.stylePost === null) return
+    this.stylePost = builder
+    this.rebuild()
   }
 
   /** Current outline settings; null when outlines are off. */
@@ -181,6 +224,7 @@ export class PostPipeline {
   }
 
   render(): void {
+    this.writeStyleFrame()
     if (this.outline) {
       const size = drawingBufferSize(this.renderer)
       writeOutlineSettings(this.outlineUniforms, this.outline, this.renderer.getPixelRatio(), this.supersample)
@@ -190,8 +234,26 @@ export class PostPipeline {
     else this.renderer.render(this.scene, this.camera)
   }
 
+  /** Resolution, pixel scale and camera values of `styleFrame` (time and transparency are the Stage's). */
+  writeStyleFrame(): void {
+    const f = this.styleFrame
+    const size = this.renderer.getDrawingBufferSize(new Vector2())
+    ;(f.resolution.value as Vector2).copy(size)
+    const dpr = this.renderer.getPixelRatio()
+    f.dpr.value = dpr
+    f.supersample.value = this.supersample
+    f.pixelScale.value = dpr * this.supersample
+    const cam = this.camera
+    if (cam instanceof OrthographicCamera || cam instanceof PerspectiveCamera) {
+      f.near.value = cam.near
+      f.far.value = cam.far
+      f.ortho.value = cam instanceof OrthographicCamera ? 1 : 0
+    }
+  }
+
   dispose(): void {
     this.teardown()
+    this.stylePost = null
     this.outline = null
     this.effects = []
     this.kinds = ''
@@ -217,11 +279,29 @@ export class PostPipeline {
     if (!this.active) return
     this.rebuilds++
     this.scenePass = pass(this.scene, this.camera)
-    const color = buildPostGraph(this.scenePass, this.effects, this.uniforms)
+    const ids = () => (this.idPass ??= createOutlineIdPass(this.scene, this.camera))
+    let styleColor: any = null
+    if (this.stylePost) {
+      const scenePass = this.scenePass
+      const input: PostInput = {
+        color: scenePass.getTextureNode(),
+        scenePass,
+        depth: scenePass.getTextureNode('depth'),
+        get ids() {
+          return ids().getTextureNode('output')
+        },
+        get idsDepth() {
+          return ids().getTextureNode('depth')
+        },
+        frame: this.styleFrame,
+      }
+      styleColor = this.stylePost(input)
+    }
+    const color = buildPostGraph(this.scenePass, this.effects, this.uniforms, styleColor)
     if (this.outline) {
       // Ink goes over the output-transformed (sRGB) image like the reference, then FXAA smooths the lines.
-      this.idPass = createOutlineIdPass(this.scene, this.camera)
-      const out = fxaa(outlineComposite(renderOutput(color), this.idPass, this.outlineUniforms))
+      const idPass = ids()
+      const out = fxaa(outlineComposite(renderOutput(color), idPass, this.outlineUniforms))
       this.pipeline = new RenderPipeline(this.renderer, out)
       this.pipeline.outputColorTransform = false
     } else {

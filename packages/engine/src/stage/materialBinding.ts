@@ -19,6 +19,15 @@ import { buildPlush } from '../shaders/presets/plush.js'
 /** Look styles that restyle a mesh's own materials (`materials: []`) from their base color. */
 export type OwnStyle = 'illustration' | 'plush'
 
+/**
+ * Restyles the meshes' own materials (`materials: []`): the material for one slot of a mesh, or null to keep the
+ * authored one. The Stage passes the active style runtime's (`stage/styleBinding.ts`); the restyler owns what it
+ * returns (the binder never disposes those materials). A new restyler object reassigns every mesh.
+ */
+export interface OwnRestyle {
+  materialFor(mesh: Mesh, material: Material, slot: number): Material | null
+}
+
 /** Name of the child meshes that carry extra hull passes (toon outline). */
 export const SHELL_NAME = '__zee_shell'
 export const EXTRA_MATERIALS_WARNING = 'only the first material is applied in this version'
@@ -75,6 +84,7 @@ export class MaterialBinder {
   /** True while `materials: []` is applied (meshes show their own materials, possibly restyled). */
   private onOwn = false
   private ownStyle: OwnStyle | null = null
+  private restyle: OwnRestyle | null = null
   /** Restyled own materials by `style|color|side`, shared by meshes of the same color. */
   private readonly styled = new Map<string, NodeMaterial>()
 
@@ -112,6 +122,16 @@ export class MaterialBinder {
     this.styled.clear()
     if (this.onOwn) this.assignOwn()
     for (const m of stale) m.dispose()
+  }
+
+  /**
+   * Restyler for the meshes' own materials (takes precedence over `setOwnStyle`); `null` shows the originals (or the
+   * legacy own style). Passing a new object reassigns every mesh, even when the previous one was equivalent.
+   */
+  setOwnRestyle(restyle: OwnRestyle | null): void {
+    if (restyle === this.restyle) return
+    this.restyle = restyle
+    if (this.onOwn) this.assignOwn()
   }
 
   currentModuleParams(): ParamDef[] | null {
@@ -218,9 +238,14 @@ export class MaterialBinder {
   /** Own materials on every mesh: the originals, or their restyled versions when an own style is set. */
   private assignOwn(): void {
     const style = this.ownStyle
+    const restyle = this.restyle
     for (const [mesh, material] of this.originals) {
       removeShells(mesh)
-      mesh.material = style ? this.styledFor(style, Array.isArray(material) ? material[0] : material) : material
+      if (restyle) {
+        mesh.material = Array.isArray(material)
+          ? material.map((m, i) => restyle.materialFor(mesh, m, i) ?? m)
+          : (restyle.materialFor(mesh, material, 0) ?? material)
+      } else mesh.material = style ? this.styledFor(style, Array.isArray(material) ? material[0] : material) : material
     }
     this.assignedTo = null
   }

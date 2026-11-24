@@ -31,6 +31,7 @@ export class LookShadows {
   private readonly flatMaterial = new MeshBasicNodeMaterial({ depthWrite: false })
   private readonly contactMaterial = new MeshBasicNodeMaterial({ depthWrite: false, transparent: true })
   private readonly contactColor = uniform(new Color())
+  private readonly contactOpacity = uniform(CONTACT_OPACITY)
   private readonly contact: Mesh
   private entries: Entry[] = []
   private roots: Object3D[] = []
@@ -46,7 +47,7 @@ export class LookShadows {
     this.flatMaterial.color = new Color()
     this.contactMaterial.colorNode = this.contactColor
     const r = length(uv().sub(0.5)).mul(2)
-    this.contactMaterial.opacityNode = pow(float(1).sub(smoothstep(0, 1, r)), 1.5).mul(CONTACT_OPACITY)
+    this.contactMaterial.opacityNode = pow(float(1).sub(smoothstep(0, 1, r)), 1.5).mul(this.contactOpacity)
     this.contact = new Mesh(new CircleGeometry(1, 48), this.contactMaterial)
     this.contact.rotation.x = -Math.PI / 2
     this.contact.name = '__zee_contact_shadow'
@@ -72,6 +73,11 @@ export class LookShadows {
   setColors(flat: Vec3, contact: Vec3): void {
     ;(this.flatMaterial.color as Color).setRGB(flat[0], flat[1], flat[2])
     ;(this.contactColor.value as Color).setRGB(contact[0], contact[1], contact[2])
+  }
+
+  /** Peak opacity of the contact blob (default 0.55). */
+  setContactOpacity(opacity: number): void {
+    this.contactOpacity.value = Math.min(1, Math.max(0, opacity))
   }
 
   setLight(l: Vec3): void {

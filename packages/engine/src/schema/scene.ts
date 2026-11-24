@@ -2,6 +2,7 @@
 // types; Tasks 2.2–2.6 import only the types and constants, which are fixed here.
 import { z } from 'zod'
 import { type Look, lookSchema } from './look.js'
+import { compactLook } from '../styles/catalog.js'
 import { ID_PATTERN, type Vec3, vec3Schema } from './common.js'
 import { SchemaError } from './errors.js'
 import { type MaterialSpec, materialSpecSchema } from './material.js'
@@ -375,7 +376,7 @@ export function serializeSceneFile(file: SceneFile): string {
         keys: t.keys.map((k) => ({ t: k.t, value: k.value, ease: k.ease })),
       })),
     },
-    ...(file.look ? { look: file.look } : {}),
+    ...(file.look ? { look: compactLook(file.look) } : {}),
   }
   return JSON.stringify(ordered, null, 2) + '\n'
 }
