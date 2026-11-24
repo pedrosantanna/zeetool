@@ -1,4 +1,5 @@
 import { promises as fsp } from 'node:fs'
+import { createRequire } from 'node:module'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
@@ -33,11 +34,11 @@ function send(res: ServerResponse, status: number, body?: string, type?: string)
   res.end(body)
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => chunks.push(c))
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('end', () => resolve(Buffer.concat(chunks)))
     req.on('error', reject)
   })
 }
@@ -57,11 +58,27 @@ function resolveInside(root: string, encoded: string): string | null {
   return abs
 }
 
-async function atomicWrite(file: string, content: string): Promise<void> {
+async function atomicWrite(file: string, content: string | Buffer): Promise<void> {
   await fsp.mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp-${process.pid}`
   await fsp.writeFile(tmp, content)
   await fsp.rename(tmp, file)
+}
+
+/** True when the request carries an Origin whose host differs from the Host header. */
+function isCrossOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin
+  if (origin === undefined) return false
+  try {
+    return new URL(origin).host !== req.headers.host
+  } catch {
+    return true
+  }
+}
+
+function engineAssetsRoot(): string {
+  const pkg = createRequire(import.meta.url).resolve('@zee-tool/engine/package.json')
+  return path.join(path.dirname(pkg), 'assets')
 }
 
 function toEvent(kind: string, file: string, root: string): WorkspaceEvent {
@@ -82,19 +99,23 @@ export function workspacePlugin(ws: WorkspacePaths): Plugin {
     configureServer(server) {
       const filePrefix = `${ZEE_HTTP_PREFIX}/file/`
       const assetPrefix = `${ZEE_HTTP_PREFIX}/asset/`
+      const builtinPrefix = `${ZEE_HTTP_PREFIX}/builtin/`
 
       server.middlewares.use(async (req, res, next) => {
         const url = (req.url ?? '').split('?')[0]!
         if (!url.startsWith(ZEE_HTTP_PREFIX + '/')) return next()
+        if (isCrossOrigin(req)) return send(res, 403)
         try {
           if (req.method === 'GET' && url === `${ZEE_HTTP_PREFIX}/index`) {
             return send(res, 200, JSON.stringify(await buildIndex(ws)), 'application/json')
           }
           const isFile = url.startsWith(filePrefix)
           const isAsset = url.startsWith(assetPrefix)
-          if (!isFile && !isAsset) return send(res, 404)
-          const tail = url.slice((isFile ? filePrefix : assetPrefix).length)
-          const abs = resolveInside(ws.root, tail)
+          const isBuiltin = url.startsWith(builtinPrefix)
+          if (!isFile && !isAsset && !isBuiltin) return send(res, 404)
+          const prefix = isFile ? filePrefix : isAsset ? assetPrefix : builtinPrefix
+          const tail = url.slice(prefix.length)
+          const abs = resolveInside(isBuiltin ? engineAssetsRoot() : ws.root, tail)
 
           if (req.method === 'GET') {
             if (!abs) return send(res, 404)
@@ -112,10 +133,10 @@ export function workspacePlugin(ws: WorkspacePaths): Plugin {
           if (req.method === 'PUT' && isFile) {
             if (!abs) return send(res, 400)
             const body = await readBody(req)
-            let content = body
+            let content: string | Buffer = body
             if (abs.endsWith(OBJECT_FILE_SUFFIX)) {
               try {
-                content = serializeObjectFile(parseObjectFile(JSON.parse(body), tail))
+                content = serializeObjectFile(parseObjectFile(JSON.parse(body.toString('utf8')), tail))
               } catch (err) {
                 if (err instanceof SyntaxError || err instanceof SchemaError) {
                   return send(res, 422, JSON.stringify({ error: err.message }), 'application/json')

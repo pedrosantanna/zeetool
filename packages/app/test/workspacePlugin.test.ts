@@ -1,4 +1,5 @@
 import { promises as fsp } from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -135,5 +136,40 @@ describe('workspacePlugin', () => {
     ws0.close()
     expect(data.path).toBe('objects/delta.object.json')
     expect(at - start).toBeLessThan(2000)
+  })
+
+  it('GET /__zee/builtin serves engine assets as image/png', async () => {
+    const res = await fetch(`${base}/__zee/builtin/matcaps/clay.png`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/png')
+    const pkg = createRequire(import.meta.url).resolve('@zee-tool/engine/package.json')
+    const expected = await fsp.readFile(path.join(path.dirname(pkg), 'assets/matcaps/clay.png'))
+    expect(Buffer.from(await res.arrayBuffer()).equals(expected)).toBe(true)
+  })
+
+  it('GET /__zee/builtin traversal returns 404', async () => {
+    const res = await fetch(`${base}/__zee/builtin/..%2Fpackage.json`)
+    expect(res.status).toBe(404)
+  })
+
+  it('PUT writes binary bodies unchanged', async () => {
+    const bytes = Buffer.from([0, 255, 1, 254])
+    const res = await fetch(`${base}/__zee/file/renders/x.bin`, { method: 'PUT', body: bytes })
+    expect(res.status).toBe(204)
+    expect((await fsp.readFile(path.join(ws.root, 'renders/x.bin'))).equals(bytes)).toBe(true)
+  })
+
+  it('rejects a cross-origin request with 403 and leaves the file untouched', async () => {
+    const rel = 'objects/alpha.object.json'
+    const before = await fsp.readFile(path.join(ws.root, rel), 'utf8')
+    const res = await fetch(`${base}/__zee/file/${rel}`, {
+      method: 'PUT',
+      body: '{}',
+      headers: { Origin: 'http://evil.test' },
+    })
+    expect(res.status).toBe(403)
+    expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(before)
+    const get = await fetch(`${base}/__zee/index`, { headers: { Origin: 'http://evil.test' } })
+    expect(get.status).toBe(403)
   })
 })
