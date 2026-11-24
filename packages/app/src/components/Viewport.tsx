@@ -9,6 +9,7 @@ import {
   type Projection,
   type SceneReport,
 } from '@zee-tool/engine/stage'
+import { setObjectOptions } from './viewportFraming'
 import { isModuleMaterial, type ObjectFile } from '@zee-tool/engine'
 import { objectBaseUrl } from '../workspace/client'
 import { fileStateOf, type ObjectState, type ObjectTab, type OpenTab } from '../state/tabs'
@@ -248,6 +249,8 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
   // once the file appears. With a shader module, every WorkspaceEvent re-applies the materials with
   // `moduleVersion = workspaceEventCount`, so edits to the module hot-reload.
   const loaded = useRef<{ stage: Stage; meshKey: string; rigKey: string; materialsKey: string; moduleVersion: number } | null>(null)
+  /** Id of the object last loaded into this tab's Stage; a load of the same id keeps the camera. */
+  const loadedId = useRef<{ stage: Stage; id: string } | null>(null)
   const latestFile = useRef<ObjectFile | null>(null)
   const file = object.status === 'ready' ? object.file : null
   latestFile.current = file
@@ -284,9 +287,10 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
     materialRequest.current++
     setLoadError(null)
     stage
-      .setObject(file, objectBaseUrl(path))
+      .setObject(file, objectBaseUrl(path), setObjectOptions(loadedId.current?.stage === stage ? loadedId.current.id : null, file.id))
       .then((r) => {
         if (id !== request.current) return
+        loadedId.current = { stage, id: file.id }
         loaded.current = { stage, meshKey, rigKey, materialsKey, moduleVersion }
         setMissing(null)
         report(path, r)

@@ -37,7 +37,12 @@ export interface RenderDialogProps {
   ): Promise<VideoResult>
   /** Called when "Edit in timeline" is pressed (the dialog closes itself). */
   onEditTimeline?(): void
+  /** Presets from `zee.config.ts`, listed under "Workspace" (already validated). */
+  extraRenderPresets?: readonly RenderPreset[]
+  extraVideoPresets?: readonly VideoPreset[]
 }
+
+const NO_PRESETS: readonly never[] = []
 
 type Mode = 'image' | 'video' | 'gif'
 const MODES: Mode[] = ['image', 'video', 'gif']
@@ -56,7 +61,6 @@ const GROUPS: { id: RenderPresetGroup; label: string }[] = [
 ]
 const FORMATS: ImageFormat[] = ['png', 'webp', 'jpg']
 const SUPERSAMPLES = [1, 2, 4] as const
-const SELECT_ITEMS = [...RENDER_PRESETS.map((p) => ({ value: p.id, label: p.label })), { value: CUSTOM, label: 'Custom' }]
 
 interface Settings {
   presetId: string
@@ -86,11 +90,11 @@ function parseDimension(text: string): number {
   return text.trim() === '' ? NaN : Number(text)
 }
 
-function toPreset(s: Settings): RenderPreset {
+function toPreset(s: Settings, lookup: (id: string) => RenderPreset | undefined): RenderPreset {
   return {
     id: s.presetId,
-    label: s.presetId === CUSTOM ? 'Custom' : (getRenderPreset(s.presetId)?.label ?? s.presetId),
-    group: getRenderPreset(s.presetId)?.group ?? 'screen',
+    label: s.presetId === CUSTOM ? 'Custom' : (lookup(s.presetId)?.label ?? s.presetId),
+    group: lookup(s.presetId)?.group ?? 'screen',
     width: parseDimension(s.width),
     height: parseDimension(s.height),
     format: s.format,
@@ -179,7 +183,18 @@ function DimensionField({ label, testId, value, onChange }: { label: string; tes
  * result, then download it or save it under `renders/`. Settings survive close/reopen while the
  * component stays mounted; the result (and its object URL) does not.
  */
-export function RenderDialog({ open, onOpenChange, objectId, render, save, scene = null, renderVideo, onEditTimeline }: RenderDialogProps) {
+export function RenderDialog({
+  open,
+  onOpenChange,
+  objectId,
+  render,
+  save,
+  scene = null,
+  renderVideo,
+  onEditTimeline,
+  extraRenderPresets = NO_PRESETS,
+  extraVideoPresets = NO_PRESETS,
+}: RenderDialogProps) {
   const [mode, setMode] = useState<Mode>('image')
   const [videoPresetId, setVideoPresetId] = useState('hd-30')
   const [gifPresetId, setGifPresetId] = useState('gif-square')
@@ -194,7 +209,15 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save, scene
   /** bumped by every render start and every cancel; a result only counts while its token is current */
   const token = useRef(0)
 
-  const preset = useMemo(() => toPreset(settings), [settings])
+  const lookupRender = useMemo(
+    () => (id: string) => extraRenderPresets.find((p) => p.id === id) ?? getRenderPreset(id),
+    [extraRenderPresets],
+  )
+  const selectItems = useMemo(
+    () => [...RENDER_PRESETS, ...extraRenderPresets].map((p) => ({ value: p.id, label: p.label })).concat({ value: CUSTOM, label: 'Custom' }),
+    [extraRenderPresets],
+  )
+  const preset = useMemo(() => toPreset(settings, lookupRender), [settings, lookupRender])
   const problems = useMemo(() => validateRenderPreset(preset), [preset])
   const effective = problems.length === 0 ? effectiveSupersample(preset) : preset.supersample
   const previewUrl = useMemo(() => (done ? URL.createObjectURL(done.result.blob) : null), [done])
@@ -221,10 +244,10 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save, scene
   const motion = activeMode !== 'image'
   const motionPresetId = activeMode === 'gif' ? gifPresetId : videoPresetId
   const motionPreset = useMemo(() => {
-    const p = getVideoPreset(motionPresetId)
+    const p = extraVideoPresets.find((v) => v.id === motionPresetId) ?? getVideoPreset(motionPresetId)
     // Video follows the scene's fps; GIF keeps its own (low) preset fps to stay small.
     return p && scene && p.container !== 'gif' ? ({ ...p, fps: scene.fps } as VideoPreset) : p
-  }, [motionPresetId, scene])
+  }, [motionPresetId, scene, extraVideoPresets])
   const frames = scene && motionPreset ? frameCount(scene.duration, motionPreset.fps) : 0
   const pickMode = (m: Mode) => {
     clearResult()
@@ -357,7 +380,7 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save, scene
             <>
               <Row label="Preset">
                 <Select.Root
-                  items={VIDEO_PRESETS.filter((p) => (activeMode === 'gif') === (p.container === 'gif')).map((p) => ({ value: p.id, label: p.label }))}
+                  items={[...VIDEO_PRESETS, ...extraVideoPresets].filter((p) => (activeMode === 'gif') === (p.container === 'gif')).map((p) => ({ value: p.id, label: p.label }))}
                   value={motionPresetId}
                   onValueChange={(id) => {
                     if (typeof id !== 'string') return
@@ -395,6 +418,23 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save, scene
                               ))}
                             </Select.Group>
                           ))}
+                          {extraVideoPresets.some((p) => (activeMode === 'gif') === (p.container === 'gif')) && (
+                            <Select.Group>
+                              <Select.GroupLabel className="px-2 py-1 text-[10px] font-semibold tracking-wide text-muted uppercase">
+                                Workspace
+                              </Select.GroupLabel>
+                              {extraVideoPresets
+                                .filter((p) => (activeMode === 'gif') === (p.container === 'gif'))
+                                .map((p) => (
+                                  <PresetItem
+                                    key={p.id}
+                                    value={p.id}
+                                    label={p.label}
+                                    detail={`${p.width}×${p.height} ${p.container.toUpperCase()}`}
+                                  />
+                                ))}
+                            </Select.Group>
+                          )}
                         </Select.List>
                       </Select.Popup>
                     </Select.Positioner>
@@ -433,14 +473,14 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save, scene
           <>
           <Row label="Preset">
             <Select.Root
-              items={SELECT_ITEMS}
+              items={selectItems}
               value={settings.presetId}
               onValueChange={(id) => {
                 if (typeof id !== 'string' || id === CUSTOM) {
                   if (id === CUSTOM) edit({ presetId: CUSTOM })
                   return
                 }
-                const p = getRenderPreset(id)
+                const p = lookupRender(id)
                 if (p) {
                   clearResult()
                   setSettings(fromPreset(p))
@@ -471,6 +511,16 @@ export function RenderDialog({ open, onOpenChange, objectId, render, save, scene
                           ))}
                         </Select.Group>
                       ))}
+                      {extraRenderPresets.length > 0 && (
+                        <Select.Group>
+                          <Select.GroupLabel className="px-2 py-1 text-[10px] font-semibold tracking-wide text-muted uppercase">
+                            Workspace
+                          </Select.GroupLabel>
+                          {extraRenderPresets.map((p) => (
+                            <PresetItem key={p.id} value={p.id} label={p.label} detail={`${p.width}×${p.height}`} />
+                          ))}
+                        </Select.Group>
+                      )}
                       <Select.Group>
                         <Select.GroupLabel className="px-2 py-1 text-[10px] font-semibold tracking-wide text-muted uppercase">
                           Other

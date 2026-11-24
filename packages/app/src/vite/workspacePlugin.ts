@@ -17,6 +17,7 @@ import {
   type WorkspaceEvent,
   type WorkspacePaths,
 } from '@zee-tool/engine'
+import { loadConfig } from '../extend/loadConfig.js'
 import { buildIndex } from './workspaceIndex.js'
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -116,6 +117,9 @@ export function workspacePlugin(ws: WorkspacePaths): Plugin {
         try {
           if (req.method === 'GET' && url === `${ZEE_HTTP_PREFIX}/index`) {
             return send(res, 200, JSON.stringify(await buildIndex(ws)), 'application/json')
+          }
+          if (req.method === 'GET' && url === `${ZEE_HTTP_PREFIX}/config`) {
+            return send(res, 200, JSON.stringify(await loadConfig(server, ws.config, ws.root)), 'application/json')
           }
           const isFile = url.startsWith(filePrefix)
           const isAsset = url.startsWith(assetPrefix)

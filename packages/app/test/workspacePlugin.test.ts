@@ -31,7 +31,7 @@ beforeEach(async () => {
     presets: path.join(root, 'presets'),
     renders: path.join(root, 'renders'),
     skills: path.join(root, 'skills'),
-    config: path.join(root, 'zee.config.json'),
+    config: path.join(root, 'zee.config.ts'),
   }
   for (const dir of [ws.objects, ws.scenes, ws.shaders, ws.presets, ws.renders, ws.skills]) {
     await fsp.mkdir(dir, { recursive: true })
@@ -58,11 +58,11 @@ describe('workspacePlugin', () => {
   it('GET /__zee/index lists the objects', async () => {
     const res = await fetch(`${base}/__zee/index`)
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { objects: { path: string; id: string; error: null }[]; scenes: unknown[] }
+    const body = (await res.json()) as { objects: { path: string; id: string; error: null; meshKind: string }[]; scenes: unknown[] }
     expect(body.scenes).toEqual([])
-    expect(body.objects.map((o) => [o.path, o.id, o.error])).toEqual([
-      ['objects/alpha.object.json', 'alpha', null],
-      ['objects/beta.object.json', 'beta', null],
+    expect(body.objects.map((o) => [o.path, o.id, o.error, o.meshKind])).toEqual([
+      ['objects/alpha.object.json', 'alpha', null, 'primitive'],
+      ['objects/beta.object.json', 'beta', null, 'primitive'],
     ])
   })
 
@@ -220,5 +220,42 @@ describe('workspacePlugin', () => {
     expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(before)
     const get = await fetch(`${base}/__zee/index`, { headers: { Origin: 'http://evil.test' } })
     expect(get.status).toBe(403)
+  })
+
+  describe('GET /__zee/config', () => {
+    const get = async () => (await (await fetch(`${base}/__zee/config`)).json()) as { config: unknown; problems: string[]; error: string | null }
+
+    it('returns an empty config when the file is missing', async () => {
+      expect(await get()).toEqual({ config: {}, problems: [], error: null })
+    })
+
+    it('loads and validates a TypeScript config', async () => {
+      await fsp.writeFile(ws.config, 'const budgets: { maxTriangles: number } = { maxTriangles: 9 }\nexport default { budgets, nope: 1 }\n')
+      const body = await get()
+      expect(body.error).toBeNull()
+      expect(body.config).toEqual({ budgets: { maxTriangles: 9 } })
+      expect(body.problems).toEqual(['unknown key "nope"'])
+    })
+
+    it('reports a throwing module and recovers after the file is fixed', async () => {
+      await fsp.writeFile(ws.config, "throw new Error('boom')\nexport default {}\n")
+      const bad = await get()
+      expect(bad.error).toContain('boom')
+      expect(bad.config).toEqual({})
+      await fsp.writeFile(ws.config, 'export default { budgets: { maxTexture: 64 } }\n')
+      expect(await get()).toEqual({ config: { budgets: { maxTexture: 64 } }, problems: [], error: null })
+    })
+
+    it('reports a syntax error', async () => {
+      await fsp.writeFile(ws.config, 'export default {{{\n')
+      const body = await get()
+      expect(body.error).toBeTruthy()
+      expect(body.config).toEqual({})
+    })
+
+    it('rejects cross-origin requests', async () => {
+      const res = await fetch(`${base}/__zee/config`, { headers: { Origin: 'http://evil.example' } })
+      expect(res.status).toBe(403)
+    })
   })
 })

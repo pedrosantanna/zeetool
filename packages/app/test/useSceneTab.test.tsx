@@ -131,7 +131,7 @@ vi.mock('../src/workspace/client', async () => {
         .filter((p) => p.endsWith('.object.json'))
         .map((p) => {
           const f = engine.parseObjectFile(read(p), p)
-          return { path: p, id: f.id, name: f.name, error: null }
+          return { path: p, id: f.id, name: f.name, error: null, meshKind: f.mesh.kind }
         }),
       scenes: paths
         .filter((p) => p.endsWith('.scene.json'))

@@ -12,8 +12,8 @@ const deps: ThumbnailDeps = {
   save: async () => {},
 }
 const entries = [
-  { path: 'objects/crate.object.json', id: 'crate', name: 'Crate', error: null },
-  { path: 'objects/hero.object.json', id: 'hero', name: 'Hero', error: null },
+  { path: 'objects/crate.object.json', id: 'crate', name: 'Crate', error: null, meshKind: 'primitive' as const },
+  { path: 'objects/hero.object.json', id: 'hero', name: 'Hero', error: null, meshKind: 'character' as const },
   { path: 'objects/broken.object.json', id: null, name: null, error: 'bad json' },
 ]
 const scenes = [{ path: 'scenes/shot.scene.json', id: 'shot', name: 'Shot', error: null, instances: 1 }]

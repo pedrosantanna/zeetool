@@ -49,7 +49,7 @@ export function HomeView({ connection, entries, scenes, active, onOpenObject, on
   const assets = useMemo<HomeAsset[]>(
     () => [
       ...scenes.map((e): HomeAsset => ({ path: e.path, id: e.id, name: e.name, kind: 'scene', error: e.error })),
-      ...entries.map((e): HomeAsset => ({ path: e.path, id: e.id, name: e.name, kind: thumbs[e.path]?.kind ?? 'object', error: e.error })),
+      ...entries.map((e): HomeAsset => ({ path: e.path, id: e.id, name: e.name, kind: thumbs[e.path]?.kind ?? (e.meshKind === 'character' ? 'character' : 'object'), error: e.error })),
     ],
     [entries, scenes, thumbs],
   )

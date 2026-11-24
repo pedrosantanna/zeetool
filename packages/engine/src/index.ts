@@ -11,5 +11,6 @@ export * from './export/formats.js'
 export * from './anim/timeline.js'
 export * from './lighting/presets.js'
 export * from './render/videoPresets.js'
+export * from './extend/config.js'
 // Browser-only Stage API lives at '@zee-tool/engine/stage' (see src/stage/index.ts); it is not re-exported here so Node consumers never load three/webgpu.
 export const ENGINE_VERSION = '0.0.0'

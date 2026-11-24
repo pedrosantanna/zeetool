@@ -271,4 +271,36 @@ describe('MaterialSection', () => {
       expect(screen.getByTestId('node-error-tint').textContent).toBe('cycle through nodes tint → tint')
     })
   })
+
+  describe('workspace presets', () => {
+    const red = { id: 'red-clay', label: 'Red clay', base: 'clay' as const, params: { color: '#c0392b' } }
+
+    it('lists them after the built-ins under a divider and commits base + params', async () => {
+      const user = userEvent.setup()
+      const { onCommit } = setup({ customPresets: [red] })
+      const buttons = screen.getAllByTestId(/^material-preset-/)
+      expect(buttons.at(-1)?.dataset.testid).toBe('material-preset-custom:red-clay')
+      expect(buttons.at(-1)?.textContent).toBe('Red clay')
+      expect(screen.getByTestId('material-presets-divider')).toBeTruthy()
+      await user.click(preset('custom:red-clay'))
+      expect(onCommit).toHaveBeenLastCalledWith([{ id: 'main', preset: 'clay', params: { color: '#c0392b' } }])
+    })
+
+    it('highlights the entry when the spec equals base + params instead of the built-in', () => {
+      setup({ customPresets: [red], value: [{ id: 'main', preset: 'clay', params: { color: '#c0392b' } }] })
+      expect(preset('custom:red-clay').getAttribute('aria-pressed')).toBe('true')
+      expect(preset('clay').getAttribute('aria-pressed')).toBe('false')
+    })
+
+    it('keeps the built-in highlighted when the params differ', () => {
+      setup({ customPresets: [red], value: [{ id: 'main', preset: 'clay', params: {} }] })
+      expect(preset('clay').getAttribute('aria-pressed')).toBe('true')
+      expect(preset('custom:red-clay').getAttribute('aria-pressed')).toBe('false')
+    })
+
+    it('shows no divider without workspace presets', () => {
+      setup()
+      expect(screen.queryByTestId('material-presets-divider')).toBeNull()
+    })
+  })
 })

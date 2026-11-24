@@ -66,7 +66,43 @@ export function Inventory(props: InventoryProps) {
   }
 
   const connected = connection === 'connected'
+  const characterEntries = entries.filter((e) => e.meshKind === 'character')
+  const objectEntries = entries.filter((e) => e.meshKind !== 'character')
 
+  const renderRow = (entry: ObjectIndexEntry, icon: ReactNode) => {
+                const selected = entry.path === selectedPath
+                const label = entry.name ?? basenameOf(entry.path)
+                return (
+                  <li key={entry.path} className="group relative">
+                    <button
+                      type="button"
+                      data-testid="inventory-row"
+                      data-path={entry.path}
+                      data-selected={selected || undefined}
+                      data-error={entry.error !== null || undefined}
+                      aria-current={selected || undefined}
+                      title={entry.error === null ? entry.path : undefined}
+                      onClick={() => onOpen(entry.path)}
+                      className={`${ROW_CLASS} pr-8`}
+                    >
+                      {icon}
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      {entry.error !== null && <ErrorBadge error={entry.error} />}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="inventory-add-to-scene"
+                      aria-label={`Add ${label} to scene`}
+                      title={props.canAddToScene ? 'Add to scene' : 'Open a scene to add objects to it'}
+                      disabled={!props.canAddToScene}
+                      onClick={() => props.onAddToScene(entry)}
+                      className={`${ICON_BUTTON} absolute top-1 right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible`}
+                    >
+                      <PlusIcon />
+                    </button>
+                  </li>
+                )
+  }
   return (
     <aside
       aria-label="Inventory"
@@ -135,7 +171,7 @@ export function Inventory(props: InventoryProps) {
             </ul>
           )}
 
-          <GroupHeader title="Characters" count={null}>
+          <GroupHeader title="Characters" count={connected ? characterEntries.length : null}>
             <button
               type="button"
               data-testid="inventory-new-character"
@@ -158,11 +194,16 @@ export function Inventory(props: InventoryProps) {
               onDone={() => setNamingCharacter(false)}
             />
           )}
-          {connected && !namingCharacter && (
+          {connected && !namingCharacter && characterEntries.length === 0 && (
             <p className="px-3 py-2 text-muted">Use + to generate a character. It is saved as an object.</p>
           )}
+          {connected && characterEntries.length > 0 && (
+            <ul aria-label="Characters" className="flex flex-col py-1">
+              {characterEntries.map((entry) => renderRow(entry, <PersonIcon />))}
+            </ul>
+          )}
 
-          <GroupHeader title="Objects" count={connected ? entries.length : null} />
+          <GroupHeader title="Objects" count={connected ? objectEntries.length : null} />
           {connection === 'loading' && <Skeleton label="Loading objects" />}
           {connection === 'disconnected' && (
             <p className="px-3 py-3 text-muted">No workspace connected.</p>
@@ -173,42 +214,9 @@ export function Inventory(props: InventoryProps) {
               <code className="font-mono text-foreground">zee/objects/</code>.
             </p>
           )}
-          {connected && entries.length > 0 && (
-            <ul className="flex flex-col py-1">
-              {entries.map((entry) => {
-                const selected = entry.path === selectedPath
-                const label = entry.name ?? basenameOf(entry.path)
-                return (
-                  <li key={entry.path} className="group relative">
-                    <button
-                      type="button"
-                      data-testid="inventory-row"
-                      data-path={entry.path}
-                      data-selected={selected || undefined}
-                      data-error={entry.error !== null || undefined}
-                      aria-current={selected || undefined}
-                      title={entry.error === null ? entry.path : undefined}
-                      onClick={() => onOpen(entry.path)}
-                      className={`${ROW_CLASS} pr-8`}
-                    >
-                      <CubeIcon />
-                      <span className="min-w-0 flex-1 truncate">{label}</span>
-                      {entry.error !== null && <ErrorBadge error={entry.error} />}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="inventory-add-to-scene"
-                      aria-label={`Add ${label} to scene`}
-                      title={props.canAddToScene ? 'Add to scene' : 'Open a scene to add objects to it'}
-                      disabled={!props.canAddToScene}
-                      onClick={() => props.onAddToScene(entry)}
-                      className={`${ICON_BUTTON} absolute top-1 right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:invisible`}
-                    >
-                      <PlusIcon />
-                    </button>
-                  </li>
-                )
-              })}
+          {connected && objectEntries.length > 0 && (
+            <ul aria-label="Objects" className="flex flex-col py-1">
+              {objectEntries.map((entry) => renderRow(entry, <CubeIcon />))}
             </ul>
           )}
         </ScrollArea.Viewport>

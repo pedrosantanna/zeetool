@@ -9,11 +9,13 @@ import {
   isGraphMaterial,
   isModuleMaterial,
   resolveParams,
+  type MaterialPresetDef,
   type MaterialSpec,
   type ParamDef,
   type ParamValue,
   type ShaderPreset,
 } from '@zee-tool/engine'
+import { materialsOfPreset, matchMaterialPreset } from '../extend/presets'
 import { graphFromPreset } from '../nodes/convert'
 import { NodeView } from '../nodes/NodeView'
 import { useGesture } from '../state/gesture'
@@ -31,6 +33,8 @@ export interface MaterialSectionProps {
   errorNodeId?: string | null
   /** Element the node view is portaled into (an overlay over the viewport area); document.body when unset. */
   nodeViewHost?: HTMLElement | null
+  /** Workspace presets from `zee.config.ts`, listed after the built-ins. */
+  customPresets?: MaterialPresetDef[]
   /** Counter the app bumps on every `object-changed` event for this object's path. */
   externalChange: number
   /** Every live change during a param gesture (wired to `stage.applyMaterials`). */
@@ -45,7 +49,7 @@ export interface MaterialSectionProps {
   onGestureChange?(active: boolean): void
 }
 
-type Mode = 'source' | ShaderPreset | 'custom'
+type Mode = 'source' | ShaderPreset | 'custom' | `custom:${string}`
 
 const PRESET_OPTIONS: { mode: Mode; label: string }[] = [
   { mode: 'source', label: 'Source' },
@@ -121,7 +125,9 @@ export function MaterialSection(props: MaterialSectionProps) {
     equals: sameMaterials,
   })
   const shown = gesture.live ?? value
-  const mode = modeOf(value)
+  const customPresets = props.customPresets ?? []
+  const matched = matchMaterialPreset(value, customPresets)
+  const mode: Mode = matched ? `custom:${matched.id}` : modeOf(value)
   const spec = shown[0]
   const defs: ParamDef[] = !spec
     ? []
@@ -135,7 +141,9 @@ export function MaterialSection(props: MaterialSectionProps) {
   const pick = (next: Mode) => {
     if (next === mode || next === 'custom') return
     gesture.end('commit')
-    props.onCommit(next === 'source' ? [] : [{ id: 'main', preset: next, params: {} }])
+    const def = next.startsWith('custom:') ? customPresets.find((p) => `custom:${p.id}` === next) : undefined
+    if (next.startsWith('custom:') && !def) return
+    props.onCommit(def ? materialsOfPreset(def) : next === 'source' ? [] : [{ id: 'main', preset: next as ShaderPreset, params: {} }])
   }
 
   const setParam = (def: ParamDef, v: ParamValue) => {
@@ -190,7 +198,8 @@ export function MaterialSection(props: MaterialSectionProps) {
         )
       : null
 
-  const options = mode === 'custom' ? [...PRESET_OPTIONS, { mode: 'custom' as Mode, label: 'Custom' }] : PRESET_OPTIONS
+  const builtIns = mode === 'custom' ? [...PRESET_OPTIONS, { mode: 'custom' as Mode, label: 'Custom' }] : PRESET_OPTIONS
+  const workspace = customPresets.map((p) => ({ mode: `custom:${p.id}` as Mode, label: p.label }))
 
   return (
     <div className="flex flex-col gap-2">
@@ -203,7 +212,15 @@ export function MaterialSection(props: MaterialSectionProps) {
         }}
         className="flex flex-wrap gap-0.5"
       >
-        {options.map((o) => (
+        {builtIns.map((o) => (
+          <Toggle key={o.mode} value={o.mode} data-testid={`material-preset-${o.mode}`} className={TOGGLE_CLASS}>
+            {o.label}
+          </Toggle>
+        ))}
+        {workspace.length > 0 && (
+          <span role="separator" aria-orientation="vertical" data-testid="material-presets-divider" className="mx-1 w-px self-stretch bg-border" />
+        )}
+        {workspace.map((o) => (
           <Toggle key={o.mode} value={o.mode} data-testid={`material-preset-${o.mode}`} className={TOGGLE_CLASS}>
             {o.label}
           </Toggle>

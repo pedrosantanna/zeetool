@@ -69,9 +69,9 @@ describe('buildIndex', () => {
       'objects/sub/ant.object.json',
       'objects/zebra.object.json',
     ])
-    expect(index.objects[0]).toMatchObject({ id: null, name: null })
+    expect(index.objects[0]).toMatchObject({ id: null, name: null, meshKind: null })
     expect(index.objects[0]!.error).toContain('version')
-    expect(index.objects[1]).toEqual({ path: 'objects/sub/ant.object.json', id: 'ant', name: 'ant', error: null })
+    expect(index.objects[1]).toEqual({ path: 'objects/sub/ant.object.json', id: 'ant', name: 'ant', error: null, meshKind: 'primitive' })
   })
 
   it('reports malformed JSON as an error entry and tolerates a missing objects folder', async () => {

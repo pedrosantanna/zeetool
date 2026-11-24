@@ -12,6 +12,7 @@ import {
   type WorkspaceEvent,
   type WorkspaceIndex,
 } from '@zee-tool/engine'
+import type { ConfigResponse } from '../extend/loadConfig'
 
 export class NotFoundError extends Error {
   constructor(message: string) {
@@ -28,6 +29,13 @@ export async function fetchIndex(): Promise<WorkspaceIndex> {
   const res = await fetch(`${ZEE_HTTP_PREFIX}/index`)
   if (!res.ok) throw new Error(`GET ${ZEE_HTTP_PREFIX}/index failed: ${res.status}`)
   return (await res.json()) as WorkspaceIndex
+}
+
+/** The validated `zee.config.ts` (served by the dev server). */
+export async function fetchConfig(): Promise<ConfigResponse> {
+  const res = await fetch(`${ZEE_HTTP_PREFIX}/config`)
+  if (!res.ok) throw new Error(`GET ${ZEE_HTTP_PREFIX}/config failed: ${res.status}`)
+  return (await res.json()) as ConfigResponse
 }
 
 async function fetchJsonFile<F>(path: string, parse: (json: unknown, path: string) => F): Promise<F> {

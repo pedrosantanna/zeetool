@@ -23,6 +23,7 @@ import {
 import type { CameraPreset, MaterialReport, SceneReport, Stage } from '@zee-tool/engine/stage'
 import {
   NotFoundError,
+  fetchConfig,
   fetchIndex,
   fetchObject,
   fetchScene,
@@ -48,6 +49,9 @@ import { AnimationSection } from './components/AnimationSection'
 import { DeformerSection } from './components/DeformerSection'
 import type { ObjectSectionProps } from './components/objectSections'
 import { RenderDialog } from './components/RenderDialog'
+import { ConfigBanner } from './components/ConfigBanner'
+import type { ConfigResponse } from './extend/loadConfig'
+import { bannerMessages } from './extend/presets'
 import { ExportDialog, type ExportRequestOptions } from './components/ExportDialog'
 import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
 import { sceneSections, type SceneSectionProps } from './scene/sections'
@@ -185,6 +189,18 @@ function Shell() {
   const [notice, setNotice] = useState<string | null>(null)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
+  /** `zee.config.ts` as the dev server validated it; null until fetched (or without a dev server). */
+  const [workspaceConfig, setWorkspaceConfig] = useState<ConfigResponse | null>(null)
+  const configMessages = useMemo(() => bannerMessages(workspaceConfig), [workspaceConfig])
+
+  const refreshConfig = useCallback(async () => {
+    try {
+      setWorkspaceConfig(await fetchConfig())
+    } catch {
+      // No /__zee API: keep the defaults.
+    }
+  }, [])
+
   const refreshIndex = useCallback(async () => {
     try {
       const index = await fetchIndex()
@@ -242,13 +258,15 @@ function Shell() {
 
   useEffect(() => {
     void refreshIndex()
-  }, [refreshIndex])
+    void refreshConfig()
+  }, [refreshIndex, refreshConfig])
 
   useEffect(
     () =>
       subscribe((event: WorkspaceEvent) => {
         setWorkspaceEventCount((n) => n + 1)
         void refreshIndex()
+        if (event.type === 'index-changed') void refreshConfig()
         if (event.type === 'object-changed' || event.type === 'object-removed') setObjectEventCount((n) => n + 1)
         if (event.type === 'object-removed' || event.type === 'scene-removed') {
           closeTab(event.path)
@@ -260,7 +278,7 @@ function Shell() {
         setExternalChange((m) => ({ ...m, [path]: (m[path] ?? 0) + 1 }))
         if (!gestures.current.has(path)) void loadFile(path)
       }),
-    [closeTab, loadFile, refreshIndex],
+    [closeTab, loadFile, refreshIndex, refreshConfig],
   )
 
   const openObject = useCallback(
@@ -666,7 +684,7 @@ function Shell() {
       externalChange: externalChange[path] ?? 0,
       onCommit: (next, label) => commitObject(path, next, label),
       onReload: (pending, label) => void reloadObjectFile(path, pending, label),
-      onLive: (next) => void stages.current.get(path)?.setObject(next, objectBaseUrl(path)).catch(() => {}),
+      onLive: (next) => void stages.current.get(path)?.setObject(next, objectBaseUrl(path), { keepCamera: true }).catch(() => {}),
       onGestureChange: (on) => (on ? gestures.current.add(path) : gestures.current.delete(path)),
     }
     if (file.mesh.kind === 'character') {
@@ -740,6 +758,7 @@ function Shell() {
             error={materialState?.report.error ?? null}
             errorNodeId={materialState?.report.errorNodeId ?? null}
             nodeViewHost={nodeViewHost}
+            customPresets={workspaceConfig?.config.presets?.materials}
             externalChange={externalChange[path] ?? 0}
             onChange={(m) => applyMaterialsLive(path, m)}
             onCommit={(m, label) => commitMaterials(path, m, undefined, label)}
@@ -751,7 +770,7 @@ function Shell() {
       {
         id: 'animation',
         title: 'Animation',
-        render: () => <AnimationSection key={path} {...objectProps} stage={stageMap[path] ?? null} />,
+        render: () => <AnimationSection key={path} {...objectProps} stage={stageMap[path] ?? null} glbClips={stageMap[path]?.glbClipNames() ?? []} />,
       },
       { id: 'deformers', title: 'Deformers', render: () => <DeformerSection key={path} {...objectProps} /> },
     )
@@ -774,6 +793,7 @@ function Shell() {
         onWidthChange={setInventoryWidth}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
+        <ConfigBanner messages={configMessages} />
         <TabStrip
           pinned={{ id: HOME_PATH, title: 'Home' }}
           tabs={tabItems}
@@ -880,6 +900,8 @@ function Shell() {
         save={saveRender}
         scene={sceneTab?.scene.status === 'ready' ? sceneTab.scene.file.timeline : null}
         renderVideo={renderActiveVideo}
+        extraRenderPresets={workspaceConfig?.config.presets?.render}
+        extraVideoPresets={workspaceConfig?.config.presets?.video}
         onEditTimeline={() => {
           setRenderOpen(false)
           window.dispatchEvent(new Event('zee:focus-timeline'))

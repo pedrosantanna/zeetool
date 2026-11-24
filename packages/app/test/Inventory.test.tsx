@@ -49,3 +49,20 @@ describe('Inventory: new character', () => {
     expect((screen.getByTestId('inventory-new-character') as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+describe('Inventory: grouping by mesh kind', () => {
+  const entries = [
+    { path: 'objects/crate.object.json', id: 'crate', name: 'Crate', error: null, meshKind: 'primitive' as const },
+    { path: 'objects/hero.object.json', id: 'hero', name: 'Hero', error: null, meshKind: 'character' as const },
+    { path: 'objects/bad.object.json', id: null, name: null, error: 'broken', meshKind: null },
+  ]
+
+  it('lists character objects under Characters and the rest under Objects', () => {
+    setup({ entries })
+    const paths = (name: string) =>
+      Array.from(screen.getByRole('list', { name }).querySelectorAll('[data-testid="inventory-row"]')).map((r) => (r as HTMLElement).dataset.path)
+    expect(paths('Characters')).toEqual(['objects/hero.object.json'])
+    expect(paths('Objects')).toEqual(['objects/crate.object.json', 'objects/bad.object.json'])
+    expect(screen.getByRole('heading', { name: 'Objects' }).closest('header')!.textContent).toContain('2')
+  })
+})

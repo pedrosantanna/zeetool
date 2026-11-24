@@ -224,6 +224,16 @@ interface PreparedEnvironment {
 
 type Mode = 'object' | 'scene'
 
+export interface SetObjectOptions {
+  /** Keep the camera where it is when the object is loaded (no re-framing). */
+  keepCamera?: boolean
+}
+
+/** Whether a fresh `setObject` load frames the view. */
+export function shouldFrameObject(opts?: SetObjectOptions): boolean {
+  return opts?.keepCamera !== true
+}
+
 /** One viewport: renderer, scene, cameras, orbit controls, and either one object or one scene. */
 export class Stage {
   readonly backend: Backend
@@ -382,9 +392,9 @@ export class Stage {
    * when the mesh cannot load; material and rig problems never reject, they come back in the report
    * (`problems` for the rig, RF4). Called again with the same non-GLB mesh source and base URL, the loaded
    * mesh is kept: deformers are re-applied from the original geometry, the player is rebuilt only when
-   * the rig or animations changed, and the view is not re-framed. Leaves scene mode.
+   * the rig or animations changed, and the view is not re-framed. Leaves scene mode. A fresh load frames the view unless `opts.keepCamera`.
    */
-  async setObject(file: ObjectFile, baseUrl: string): Promise<MaterialReport> {
+  async setObject(file: ObjectFile, baseUrl: string, opts?: SetObjectOptions): Promise<MaterialReport> {
     const token = ++this.loadToken
     this.sceneToken++ // supersedes an unfinished setScene
     const meshKey = JSON.stringify(file.mesh)
@@ -422,7 +432,7 @@ export class Stage {
     this.scene.add(next)
     this.applyTransform(file.transform)
     this.startObjectAnimation(file.activeAnimation)
-    this.frameObject()
+    if (shouldFrameObject(opts)) this.frameObject()
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings], error: report.error }, problems)
   }
@@ -436,9 +446,28 @@ export class Stage {
     this.startObjectAnimation(id)
   }
 
-  /** Object mode: poses the current animation at clock time `t` (seconds; deterministic, for exports and scrubbing). */
+  /** Object mode: stops the animation clock and keeps the current pose; `playAnimation(id)` resumes (from 0). */
+  pauseAnimation(): void {
+    if (this.modeValue !== 'object') return
+    this.animPlaying = false
+    this.lastAnimTick = null
+  }
+
+  /** Object mode: names of the clips stored in the loaded GLB (`userData.zeeClips`); empty for other meshes and in scene mode. */
+  glbClipNames(): string[] {
+    if (this.modeValue !== 'object') return []
+    const clips: unknown = this.object?.userData.zeeClips
+    if (!Array.isArray(clips)) return []
+    return clips.flatMap((c: unknown) => {
+      const name = (c as { name?: unknown } | null)?.name
+      return typeof name === 'string' && name !== '' ? [name] : []
+    })
+  }
+
+  /** Object mode: poses the current animation at clock time `t` (seconds; deterministic, for exports and scrubbing). Pauses playback. */
   setAnimationTime(t: number): void {
     if (this.modeValue !== 'object') return
+    this.animPlaying = false
     this.animClock = Number.isFinite(t) ? t : 0
     this.lastAnimTick = null
     const player = this.objectRuntime?.player

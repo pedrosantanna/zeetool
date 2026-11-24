@@ -5,6 +5,8 @@ export interface ObjectIndexEntry {
   id: string | null
   name: string | null
   error: string | null
+  /** The mesh source kind of the object; null when the file is invalid. */
+  meshKind: 'primitive' | 'glb' | 'procedural' | 'character' | null
 }
 
 /** One scene file found under zee/scenes. `error` is set (and id/name null, instances 0) when the file is invalid. */

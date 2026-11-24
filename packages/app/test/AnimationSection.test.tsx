@@ -54,6 +54,13 @@ describe('AnimationSection', () => {
     expect(Array.from(add.options).map((o) => o.value)).toContain('glb:Run Fast')
   })
 
+  it('lists GLB clips under "From file"', () => {
+    setup({}, ['Run Fast'])
+    const group = Array.from(screen.getByTestId('animation-add').querySelectorAll('optgroup')).find((g) => g.label === 'From file')
+    expect(group).toBeTruthy()
+    expect(Array.from(group!.querySelectorAll('option')).map((o) => o.value)).toEqual(['glb:Run Fast'])
+  })
+
   it('adds a GLB clip', () => {
     const { onCommit } = setup({}, ['Run Fast'])
     fireEvent.change(screen.getByTestId('animation-add'), { target: { value: 'glb:Run Fast' } })
@@ -110,6 +117,31 @@ describe('AnimationSection', () => {
     expect(stage.playAnimation).toHaveBeenCalledWith('idle')
     expect(onCommit).not.toHaveBeenCalled()
     expect(screen.getByTestId('animation-play-idle').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows paused after a scrub when the Stage reports it paused, and playing again after resume', () => {
+    const file: ObjectFile = newCharacterFile('hero', 'Hero')
+    let playing = true
+    const stage: AnimationStage = {
+      playAnimation: vi.fn(() => {
+        playing = true
+      }),
+      setAnimationTime: vi.fn(() => {
+        playing = false
+      }),
+      get animationPlaying() {
+        return playing
+      },
+      animations: file.animations.map((a) => ({ id: a.id, duration: 2 })),
+    }
+    render(<AnimationSection file={file} externalChange={0} stage={stage} onCommit={vi.fn()} onReload={vi.fn()} onLive={vi.fn()} />)
+    const button = () => screen.getByTestId('animation-play-idle')
+    expect(button().getAttribute('aria-pressed')).toBe('true')
+    fireEvent.change(screen.getByTestId('animation-scrub'), { target: { value: '1' } })
+    expect(button().getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(button())
+    expect(stage.playAnimation).toHaveBeenCalledWith('idle')
+    expect(button().getAttribute('aria-pressed')).toBe('true')
   })
 
   it('disables the scrub slider without an active animation', () => {

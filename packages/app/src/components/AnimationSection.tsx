@@ -12,6 +12,8 @@ export interface AnimationStage {
   /** Poses the current animation at `t` seconds; the scrub slider expects this to hold the pose (paused). */
   setAnimationTime(t: number): void
   readonly animations: readonly { id: string; duration: number }[]
+  /** True while the animation plays in the render loop; false after a scrub paused it. */
+  readonly animationPlaying?: boolean
 }
 
 export interface AnimationSectionProps extends ObjectSectionProps {
@@ -71,8 +73,11 @@ export function AnimationSection(props: AnimationSectionProps) {
     commitFile({ ...file, animations: [...file.animations, spec], activeAnimation: active ?? id }, 'Add animation')
   }
 
+  /** The Stage's clock state when it reports one; else whether the scrub slider has not paused it. */
+  const activePlaying = stage?.animationPlaying ?? paused === null
+
   const togglePlay = (id: string) => {
-    if (active === id && paused === null) {
+    if (active === id && activePlaying) {
       stage?.playAnimation(null)
       commitFile({ ...file, activeAnimation: null }, `Stop ${id}`)
     } else if (active === id) {
@@ -93,7 +98,7 @@ export function AnimationSection(props: AnimationSectionProps) {
       {animations.length > 0 && (
         <ul className="flex flex-col gap-1.5">
           {animations.map((a, i) => {
-            const playing = a.id === active && paused === null
+            const playing = a.id === active && activePlaying
             return (
               <li key={a.id} data-testid="animation-row" data-id={a.id} className="flex flex-col gap-1 rounded-sm border border-border p-1.5">
                 <div className="flex items-center gap-1">
@@ -183,7 +188,7 @@ export function AnimationSection(props: AnimationSectionProps) {
           ))}
         </optgroup>
         {glbClips.length > 0 && (
-          <optgroup label="GLB clips">
+          <optgroup label="From file">
             {glbClips.map((clip) => (
               <option key={clip} value={`glb:${clip}`}>
                 {clip}

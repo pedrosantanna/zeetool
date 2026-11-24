@@ -282,3 +282,48 @@ describe('RenderDialog video and GIF modes', () => {
     await waitFor(() => expect(renderVideo).toHaveBeenCalledTimes(2))
   })
 })
+
+describe('RenderDialog workspace presets', () => {
+  const banner: RenderPreset = { id: 'banner', label: 'Banner', group: 'social', width: 1500, height: 500, format: 'jpg', transparent: false, supersample: 2 }
+  const tall: VideoPreset = { id: 'tall', label: 'Tall clip', group: 'social', width: 720, height: 1280, fps: 30, container: 'mp4', codec: 'avc', bitrateMbps: 8 }
+
+  it('lists a Workspace group and applies the preset', async () => {
+    const user = userEvent.setup()
+    const renderFn = vi.fn<(p: RenderPreset) => Promise<RenderResult>>(async () => result())
+    render(
+      <RenderDialog open onOpenChange={() => {}} objectId="hero" render={renderFn} save={async (n) => n} extraRenderPresets={[banner]} />,
+    )
+    await user.click(screen.getByTestId('render-preset'))
+    expect(await screen.findByText('Workspace')).toBeTruthy()
+    await user.click(await screen.findByRole('option', { name: /Banner/ }))
+    expect(el('render-width').value).toBe('1500')
+    expect(el('render-height').value).toBe('500')
+    await user.click(screen.getByTestId('render-start'))
+    await waitFor(() => expect(renderFn).toHaveBeenCalledTimes(1))
+    expect(renderFn.mock.calls[0]![0]).toMatchObject({ id: 'banner', label: 'Banner', group: 'social', width: 1500, format: 'jpg' })
+  })
+
+  it('lists video presets under Workspace in scene tabs', async () => {
+    const user = userEvent.setup()
+    const renderVideo = vi.fn(async (p: VideoPreset) => ({ blob: new Blob(['v']), frames: 10, width: p.width, height: p.height }))
+    render(
+      <RenderDialog
+        open
+        onOpenChange={() => {}}
+        objectId="s"
+        render={async () => result()}
+        save={async (n) => n}
+        scene={{ duration: 1, fps: 30 }}
+        renderVideo={renderVideo}
+        extraVideoPresets={[tall]}
+      />,
+    )
+    await user.click(screen.getByTestId('render-mode-video'))
+    await user.click(screen.getByTestId('render-preset'))
+    await user.click(await screen.findByRole('option', { name: /Tall clip/ }))
+    expect(screen.getByTestId('render-size').textContent).toContain('720×1280')
+    await user.click(screen.getByTestId('render-start'))
+    await waitFor(() => expect(renderVideo).toHaveBeenCalled())
+    expect(renderVideo.mock.calls[0]![0]).toMatchObject({ id: 'tall', width: 720 })
+  })
+})

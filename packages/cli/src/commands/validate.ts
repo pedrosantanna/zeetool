@@ -11,15 +11,16 @@ import {
   isTextureParam,
   readGlbStats,
 } from '../budgets.js'
+import { loadZeeConfig } from '../config.js'
 import { buildIndex, resolveWorkspace } from '../workspace/paths.js'
 
 export interface ValidateOptions {
   cwd: string
   /** Workspace folder path or an already resolved workspace. */
   workspace?: string | WorkspacePaths
-  /** Triangle budget per object (default 500000). */
+  /** Triangle budget per object (default: `budgets.maxTriangles` of zee.config.ts, else 500000). */
   maxTris?: number
-  /** Maximum texture side in pixels (default 4096). */
+  /** Maximum texture side in pixels (default: `budgets.maxTexture` of zee.config.ts, else 4096). */
   maxTexture?: number
 }
 
@@ -45,8 +46,13 @@ export async function runValidate(opts: ValidateOptions): Promise<ValidateResult
       : resolveWorkspace(opts.cwd, opts.workspace)
   const index = await buildIndex(ws)
   const problems: ValidateProblem[] = []
-  const maxTris = opts.maxTris ?? DEFAULT_MAX_TRIANGLES
-  const maxTexture = opts.maxTexture ?? DEFAULT_MAX_TEXTURE
+  // Budgets: flags, then zee.config.ts, then the defaults. A broken config is a problem, not a crash.
+  const loaded = await loadZeeConfig(ws.config)
+  const configName = path.basename(ws.config)
+  if (loaded.error !== null) problems.push({ path: configName, message: `${configName}: ${loaded.error}` })
+  for (const p of loaded.problems) problems.push({ path: configName, message: `${configName}: ${p}` })
+  const maxTris = opts.maxTris ?? loaded.config.budgets?.maxTriangles ?? DEFAULT_MAX_TRIANGLES
+  const maxTexture = opts.maxTexture ?? loaded.config.budgets?.maxTexture ?? DEFAULT_MAX_TEXTURE
   for (const entry of index.objects) {
     if (entry.error !== null) {
       problems.push({ path: entry.path, message: entry.error })

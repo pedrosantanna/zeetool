@@ -36,10 +36,10 @@ export async function buildIndex(ws: WorkspacePaths): Promise<WorkspaceIndex> {
     const rel = path.relative(ws.root, file).split(path.sep).join('/')
     try {
       const parsed = parseObjectFile(JSON.parse(await fsp.readFile(file, 'utf8')), rel)
-      objects.push({ path: rel, id: parsed.id, name: parsed.name, error: null })
+      objects.push({ path: rel, id: parsed.id, name: parsed.name, error: null, meshKind: parsed.mesh.kind })
     } catch (err) {
       if (err instanceof SyntaxError || err instanceof SchemaError) {
-        objects.push({ path: rel, id: null, name: null, error: err.message })
+        objects.push({ path: rel, id: null, name: null, error: err.message, meshKind: null })
       } else throw err
     }
   }
