@@ -20,9 +20,10 @@ pnpm --filter @zee-tool/engine test -- <file>   # single engine test file
 pnpm test:e2e                             # Playwright, packages/app (ZEE_CHROMIUM_PATH=<chrome binary> reuses a local Chromium)
 pnpm build                                # engine, cli (tsc), app (vite)
 pnpm dev                                  # app on http://localhost:3002; needs examples/zee
+pnpm pack:check                           # build, pack engine/app/cli, install in a tmp project, run init + validate (never publishes)
 npx zee-tool init [--eject]               # create zee/ workspace in a user repo
 npx zee-tool dev | validate               # run the app; check object files (parse + GLB exists)
-npx zee-tool render | export | eject      # planned
+npx zee-tool render | export | eject      # image/video/GIF render, 3D export, copy the app into zee/app/
 ```
 
 ## Repository layout and data flow
@@ -32,9 +33,10 @@ pnpm monorepo:
 - `packages/engine`: Three.js core (schemas, shader presets, rig/retarget, deformers, animation, exporters, headless renderer). No React. Must run in the browser and under Playwright.
 - `packages/app`: the UI, on the Toolcraft stack (React, Vite, Tailwind, Base UI) with its own shell. Depends on engine only through its public API.
 - `packages/cli`: the `zee-tool` binary.
-- `skills/`: harness-agnostic `SKILL.md` files and hooks (today: `zee-object`). `packages/cli/template/skills/` is a build-time copy of it.
+- `skills/`: harness-agnostic `SKILL.md` files and hooks (`zee-object`, `zee-mesh`, `zee-shader`, `zee-render`, `zee-scene`, `zee-rig`, `zee-animate`, `zee-character`, `zee-export`, `zee-ui`). `packages/cli/template/skills/` is a build-time copy of it.
 - `examples/zee/`: committed copy of the workspace template, used by `pnpm dev`.
-- `scripts/`: repo scripts (`make-fixtures.mjs`, `gen-schema-docs.mjs`).
+- `scripts/`: repo scripts (`make-fixtures.mjs`, `gen-schema-docs.mjs`, `pack-check.mjs`).
+- `docs/media/`: README screenshots, rendered with `zee-tool render` from `examples/zee`.
 - `assets/base/`: redistributed CC0 meshes, rigs, loops, HDRIs, matcaps, each with a LICENSE next to it.
 
 User workspace (`zee/`, created by `init`): `objects/`, `scenes/`, `shaders/`, `presets/`, `renders/`, `skills/`, `zee.config.ts`.

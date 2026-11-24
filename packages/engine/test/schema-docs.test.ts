@@ -14,6 +14,7 @@ import { HUMANOID_PARENT, requiredBonesMissing } from '../src/rig/humanoid.js'
 import { LOOP_DURATIONS } from '../src/rig/loops.js'
 import { mannequinProportions } from '../src/rig/mannequin.js'
 import { CHARACTER_STYLES, HUMANOID_BONES, LOOP_IDS } from '../src/schema/object.js'
+import { ANIMATION_UNSUPPORTED, EXPORT_FORMATS, USDZ_STATIC_WARNING } from '../src/export/formats.js'
 // @ts-expect-error plain .mjs script without type declarations
 import { buildDocJobs } from '../../../scripts/gen-schema-docs.mjs'
 
@@ -44,6 +45,9 @@ const jobs: { out: string; render: () => string }[] = buildDocJobs({
   LOOP_DURATIONS,
   CHARACTER_STYLES,
   mannequinProportions,
+  EXPORT_FORMATS,
+  ANIMATION_UNSUPPORTED,
+  USDZ_STATIC_WARNING,
 })
 
 describe('generated skill references', () => {
@@ -57,6 +61,7 @@ describe('generated skill references', () => {
     'skills/zee-rig/references/humanoid-bones.md',
     'skills/zee-animate/references/loops-and-deformers.md',
     'skills/zee-character/references/character-params.md',
+    'skills/zee-export/references/formats.md',
   ]) {
     it(`${out} is up to date`, () => {
       const job = jobs.find((j) => j.out === out)

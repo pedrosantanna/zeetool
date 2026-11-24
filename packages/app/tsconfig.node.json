@@ -9,5 +9,5 @@
     "lib": ["ES2022"],
     "types": ["node"]
   },
-  "include": ["src/vite/**/*.ts"]
+  "include": ["src/vite/**/*.ts", "src/extend/loadConfig.ts"]
 }

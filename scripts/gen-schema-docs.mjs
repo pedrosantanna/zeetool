@@ -392,6 +392,40 @@ export function renderCharacterParamsDoc(objectJsonSchema, styles, proportions) 
   return lines.join('\n') + '\n'
 }
 
+export function renderExportFormatsDoc(formats, animationWarning, usdzWarning) {
+  const yn = (b) => (b ? 'yes' : 'no')
+  const lines = [
+    '# Export formats',
+    '',
+    HEADER_NOTE,
+    '',
+    'Use the `id` with `npx zee-tool export <id|path> --format <id> [--optimize none|web|max] [--out <file>]`. The default output is `zee/exports/<id>.<ext>`.',
+    '',
+    '| id | Label | Extension | MIME type | Animation and skinning | PBR materials |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ]
+  for (const f of formats) {
+    lines.push(`| \`${f.id}\` | ${cell(f.label)} | \`.${f.extension}\` | \`${f.mime}\` | ${yn(f.animation)} | ${yn(f.materials)} |`)
+  }
+  lines.push(
+    '',
+    '## Warnings',
+    '',
+    'Warnings are printed after the export; the file is still written.',
+    '',
+    `- \`${animationWarning('<format>')}\`: the object has animation clips or a skin and the format cannot carry them (obj, stl, ply). The file holds the rest pose.`,
+    `- \`${usdzWarning}\`: usdz never carries skinning or animation.`,
+    '- `Texture resize skipped: no image decoder in this environment`: `--optimize max` could not shrink textures; the geometry is still optimized.',
+    '',
+    '## Optimize levels (glb and gltf)',
+    '',
+    '- `none`: no changes to geometry or textures.',
+    '- `web`: prune, dedup, weld and quantize.',
+    '- `max`: `web` plus meshopt compression and textures up to 2048 px.',
+  )
+  return lines.join('\n') + '\n'
+}
+
 /**
  * Every generated reference file as `{ out, render }`, `out` relative to the repo root.
  * To add one (for example `skills/zee-shader/references/presets.md`), push another job here.
@@ -438,6 +472,10 @@ export function buildDocJobs(api) {
       out: 'skills/zee-character/references/character-params.md',
       render: () =>
         renderCharacterParamsDoc(z.toJSONSchema(api.objectFileSchema), api.CHARACTER_STYLES, api.mannequinProportions),
+    },
+    {
+      out: 'skills/zee-export/references/formats.md',
+      render: () => renderExportFormatsDoc(api.EXPORT_FORMATS, api.ANIMATION_UNSUPPORTED, api.USDZ_STATIC_WARNING),
     },
   ]
 }
