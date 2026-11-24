@@ -1,0 +1,110 @@
+{
+  "version": 2,
+  "id": "csg-bracket",
+  "name": "CSG Bracket",
+  "mesh": {
+    "kind": "procedural",
+    "root": {
+      "op": "subtract",
+      "a": {
+        "op": "subtract",
+        "a": {
+          "op": "union",
+          "a": {
+            "op": "primitive",
+            "primitive": "box",
+            "size": [
+              3,
+              0.6,
+              0.4
+            ]
+          },
+          "b": {
+            "op": "transform",
+            "of": {
+              "op": "primitive",
+              "primitive": "box",
+              "size": [
+                0.6,
+                2,
+                0.4
+              ]
+            },
+            "position": [
+              -1.2,
+              0.7,
+              0
+            ]
+          }
+        },
+        "b": {
+          "op": "transform",
+          "of": {
+            "op": "primitive",
+            "primitive": "cylinder",
+            "size": [
+              0.3,
+              1,
+              1
+            ],
+            "segments": 24
+          },
+          "position": [
+            0.1,
+            0,
+            0
+          ],
+          "rotation": [
+            90,
+            0,
+            0
+          ]
+        }
+      },
+      "b": {
+        "op": "transform",
+        "of": {
+          "op": "primitive",
+          "primitive": "cylinder",
+          "size": [
+            0.3,
+            1,
+            1
+          ],
+          "segments": 24
+        },
+        "position": [
+          1.0,
+          0,
+          0
+        ],
+        "rotation": [
+          90,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": null,
+  "deformers": [],
+  "animations": []
+}

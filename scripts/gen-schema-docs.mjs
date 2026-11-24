@@ -1,4 +1,4 @@
-// Generates skills/zee-object/references/object-schema.md from the zod schema.
+// Generates the reference files under skills/*/references/ from engine data (see buildDocJobs).
 // Usage: pnpm docs:schema (builds the engine first).
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -120,15 +120,78 @@ export function renderObjectSchemaDoc(jsonSchema) {
   return lines.join('\n').replace(/\n+$/, '') + '\n'
 }
 
+const HEADER_NOTE = 'Generated from the engine by `pnpm docs:schema`. Do not edit by hand.'
+
+export function renderMeshOpsDoc(jsonSchema, limits) {
+  // A recursive schema comes out as `$ref` to a definition whose children point back with `$ref: "#"`.
+  const root = jsonSchema.$ref ? jsonSchema.$defs[jsonSchema.$ref.replace('#/$defs/', '')] : jsonSchema
+  const variants = root.anyOf ?? [root]
+  refNames = new Map([['#', 'MeshOp']])
+  const lines = [
+    '# Mesh op reference',
+    '',
+    HEADER_NOTE,
+    '',
+    `A procedural mesh is \`{ "kind": "procedural", "root": <MeshOp> }\`. A \`MeshOp\` is one of the ${variants.length} node shapes below, told apart by \`op\`. Fields typed \`MeshOp\` hold a nested node. A tree may be at most ${limits.depth} levels deep and have at most ${limits.nodes} nodes (every op counts as one node).`,
+    '',
+  ]
+  for (const v of variants) table(`MeshOp (${variantLabel(v, variants)})`, v, lines, {})
+  return lines.join('\n').replace(/\n+$/, '') + '\n'
+}
+
+export function renderRenderPresetsDoc(presets, effectiveSupersample, maxDimension) {
+  const lines = [
+    '# Render presets',
+    '',
+    HEADER_NOTE,
+    '',
+    `Use the \`id\` with \`npx zee-tool render <id|path> --preset <id>\`. Width and height are in pixels (maximum ${maxDimension}). Effective supersample is the factor actually used: the largest of 4, 2 and 1 that does not exceed the preset's supersample and keeps the internal render within ${maxDimension} px.`,
+    '',
+    '| id | Label | Group | Size | Format | Transparent | Supersample | Effective supersample | Quality |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  ]
+  for (const p of presets) {
+    lines.push(
+      `| \`${p.id}\` | ${cell(p.label)} | ${p.group} | ${p.width}x${p.height} | ${p.format} | ${p.transparent ? 'yes' : 'no'} | ${p.supersample} | ${effectiveSupersample(p)} | ${p.quality ?? ''} |`,
+    )
+  }
+  return lines.join('\n') + '\n'
+}
+
+/**
+ * Every generated reference file as `{ out, render }`, `out` relative to the repo root.
+ * To add one (for example `skills/zee-shader/references/presets.md`), push another job here.
+ */
+export function buildDocJobs(api) {
+  const { z } = api
+  return [
+    {
+      out: 'skills/zee-object/references/object-schema.md',
+      render: () => renderObjectSchemaDoc(z.toJSONSchema(api.objectFileSchema)),
+    },
+    {
+      out: 'skills/zee-mesh/references/mesh-ops.md',
+      render: () =>
+        renderMeshOpsDoc(z.toJSONSchema(api.meshOpSchema), { depth: api.MAX_MESH_OP_DEPTH, nodes: api.MAX_MESH_OP_NODES }),
+    },
+    {
+      out: 'skills/zee-render/references/render-presets.md',
+      render: () => renderRenderPresetsDoc(api.RENDER_PRESETS, api.effectiveSupersample, api.MAX_RENDER_DIMENSION),
+    },
+  ]
+}
+
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const { objectFileSchema } = await import('../packages/engine/dist/index.js')
+  const engine = await import('../packages/engine/dist/index.js')
   // zod is a dependency of the engine, not of the repo root: resolve it from there.
   const requireFromEngine = createRequire(path.join(root, 'packages/engine/package.json'))
   const { z } = await import(pathToFileURL(requireFromEngine.resolve('zod')).href)
-  const out = path.join(root, 'skills/zee-object/references/object-schema.md')
-  fs.mkdirSync(path.dirname(out), { recursive: true })
-  fs.writeFileSync(out, renderObjectSchemaDoc(z.toJSONSchema(objectFileSchema)))
-  console.log(`wrote ${path.relative(root, out)}`)
+  for (const job of buildDocJobs({ ...engine, z })) {
+    const out = path.join(root, job.out)
+    fs.mkdirSync(path.dirname(out), { recursive: true })
+    fs.writeFileSync(out, job.render())
+    console.log(`wrote ${job.out}`)
+  }
 }

@@ -4,8 +4,11 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const source = path.resolve(here, '../../../skills/zee-object')
-const copy = path.resolve(here, '../template/skills/zee-object')
+const skillsRoot = path.resolve(here, '../../../skills')
+const targets = {
+  template: path.resolve(here, '../template/skills'),
+  'examples/zee/skills': path.resolve(here, '../../../examples/zee/skills'),
+}
 
 function list(dir: string, base = dir): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -14,13 +17,28 @@ function list(dir: string, base = dir): string[] {
   }).sort()
 }
 
-describe('template skills', () => {
-  it('template/skills/zee-object equals skills/zee-object', () => {
-    const files = list(source)
-    expect(files).toContain('SKILL.md')
-    expect(list(copy), 'run `pnpm --filter zee-tool build` to refresh the copy').toEqual(files)
-    for (const f of files) {
-      expect(fs.readFileSync(path.join(copy, f), 'utf8'), f).toBe(fs.readFileSync(path.join(source, f), 'utf8'))
-    }
+const skills = fs.readdirSync(skillsRoot).filter((n) => n.startsWith('zee-') && fs.statSync(path.join(skillsRoot, n)).isDirectory())
+
+describe('skill copies', () => {
+  it('finds the skills', () => {
+    expect(skills).toEqual(expect.arrayContaining(['zee-object', 'zee-mesh', 'zee-render']))
   })
+  for (const [label, target] of Object.entries(targets)) {
+    it(`${label} has exactly the skills folders`, () => {
+      const copied = fs.readdirSync(target).filter((n) => n.startsWith('zee-')).sort()
+      expect(copied, 'run `pnpm --filter zee-tool build` (template) or copy skills/ (examples)').toEqual([...skills].sort())
+    })
+    for (const skill of skills) {
+      it(`${label}/${skill} equals skills/${skill}`, () => {
+        const source = path.join(skillsRoot, skill)
+        const copy = path.join(target, skill)
+        const files = list(source)
+        expect(files).toContain('SKILL.md')
+        expect(list(copy), 'run `pnpm --filter zee-tool build` (template) or copy skills/ (examples)').toEqual(files)
+        for (const f of files) {
+          expect(fs.readFileSync(path.join(copy, f), 'utf8'), f).toBe(fs.readFileSync(path.join(source, f), 'utf8'))
+        }
+      })
+    }
+  }
 })

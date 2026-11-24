@@ -18,7 +18,7 @@
     "template"
   ],
   "scripts": {
-    "prebuild": "node -e \"require('node:fs').cpSync('../../skills/zee-object','template/skills/zee-object',{recursive:true})\"",
+    "prebuild": "node -e \"const fs=require('node:fs');const d='template/skills';fs.mkdirSync(d,{recursive:true});for(const n of fs.readdirSync(d))if(n.startsWith('zee-'))fs.rmSync(d+'/'+n,{recursive:true,force:true});for(const n of fs.readdirSync('../../skills'))if(n.startsWith('zee-'))fs.cpSync('../../skills/'+n,d+'/'+n,{recursive:true})\"",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
   },

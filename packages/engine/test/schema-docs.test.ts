@@ -4,16 +4,36 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { objectFileSchema } from '../src/schema/object.js'
+import { MAX_MESH_OP_DEPTH, MAX_MESH_OP_NODES, meshOpSchema } from '../src/schema/meshOps.js'
+import { MAX_RENDER_DIMENSION, RENDER_PRESETS, effectiveSupersample } from '../src/render/presets.js'
 // @ts-expect-error plain .mjs script without type declarations
-import { renderObjectSchemaDoc } from '../../../scripts/gen-schema-docs.mjs'
+import { buildDocJobs } from '../../../scripts/gen-schema-docs.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const docPath = path.resolve(here, '../../../skills/zee-object/references/object-schema.md')
+const root = path.resolve(here, '../../..')
 
-describe('object schema reference', () => {
-  it('is up to date with the zod schema', () => {
-    const rendered: string = renderObjectSchemaDoc(z.toJSONSchema(objectFileSchema))
-    const committed = fs.readFileSync(docPath, 'utf8')
-    expect(committed, 'object-schema.md is stale: run `pnpm docs:schema`').toBe(rendered)
-  })
+const jobs: { out: string; render: () => string }[] = buildDocJobs({
+  z,
+  objectFileSchema,
+  meshOpSchema,
+  MAX_MESH_OP_DEPTH,
+  MAX_MESH_OP_NODES,
+  RENDER_PRESETS,
+  MAX_RENDER_DIMENSION,
+  effectiveSupersample,
+})
+
+describe('generated skill references', () => {
+  for (const out of [
+    'skills/zee-object/references/object-schema.md',
+    'skills/zee-mesh/references/mesh-ops.md',
+    'skills/zee-render/references/render-presets.md',
+  ]) {
+    it(`${out} is up to date`, () => {
+      const job = jobs.find((j) => j.out === out)
+      expect(job, `no generator job for ${out}`).toBeDefined()
+      const committed = fs.readFileSync(path.join(root, out), 'utf8')
+      expect(committed, `${out} is stale: run \`pnpm docs:schema\``).toBe(job!.render())
+    })
+  }
 })
