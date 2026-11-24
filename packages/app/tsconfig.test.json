@@ -1,0 +1,14 @@
+{
+  // Type-checks the component tests (jsdom, Testing Library) next to the app source.
+  // Not part of `tsc -b`: run `pnpm --filter @zee-tool/app exec tsc -p tsconfig.test.json`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "tsBuildInfoFile": null
+  },
+  "include": ["src", "test/**/*.tsx", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["src/vite"]
+}
