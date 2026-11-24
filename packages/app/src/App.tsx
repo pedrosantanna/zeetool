@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { SchemaError, parseObjectFile, serializeObjectFile, type ObjectFile, type ObjectIndexEntry, type WorkspaceEvent } from '@zee-tool/engine'
-import type { CameraPreset, Stage } from '@zee-tool/engine/stage'
+import {
+  SchemaError,
+  isModuleMaterial,
+  parseObjectFile,
+  serializeObjectFile,
+  type MaterialSpec,
+  type ObjectFile,
+  type ObjectIndexEntry,
+  type ParamDef,
+  type WorkspaceEvent,
+} from '@zee-tool/engine'
+import type { CameraPreset, MaterialReport, Stage } from '@zee-tool/engine/stage'
 import { NotFoundError, fetchIndex, fetchObject, fetchText, saveObject, saveText, subscribe } from './workspace/client'
 import { TabsProvider, basenameOf, useTabs, type ObjectState } from './state/tabs'
 import { History, type HistoryResult } from './state/history'
@@ -11,6 +21,7 @@ import { TabStrip, type TabStripItem } from './components/TabStrip'
 import { CAMERA_PRESET_ORDER, Viewport } from './components/Viewport'
 import { Drawer, type DrawerSection } from './components/Drawer'
 import { TransformSection, type Transform } from './components/TransformSection'
+import { MaterialSection, sameMaterials } from './components/MaterialSection'
 
 export function App() {
   return (
@@ -87,12 +98,20 @@ function Shell() {
   /** per path: bumped on every object-changed event (TransformSection's `externalChange`) */
   const [externalChange, setExternalChange] = useState<Record<string, number>>({})
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({})
+  /** per path: the Stage's last MaterialReport and the active shader module's params */
+  const [materialReports, setMaterialReports] = useState<
+    Record<string, { report: MaterialReport; moduleParams: ParamDef[] | null }>
+  >({})
+  const workspaceEventCountRef = useRef(workspaceEventCount)
+  workspaceEventCountRef.current = workspaceEventCount
 
   const stages = useRef(new Map<string, Stage>())
   /** paths with a TransformSection gesture in progress: their re-fetch waits for the gesture's end */
   const gestures = useRef(new Set<string>())
-  /** last transform this app saved per path, to tell our own write's echo from an outside edit */
-  const lastSaved = useRef(new Map<string, Transform>())
+  /** last file this app saved per path, to tell our own write's echo from an outside edit */
+  const lastSaved = useRef(new Map<string, ObjectFile>())
+  /** per path: bumped per live applyMaterials, so a slower earlier report never overwrites a later one */
+  const liveMaterialRequest = useRef(new Map<string, number>())
   const history = useRef<History | null>(null)
   history.current ??= new History({ read: fetchText, write: saveText })
   const [notice, setNotice] = useState<string | null>(null)
@@ -126,6 +145,7 @@ function Shell() {
   const closeTab = useCallback(
     (path: string) => {
       gestures.current.delete(path)
+      setMaterialReports(({ [path]: _, ...rest }) => rest)
       dispatch({ type: 'close', path })
     },
     [dispatch],
@@ -169,6 +189,33 @@ function Shell() {
     else stages.current.delete(path)
   }, [])
 
+  const onReport = useCallback((path: string, report: MaterialReport) => {
+    const moduleParams = stages.current.get(path)?.currentModuleParams() ?? null
+    setMaterialReports((m) => ({ ...m, [path]: { report, moduleParams } }))
+  }, [])
+
+  /** Live material edit (drawer gesture): straight to the Stage, not the file. */
+  const applyMaterialsLive = useCallback(
+    (path: string, materials: MaterialSpec[]) => {
+      const stage = stages.current.get(path)
+      if (!stage) return
+      const id = (liveMaterialRequest.current.get(path) ?? 0) + 1
+      liveMaterialRequest.current.set(path, id)
+      // Same module version as the Viewport's last apply, so a live edit never re-imports an older module.
+      const opts = materials.some(isModuleMaterial) ? { moduleVersion: workspaceEventCountRef.current } : undefined
+      stage
+        .applyMaterials(materials, opts)
+        .then(
+          (r) => r,
+          (err: unknown): MaterialReport => ({ warnings: [], error: err instanceof Error ? err.message : String(err) }),
+        )
+        .then((r) => {
+          if (liveMaterialRequest.current.get(path) === id) onReport(path, r)
+        })
+    },
+    [onReport],
+  )
+
   const cameraPreset = useCallback((preset: CameraPreset) => {
     const path = stateRef.current.activePath
     if (path) stages.current.get(path)?.setCameraPreset(preset)
@@ -199,7 +246,7 @@ function Shell() {
         const { path } = result.entry
         const text = kind === 'undo' ? result.entry.before : result.entry.after
         try {
-          lastSaved.current.set(path, parseObjectFile(JSON.parse(text), path).transform)
+          lastSaved.current.set(path, parseObjectFile(JSON.parse(text), path))
         } catch {
           lastSaved.current.delete(path)
         }
@@ -253,7 +300,7 @@ function Shell() {
         })
       }
       dispatch({ type: 'set-object', path, object: { status: 'ready', file: next } })
-      lastSaved.current.set(path, next.transform)
+      lastSaved.current.set(path, next)
       setSaveErrors(({ [path]: _, ...rest }) => rest)
       saveObject(path, next).catch((err: unknown) => {
         setSaveErrors((m) => ({ ...m, [path]: err instanceof Error ? err.message : String(err) }))
@@ -267,7 +314,7 @@ function Shell() {
       const tab = stateRef.current.tabs.find((t) => t.path === path)
       const current = base ?? (tab?.object.status === 'ready' ? tab.object.file : null)
       if (!current) return
-      commitObject(path, { ...current, transform }, 'transform')
+      commitObject(path, { ...current, transform }, 'Transform')
     },
     [commitObject],
   )
@@ -279,11 +326,37 @@ function Shell() {
     async (path: string, pending: Transform) => {
       const saved = lastSaved.current.get(path)
       const disk = await loadObject(path)
-      if (disk && saved && sameTransform(disk.transform, saved) && !sameTransform(disk.transform, pending)) {
+      if (disk && saved && sameTransform(disk.transform, saved.transform) && !sameTransform(disk.transform, pending)) {
         commitTransform(path, pending, disk)
       }
     },
     [commitTransform, loadObject],
+  )
+
+  const commitMaterials = useCallback(
+    (path: string, materials: MaterialSpec[], base?: ObjectFile) => {
+      const tab = stateRef.current.tabs.find((t) => t.path === path)
+      const current = base ?? (tab?.object.status === 'ready' ? tab.object.file : null)
+      if (!current) return
+      commitObject(path, { ...current, materials }, 'Material')
+    },
+    [commitObject],
+  )
+
+  // Same rule as reloadTransform. When disk wins, the Stage still shows the gesture's live materials,
+  // and the Viewport only re-applies when the file's materials change, so re-apply the disk ones here.
+  const reloadMaterials = useCallback(
+    async (path: string, pending: MaterialSpec[]) => {
+      const saved = lastSaved.current.get(path)
+      const disk = await loadObject(path)
+      if (!disk) return
+      if (saved && sameMaterials(disk.materials, saved.materials) && !sameMaterials(disk.materials, pending)) {
+        commitMaterials(path, pending, disk)
+      } else {
+        applyMaterialsLive(path, disk.materials)
+      }
+    },
+    [applyMaterialsLive, commitMaterials, loadObject],
   )
 
   const activeTab = state.tabs.find((t) => t.path === state.activePath) ?? null
@@ -312,21 +385,34 @@ function Shell() {
     const { path } = activeTab
     const file = activeTab.object.file
     const saveError = saveErrors[path]
+    const materialState = materialReports[path]
+    const objectWarnings = materialState?.report.warnings ?? []
     sections.push(
       {
         id: 'object',
         title: 'Object',
         render: () => (
-          <dl className="grid grid-cols-[56px_1fr] gap-x-1 gap-y-1">
-            <dt className="text-muted">Name</dt>
-            <dd className="truncate">{file.name}</dd>
-            <dt className="text-muted">ID</dt>
-            <dd className="truncate font-mono text-[11px]">{file.id}</dd>
-            <dt className="text-muted">Mesh</dt>
-            <dd className="truncate">
-              {file.mesh.kind === 'glb' ? file.mesh.src : file.mesh.kind === 'primitive' ? file.mesh.primitive : 'Procedural'}
-            </dd>
-          </dl>
+          <>
+            <dl className="grid grid-cols-[56px_1fr] gap-x-1 gap-y-1">
+              <dt className="text-muted">Name</dt>
+              <dd className="truncate">{file.name}</dd>
+              <dt className="text-muted">ID</dt>
+              <dd className="truncate font-mono text-[11px]">{file.id}</dd>
+              <dt className="text-muted">Mesh</dt>
+              <dd className="truncate">
+                {file.mesh.kind === 'glb' ? file.mesh.src : file.mesh.kind === 'primitive' ? file.mesh.primitive : 'Procedural'}
+              </dd>
+            </dl>
+            {objectWarnings.length > 0 && (
+              <ul data-testid="object-warnings" className="mt-2 flex flex-col gap-0.5 text-[11px] text-muted">
+                {objectWarnings.map((w, i) => (
+                  <li key={i} className="break-words before:mr-1 before:text-danger before:content-['⚠']">
+                    {w}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         ),
       },
       {
@@ -351,6 +437,24 @@ function Shell() {
           </>
         ),
       },
+      {
+        id: 'material',
+        title: 'Material',
+        render: () => (
+          <MaterialSection
+            key={path}
+            value={file.materials}
+            moduleParams={materialState?.moduleParams ?? null}
+            warnings={materialState?.report.warnings ?? []}
+            error={materialState?.report.error ?? null}
+            externalChange={externalChange[path] ?? 0}
+            onChange={(m) => applyMaterialsLive(path, m)}
+            onCommit={(m) => commitMaterials(path, m)}
+            onReload={(pending) => void reloadMaterials(path, pending)}
+            onGestureChange={(on) => (on ? gestures.current.add(path) : gestures.current.delete(path))}
+          />
+        ),
+      },
     )
   }
 
@@ -372,6 +476,7 @@ function Shell() {
           activePath={state.activePath}
           workspaceEventCount={workspaceEventCount}
           onStage={onStage}
+          onReport={onReport}
           onCameraPreset={cameraPreset}
           onToggleProjection={toggleProjection}
         />

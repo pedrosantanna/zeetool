@@ -15,5 +15,5 @@ export default defineConfig({
   resolve: { alias: engineAliases },
   server: { port: 3002 },
   // three/webgpu alone is ~1.2 MB minified; the 500 kB default warning cannot be met by splitting.
-  build: { chunkSizeWarningLimit: 1600 },
+  build: { chunkSizeWarningLimit: 2048 },
 })

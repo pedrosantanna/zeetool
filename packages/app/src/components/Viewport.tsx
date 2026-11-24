@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { CAMERA_PRESETS, MeshLoadError, Stage, type CameraPreset, type Projection } from '@zee-tool/engine/stage'
-import type { ObjectFile } from '@zee-tool/engine'
+import { CAMERA_PRESETS, MeshLoadError, Stage, type CameraPreset, type MaterialReport, type Projection } from '@zee-tool/engine/stage'
+import { isModuleMaterial, type ObjectFile } from '@zee-tool/engine'
 import { assetUrl } from '../workspace/client'
 import type { ObjectState, OpenTab } from '../state/tabs'
 import type { Connection } from './Inventory'
@@ -40,6 +40,8 @@ export interface ViewportProps {
   workspaceEventCount: number
   /** Registry hook so the app can reach a tab's Stage (keyboard, transform edits). */
   onStage(path: string, stage: Stage | null): void
+  /** Called after every `setObject` / `applyMaterials` this viewport runs, with the Stage's report. */
+  onReport(path: string, report: MaterialReport): void
   onCameraPreset(preset: CameraPreset): void
   onToggleProjection(): void
 }
@@ -49,6 +51,9 @@ export function Viewport(props: ViewportProps) {
   const [stages, setStages] = useState<Record<string, Stage>>({})
   const onStageRef = useRef(props.onStage)
   onStageRef.current = props.onStage
+  const onReportRef = useRef(props.onReport)
+  onReportRef.current = props.onReport
+  const report = useRef((path: string, r: MaterialReport) => onReportRef.current(path, r)).current
 
   const register = useRef((path: string, stage: Stage | null) => {
     setStages((s) => {
@@ -70,6 +75,7 @@ export function Viewport(props: ViewportProps) {
           active={tab.path === activePath}
           workspaceEventCount={props.workspaceEventCount}
           register={register}
+          report={report}
         />
       ))}
 
@@ -117,6 +123,7 @@ interface TabViewportProps {
   active: boolean
   workspaceEventCount: number
   register(path: string, stage: Stage | null): void
+  report(path: string, report: MaterialReport): void
 }
 
 /**
@@ -124,7 +131,7 @@ interface TabViewportProps {
  * Inactive: `stop()` at once, `dispose()` after 60 s (cleared if reactivated; a disposed tab gets a
  * new canvas and Stage when it becomes active again). Tabs whose file failed to parse get no canvas.
  */
-function TabViewport({ tab, active, workspaceEventCount, register }: TabViewportProps) {
+function TabViewport({ tab, active, workspaceEventCount, register, report }: TabViewportProps) {
   const { path, object, projection } = tab
   const hostRef = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
@@ -203,28 +210,52 @@ function TabViewport({ tab, active, workspaceEventCount, register }: TabViewport
     stage?.setProjection(projection)
   }, [stage, projection])
 
-  // Object → stage. Same mesh as last loaded: only re-apply the transform. A missing GLB retries on
-  // the next WorkspaceEvent (any type), so the placeholder goes away once the file appears.
-  const loaded = useRef<{ stage: Stage; meshKey: string } | null>(null)
+  // Object → stage. Same mesh as last loaded: re-apply the transform, and the materials when they
+  // changed. A missing GLB retries on the next WorkspaceEvent (any type), so the placeholder goes away
+  // once the file appears. With a shader module, every WorkspaceEvent re-applies the materials with
+  // `moduleVersion = workspaceEventCount`, so edits to the module hot-reload.
+  const loaded = useRef<{ stage: Stage; meshKey: string; materialsKey: string; moduleVersion: number } | null>(null)
   const latestFile = useRef<ObjectFile | null>(null)
   const file = object.status === 'ready' ? object.file : null
   latestFile.current = file
   const retryKey = missing !== null ? workspaceEventCount : -1
+  const hasModule = file?.materials.some(isModuleMaterial) ?? false
+  const moduleVersion = hasModule ? workspaceEventCount : -1
+  /** Bumped per applyMaterials call, so a slower earlier report never overwrites a later one. */
+  const materialRequest = useRef(0)
   useEffect(() => {
     if (!stage || !file) return
     const meshKey = JSON.stringify(file.mesh)
-    if (loaded.current?.stage === stage && loaded.current.meshKey === meshKey) {
+    const materialsKey = JSON.stringify(file.materials)
+    const current = loaded.current
+    if (current?.stage === stage && current.meshKey === meshKey) {
       stage.applyTransform(file.transform)
+      if (current.materialsKey === materialsKey && current.moduleVersion === moduleVersion) return
+      current.materialsKey = materialsKey
+      current.moduleVersion = moduleVersion
+      const id = ++materialRequest.current
+      const requestAtStart = request.current
+      stage
+        .applyMaterials(file.materials, moduleVersion >= 0 ? { moduleVersion } : undefined)
+        .then(
+          (r) => r,
+          (err: unknown): MaterialReport => ({ warnings: [], error: err instanceof Error ? err.message : String(err) }),
+        )
+        .then((r) => {
+          if (id === materialRequest.current && requestAtStart === request.current) report(path, r)
+        })
       return
     }
     const id = ++request.current
+    materialRequest.current++
     setLoadError(null)
     stage
       .setObject(file, objectBaseUrl(path))
-      .then(() => {
+      .then((r) => {
         if (id !== request.current) return
-        loaded.current = { stage, meshKey }
+        loaded.current = { stage, meshKey, materialsKey, moduleVersion }
         setMissing(null)
+        report(path, r)
         const latest = latestFile.current
         if (latest) stage.applyTransform(latest.transform) // edits made while the mesh was loading
       })
@@ -234,7 +265,7 @@ function TabViewport({ tab, active, workspaceEventCount, register }: TabViewport
         if (err instanceof MeshLoadError) setMissing(basename(err.src))
         else setLoadError(err instanceof Error ? err.message : String(err))
       })
-  }, [stage, file, path, retryKey])
+  }, [stage, file, path, retryKey, moduleVersion, report])
 
   return (
     <div
