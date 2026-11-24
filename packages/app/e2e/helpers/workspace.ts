@@ -10,10 +10,16 @@ import { PNG } from 'pngjs'
 import { runDev, runInit } from '../../../cli/dist/index.js'
 import {
   defaultObjectFile,
+  defaultSceneFile,
   serializeObjectFile,
+  serializeSceneFile,
   type MaterialSpec,
   type MeshOp,
   type ObjectFile,
+  type SceneCamera,
+  type SceneFile,
+  type SceneInstance,
+  type Vec3,
 } from '../../../engine/dist/index.js'
 
 type PrimitiveKind = Extract<ObjectFile['mesh'], { kind: 'primitive' }>['primitive']
@@ -264,4 +270,196 @@ export async function expectViewportRendered(page: Page): Promise<PNG> {
   const png = await screenshotPixels(page.getByTestId('viewport-canvas'))
   expect(nonBackgroundRatio(png)).toBeGreaterThan(0.05)
   return png
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 2: scenes, timeline, video
+// ---------------------------------------------------------------------------------------------
+
+/** A temp folder holding a copy of the repo's example workspace (`examples/zee/` → `<tmp>/zee/`). */
+export async function copyExampleWorkspace(): Promise<Workspace> {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'zee-e2e-'))
+  const root = path.join(tmp, 'zee')
+  await fs.cp(EXAMPLES, root, { recursive: true })
+  return { tmp, root, objects: path.join(root, 'objects') }
+}
+
+/** A scene instance of `objects/<objectId>.object.json` at `position`. */
+export function sceneInstance(id: string, objectId: string, position: Vec3 = [0, 0, 0]): SceneInstance {
+  return {
+    id,
+    object: `../objects/${objectId}.object.json`,
+    transform: { position, rotation: [0, 0, 0], scale: [1, 1, 1] },
+    visible: true,
+  }
+}
+
+/** Front camera on the origin: X runs left to right on screen, which keeps gizmo and pixel checks simple. */
+export const FRONT_CAMERA: SceneCamera = { projection: 'perspective', fov: 40, position: [0, 0, 8], target: [0, 0, 0] }
+
+/** `defaultSceneFile` with `instances`, the front camera and any overrides. */
+export function sceneFile(id: string, name: string, instances: SceneInstance[], patch: Partial<SceneFile> = {}): SceneFile {
+  return { ...defaultSceneFile(id, name), camera: FRONT_CAMERA, instances, ...patch }
+}
+
+/** Writes `scenes/<id>.scene.json` with the engine's serializer; returns the workspace-relative path. */
+export async function writeScene(ws: Workspace, id: string, file: SceneFile): Promise<string> {
+  await fs.mkdir(path.join(ws.root, 'scenes'), { recursive: true })
+  await fs.writeFile(path.join(ws.root, 'scenes', `${id}.scene.json`), serializeSceneFile(file))
+  return `scenes/${id}.scene.json`
+}
+
+export async function readScene(ws: Workspace, rel: string): Promise<SceneFile> {
+  return JSON.parse(await fs.readFile(path.join(ws.root, rel), 'utf8')) as SceneFile
+}
+
+/** Clicks the Scenes row named exactly `name`, waits for its tab to be active and for a frame to land. */
+export async function openSceneFromInventory(page: Page, name: string): Promise<void> {
+  const row = page.getByTestId('inventory-scene-row').and(page.getByRole('button', { name: new RegExp(`^${name}\\b`) }))
+  await expect(row).toBeVisible({ timeout: 5_000 })
+  await row.click()
+  await expect(page.getByTestId('tab').filter({ hasText: name })).toHaveAttribute('data-active', 'true')
+  await expect(page.getByTestId('scene-viewport')).toBeVisible()
+  await waitForViewportReady(page)
+}
+
+/** Clicks the "Add to scene" `+` of the object row named `name` (the button only shows on hover). */
+export async function addToScene(page: Page, name: string): Promise<void> {
+  const button = page.getByRole('button', { name: `Add ${name} to scene`, exact: true })
+  await button.locator('..').hover()
+  await expect(button).toBeEnabled()
+  await button.click()
+}
+
+/** Counts PUT requests for one workspace file (the app's saves). */
+export function countSaves(page: Page, rel: string): { readonly count: number; reset(): void } {
+  const suffix = `/__zee/file/${rel.split('/').map(encodeURIComponent).join('/')}`
+  let count = 0
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && new URL(r.url()).pathname === suffix) count++
+  })
+  return {
+    get count() {
+      return count
+    },
+    reset() {
+      count = 0
+    },
+  }
+}
+
+type V = [number, number, number]
+const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const norm = (a: V): V => {
+  const l = Math.hypot(a[0], a[1], a[2])
+  return [a[0] / l, a[1] / l, a[2] / l]
+}
+
+/** Page coordinates of a world point seen by a perspective scene camera in the active viewport canvas. */
+export async function projectToPage(page: Page, camera: SceneCamera, point: Vec3): Promise<{ x: number; y: number }> {
+  const box = await page.getByTestId('viewport-canvas').boundingBox()
+  if (!box) throw new Error('viewport canvas is not visible')
+  const forward = norm(sub(camera.target, camera.position))
+  const right = norm(cross(forward, [0, 1, 0]))
+  const up = cross(right, forward)
+  const d = sub(point, camera.position)
+  const depth = dot(d, forward)
+  const t = Math.tan(((camera.fov / 2) * Math.PI) / 180)
+  const ndcX = dot(d, right) / (depth * t * (box.width / box.height))
+  const ndcY = dot(d, up) / (depth * t)
+  return { x: box.x + ((ndcX + 1) / 2) * box.width, y: box.y + ((1 - ndcY) / 2) * box.height }
+}
+
+/**
+ * A point on the translate gizmo's X arrow for an instance at `center`, and the screen direction of +X.
+ * TransformControls scales the gizmo to `distance × min(1.9 tan(fov/2), 7) / 4` world units per unit;
+ * its X picker spans ±0.6 units, so 0.45 units out hits the arrow and misses the plane handles.
+ */
+export async function gizmoXHandle(
+  page: Page,
+  camera: SceneCamera,
+  center: Vec3,
+): Promise<{ x: number; y: number; dx: number; dy: number }> {
+  const distance = Math.hypot(...sub(center, camera.position))
+  const unit = (distance * Math.min(1.9 * Math.tan(((camera.fov / 2) * Math.PI) / 180), 7)) / 4
+  const handle = await projectToPage(page, camera, [center[0] + 0.45 * unit, center[1], center[2]])
+  const origin = await projectToPage(page, camera, center)
+  const l = Math.hypot(handle.x - origin.x, handle.y - origin.y)
+  return { x: handle.x, y: handle.y, dx: (handle.x - origin.x) / l, dy: (handle.y - origin.y) / l }
+}
+
+/** Presses on the gizmo's X arrow and drags it `px` pixels along +X on screen, in steps; `between` runs mid-drag. */
+export async function dragGizmoX(
+  page: Page,
+  camera: SceneCamera,
+  center: Vec3,
+  px: number,
+  between?: () => Promise<void>,
+): Promise<void> {
+  const h = await gizmoXHandle(page, camera, center)
+  await page.mouse.move(h.x, h.y)
+  await page.mouse.down()
+  await page.mouse.move(h.x + (h.dx * px) / 2, h.y + (h.dy * px) / 2, { steps: 8 })
+  if (between) await between()
+  await page.mouse.move(h.x + h.dx * px, h.y + h.dy * px, { steps: 8 })
+  await page.mouse.up()
+}
+
+/** Number of frames in a GIF: walks the block structure and counts image descriptors (0x2C). */
+export function gifFrameCount(buf: Buffer): number {
+  if (buf.toString('latin1', 0, 6) !== 'GIF89a' && buf.toString('latin1', 0, 6) !== 'GIF87a') throw new Error('not a GIF')
+  let i = 13
+  const flags = buf[10]!
+  if (flags & 0x80) i += 3 * (1 << ((flags & 0x07) + 1))
+  const skipSubBlocks = () => {
+    while (buf[i] !== 0) i += buf[i]! + 1
+    i++
+  }
+  let frames = 0
+  while (i < buf.length) {
+    const b = buf[i]!
+    if (b === 0x3b) return frames
+    if (b === 0x21) {
+      i += 2 // introducer + label
+      skipSubBlocks()
+    } else if (b === 0x2c) {
+      frames++
+      const local = buf[i + 9]!
+      i += 10
+      if (local & 0x80) i += 3 * (1 << ((local & 0x07) + 1))
+      i++ // LZW minimum code size
+      skipSubBlocks()
+    } else {
+      throw new Error(`unexpected GIF block 0x${b.toString(16)} at ${i}`)
+    }
+  }
+  throw new Error('GIF has no trailer')
+}
+
+export async function readWorkspaceFile(ws: Workspace, rel: string): Promise<Buffer> {
+  return fs.readFile(path.join(ws.root, rel))
+}
+
+/** Opens the Render dialog on the active scene tab in `mode` (`image`, `video` or `gif`). */
+export async function openRenderMode(page: Page, mode: 'image' | 'video' | 'gif'): Promise<void> {
+  await page.getByTestId('render-open').click()
+  await page.getByTestId(`render-mode-${mode}`).click()
+  await expect(page.getByTestId(`render-mode-${mode}`)).toHaveAttribute('aria-pressed', 'true')
+}
+
+/** Picks a preset by label in the Render dialog's preset select. */
+export async function pickRenderPreset(page: Page, label: string): Promise<void> {
+  await page.getByTestId('render-preset').click()
+  await page.getByRole('option', { name: new RegExp(`^${label.replace(/[()/]/g, '\\$&')}`) }).click()
+  await expect(page.getByTestId('render-preset')).toContainText(label)
+}
+
+/** Saves the finished render to the workspace and returns the saved workspace path. */
+export async function saveRender(page: Page): Promise<string> {
+  await page.getByTestId('render-save').click()
+  const saved = page.getByTestId('render-saved')
+  await expect(saved).toBeVisible({ timeout: 15_000 })
+  return (await saved.textContent())!.replace(/^Saved to /, '').trim()
 }
