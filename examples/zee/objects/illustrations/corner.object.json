@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "id": "corner",
+  "name": "High Street Corner",
+  "mesh": {
+    "kind": "model",
+    "module": "./corner.model.js"
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": null,
+  "deformers": [],
+  "animations": [],
+  "activeAnimation": null
+}

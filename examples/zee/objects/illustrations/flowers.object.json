@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "id": "flowers",
+  "name": "Flowers in Paper",
+  "mesh": {
+    "kind": "model",
+    "module": "./flowers.model.js"
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": null,
+  "deformers": [],
+  "animations": [],
+  "activeAnimation": null
+}

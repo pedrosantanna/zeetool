@@ -1,0 +1,34 @@
+{
+  "version": 3,
+  "id": "shop-plain",
+  "name": "Shop, No Sign",
+  "mesh": {
+    "kind": "model",
+    "module": "./shop.model.js",
+    "params": {
+      "sign": false
+    }
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": null,
+  "deformers": [],
+  "animations": [],
+  "activeAnimation": null
+}

@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "id": "camera",
+  "name": "Film Camera",
+  "mesh": {
+    "kind": "model",
+    "module": "./camera.model.js"
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": null,
+  "deformers": [],
+  "animations": [],
+  "activeAnimation": null
+}

@@ -187,6 +187,33 @@ describe('workspacePlugin', () => {
     expect(at - start).toBeLessThan(2000)
   })
 
+  it('serves *.model.js as JavaScript and delivers model-changed when it changes', { timeout: 8000 }, async () => {
+    const rel = 'objects/illustrations/box.model.js'
+    const file = path.join(ws.root, rel)
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, 'export default (kit) => kit.group([])\n')
+    const res = await fetch(`${base}/__zee/asset/${rel}`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('text/javascript')
+    expect(await res.text()).toContain('export default')
+
+    const ws0 = new WebSocket(base.replace('http', 'ws'), 'vite-hmr')
+    await new Promise<void>((resolve, reject) => {
+      ws0.addEventListener('open', () => resolve())
+      ws0.addEventListener('error', () => reject(new Error('ws error')))
+    })
+    const received = new Promise<{ type: string; path: string }>((resolve) => {
+      ws0.addEventListener('message', (m) => {
+        const msg = JSON.parse(String(m.data)) as { event?: string; data?: { type: string; path: string } }
+        if (msg.event === 'zee:workspace' && msg.data?.type === 'model-changed') resolve(msg.data)
+      })
+    })
+    await new Promise((r) => setTimeout(r, 750))
+    await fsp.writeFile(file, 'export default (kit) => kit.group([kit.box(1, 1, 1, "#ffffff")])\n')
+    expect(await received).toEqual({ type: 'model-changed', path: rel })
+    ws0.close()
+  })
+
   it('GET /__zee/builtin serves engine assets as image/png', async () => {
     const res = await fetch(`${base}/__zee/builtin/matcaps/clay.png`)
     expect(res.status).toBe(200)

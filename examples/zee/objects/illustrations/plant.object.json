@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "id": "plant",
+  "name": "Potted Plant",
+  "mesh": {
+    "kind": "model",
+    "module": "./plant.model.js"
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": null,
+  "deformers": [],
+  "animations": [],
+  "activeAnimation": null
+}

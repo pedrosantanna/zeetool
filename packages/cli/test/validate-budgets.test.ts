@@ -124,6 +124,24 @@ describe('validate budgets', () => {
     ])
   })
 
+  it('builds model modules to count triangles and rejects imports or missing modules', async () => {
+    const ws = await runInit({ cwd: tmp })
+    await fs.writeFile(
+      path.join(ws.objects, 'crate.model.js'),
+      "export default (kit, params) => kit.group([kit.block(1, 1, 1, kit.palette.butter[300], [0, 0, 0]), kit.block(1, params.h ?? 1, 1, '#ffffff', [2, 0, 0])])\n",
+    )
+    await fs.writeFile(path.join(ws.objects, 'bad.model.js'), "import * as THREE from 'three'\nexport default () => new THREE.Group()\n")
+    await fs.writeFile(path.join(ws.objects, 'crate.object.json'), obj('crate', { kind: 'model', module: './crate.model.js', params: { h: 2 } }))
+    await fs.writeFile(path.join(ws.objects, 'bad.object.json'), obj('bad', { kind: 'model', module: './bad.model.js' }))
+    await fs.writeFile(path.join(ws.objects, 'gone.object.json'), obj('gone', { kind: 'model', module: './gone.model.js' }))
+    const r = await runValidate({ cwd: tmp, workspace: ws, maxTris: 20 })
+    expect(r.problems.map((p) => `${path.basename(p.path)}: ${p.message}`).sort()).toEqual([
+      'bad.object.json: module ./bad.model.js must not import other modules',
+      'crate.object.json: over budget: 24 triangles (max 20)',
+      'gone.object.json: module ./gone.model.js not found',
+    ])
+  })
+
   it('--json prints only the result and sets the exit code', async () => {
     const ws = await runInit({ cwd: tmp })
     await fs.writeFile(path.join(ws.objects, 'ball.object.json'), obj('ball', { kind: 'primitive', primitive: 'sphere' }))

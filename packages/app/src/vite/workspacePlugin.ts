@@ -5,6 +5,7 @@ import path from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { Plugin } from 'vite'
 import {
+  MODEL_MODULE_SUFFIX,
   OBJECT_FILE_SUFFIX,
   SCENE_FILE_SUFFIX,
   SchemaError,
@@ -95,6 +96,10 @@ function toEvent(kind: string, file: string, root: string): WorkspaceEvent {
     const rel = path.relative(root, file).split(path.sep).join('/')
     if (kind === 'add' || kind === 'change') return { type: 'scene-changed', path: rel }
     if (kind === 'unlink') return { type: 'scene-removed', path: rel }
+  }
+  if (file.endsWith(MODEL_MODULE_SUFFIX) && (kind === 'add' || kind === 'change' || kind === 'unlink')) {
+    // Served like *.tsl.js through /__zee/asset; the app reloads the objects built from it.
+    return { type: 'model-changed', path: path.relative(root, file).split(path.sep).join('/') }
   }
   return { type: 'index-changed' }
 }

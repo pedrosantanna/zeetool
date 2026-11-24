@@ -113,29 +113,20 @@ export async function countBuiltTriangles(mesh: ObjectFile['mesh']): Promise<num
   return Math.floor(count / 3)
 }
 
-/**
- * Token scan for module imports: strips comments and string/template contents, then looks for
- * `import` as a statement or call and `export ... from`. The module is never executed.
- */
-export function hasModuleImports(source: string): boolean {
-  let out = ''
-  for (let i = 0; i < source.length; ) {
-    const c = source[i] as string
-    const n = source[i + 1]
-    if (c === '/' && n === '/') {
-      while (i < source.length && source[i] !== '\n') i++
-    } else if (c === '/' && n === '*') {
-      const end = source.indexOf('*/', i + 2)
-      i = end < 0 ? source.length : end + 2
-    } else if (c === '"' || c === "'" || c === '`') {
-      i++
-      while (i < source.length && source[i] !== c) i += source[i] === '\\' ? 2 : 1
-      i++
-      out += '""'
-    } else {
-      out += c
-      i++
-    }
-  }
-  return /(^|[^\w$.])import(?![\w$])\s*(?:[\w${*"]|\()/.test(out) || /(^|[^\w$.])export\b[^;]*?\bfrom\s*""/.test(out)
+/** Builds a code-modeled object (`*.model.js` source) in Node and sums its triangles. Throws on an invalid module. */
+export async function countModelTriangles(source: string, module: string, params?: Record<string, number | boolean | string>): Promise<number> {
+  const { loadModelFromSource } = await import('@zee-tool/engine/mesh')
+  const root = await loadModelFromSource(source, { module, params })
+  let triangles = 0
+  root.traverse((o) => {
+    if (!('isMesh' in o) || !('geometry' in o)) return
+    const geometry = o.geometry as { index: { count: number } | null; getAttribute(name: string): { count: number } | undefined; dispose(): void }
+    const count = geometry.index ? geometry.index.count : (geometry.getAttribute('position')?.count ?? 0)
+    triangles += Math.floor(count / 3)
+    geometry.dispose()
+  })
+  return triangles
 }
+
+// The import scan moved to the engine root (shared with the dev server); re-exported for existing callers.
+export { hasModuleImports } from '@zee-tool/engine'

@@ -109,6 +109,7 @@ Conventions:
 | Apple Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines | Fallback for every UI pattern Toolcraft does not cover. |
 | Autodesk Maya (conceptual model) | https://www.autodesk.com/products/maya | Stage, scene vs object files, rigs, deformers. Zee Tool is a simplified reading of this model, nothing is copied. |
 | Figma (interaction patterns) | https://www.figma.com | Right-hand properties drawer, tabs, left-hand layers/inventory. |
+| Snuffle illustrations (the maintainer's own work) | not public | Ported with the maintainer's go-ahead (2026-11-24), shipped under the project's MIT license: the modelling kit (`packages/engine/src/model/kit.ts`), the illustration palette (`model/palette.ts`) and the 32 code-modeled objects in `examples/zee/objects/illustrations/`. |
 
 ## Tooling
 

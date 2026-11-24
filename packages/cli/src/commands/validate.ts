@@ -6,6 +6,7 @@ import {
   DEFAULT_MAX_TEXTURE,
   DEFAULT_MAX_TRIANGLES,
   countBuiltTriangles,
+  countModelTriangles,
   hasModuleImports,
   imageSize,
   isTextureParam,
@@ -76,6 +77,14 @@ export async function runValidate(opts: ValidateOptions): Promise<ValidateResult
           const stats = await readGlbStats(glb)
           triangles = stats.triangles
           for (const image of stats.images) checkSize(`${parsed.mesh.src}#${image.name}`, image.size)
+        }
+      } else if (parsed.mesh.kind === 'model') {
+        const mod = path.resolve(dir, parsed.mesh.module)
+        if (!fs.existsSync(mod)) addProblem(`module ${parsed.mesh.module} not found`)
+        else {
+          const source = fs.readFileSync(mod, 'utf8')
+          if (hasModuleImports(source)) addProblem(`module ${parsed.mesh.module} must not import other modules`)
+          else triangles = await countModelTriangles(source, parsed.mesh.module, parsed.mesh.params)
         }
       } else {
         triangles = await countBuiltTriangles(parsed.mesh)

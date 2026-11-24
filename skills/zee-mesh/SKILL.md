@@ -1,17 +1,22 @@
 ---
 name: zee-mesh
-description: Build procedural meshes for Zee Tool objects from primitives, boolean (CSG) operations, transforms and extruded profiles.
+description: Build meshes for Zee Tool objects without a GLB - procedural operation trees (primitives, boolean CSG, transforms, extruded profiles) or code-modeled objects (a *.model.js module built from a small modelling kit, with palette colours, entry delays and idle motion).
 ---
 
 # zee-mesh
 
-Model hard-surface shapes without a GLB: an object with `mesh.kind: "procedural"` holds a tree of operations that the engine evaluates into one mesh.
+Model shapes without a GLB, in one of two ways:
+
+- `mesh.kind: "procedural"`: a JSON tree of operations that the engine evaluates into one mesh (hard-surface parts, holes, booleans).
+- `mesh.kind: "model"`: a code-modeled object, a `*.model.js` module that builds a group of coloured parts from a modelling kit (illustration props, multi-colour objects, anything with moving parts). See "Code-modeled objects" below.
 
 ## When to use
 
 - The user asks for a shape that is a combination of simple solids: a bracket, a gear blank, a plate with holes, a rounded block.
 - The user wants a 2D outline (logo, letter, badge) turned into a solid.
 - An existing procedural object needs a hole, a cut or a different size.
+
+- The user wants an illustration-style object made of several coloured parts (a shop, a bag, a lamp post), or parts that drop in on entry and move at rest: write a code-modeled object.
 
 For a single box, sphere, cylinder, plane or torus, use `mesh.kind: "primitive"` (see the `zee-object` skill). For organic or sculpted shapes, use a GLB.
 
@@ -125,6 +130,80 @@ A beveled triangle, 0.3 thick, with a round hole cut through its center.
   "activeAnimation": null
 }
 ```
+
+## Code-modeled objects
+
+A code-modeled object is a plain ES module next to the object file. The engine runs it in the browser (app, renders, exports) and in Node (`zee-tool validate`, tests) and uses the group it returns as the mesh.
+
+```json
+"mesh": { "kind": "model", "module": "./lamp.model.js", "params": { "height": 2.4 } }
+```
+
+- `module` is relative to the object file and must end with `.model.js`. `params` is optional: numbers, booleans and strings passed to the module as `params` (frozen; `{}` when absent).
+- Keep `"materials": []`: every part then renders in its own kit colour. A material in `materials[0]` replaces the colours of every part.
+- Edits to the module hot-reload the open object tab (the dev server sends a `model-changed` event).
+
+### Module contract
+
+```js
+// zee/objects/lamp.model.js
+export default function build(kit, params = {}) {
+  const P = kit.palette;
+  const h = params.height ?? 2.4;
+  const g = new kit.THREE.Group();
+  const post = kit.group([
+    kit.cyl(0.06, 0.09, h, P.indigo[800], [0, h / 2, 0]),
+    kit.block(0.5, 0.05, 0.5, P.indigo[900], [0, 0, 0], { ground: true }),
+  ]);
+  const lamp = kit.group([kit.sphere(0.18, P.butter[100], [0, h + 0.1, 0], { part: 'glass' })]);
+  kit.collect(g, [[post, 0], [lamp, 0.2]]);            // adds the parts, tags userData.entryDelay
+  g.userData.idle = (root, t) => { lamp.rotation.y = 0.1 * Math.sin(t * 1.5); };
+  return g;
+}
+```
+
+- No imports of any kind (`import`, `import()`, `export ... from`): the module is rejected before it runs. `kit.THREE` is three.js core for anything the kit lacks (`Shape`, `TubeGeometry`, `TorusGeometry`, `CatmullRomCurve3`, `Matrix4`, ...).
+- `build` must return a `THREE.Group` (any `Object3D` is accepted) with at least one mesh. Use 1 unit = 1 metre, the object standing on y = 0, front towards +z.
+- Build everything from `params` and constants: no randomness without a fixed seed, no `Date`, no DOM, no network. The same file and params always give the same object.
+- `userData.idle(root, t)` (on the returned group or on any part) poses the object for idle time `t` in seconds. It must depend only on `t` (set rotations and positions, never accumulate), so renders and videos are deterministic.
+- `userData.entryDelay` (seconds) on a part sets when it drops in during the entry animation. Set it with `kit.collect` or the `delay` option.
+
+### The kit
+
+Every mesh helper returns a `Mesh` in one colour (any three.js colour; palette entries are `#RRGGBB`) and takes an options object `o` last:
+
+| Helper | Shape |
+|---|---|
+| `box(w, h, d, color, pos, o)` | box centred on `pos` |
+| `block(w, h, d, color, [x, y, z], o)` | box standing on `pos` (pos is the centre of the bottom face) |
+| `cyl(rTop, rBottom, h, color, pos, o)` | cylinder or cone along y, centred on `pos` |
+| `sphere(r, color, pos, o)` | sphere |
+| `disc(r, thickness, color, pos, axis, o)` | thin cylinder whose flat face looks along `axis` (`'x'`, `'y'`, `'z'`; default `'z'`) |
+| `capsule(a, b, r, color, o)` | capsule between two `Vector3` points (`kit.V(x, y, z)`) |
+| `lathe([[radius, y], ...], color, pos, o)` | solid of revolution, points bottom to top |
+| `extrude(shape, depth, color, o)` | `THREE.Shape` extruded along z, centred on its depth |
+| `profile([[x, y], ...], width, color, pos, o)` | side-view outline (x outwards, y up) extruded `width` along x |
+| `mesh(geometry, color, o)` | any geometry |
+| `group(children, pos, o)` | group of parts |
+| `collect(group, [[part, delay], ...])` | adds the parts, tags `userData.entryDelay`, turns frustum culling off; returns `[{ object, delay }]` |
+| `mini(children)` | wraps standalone-scale parts in a group scaled by `kit.MINI` (0.4), the street-scene scale |
+
+Options: `pos`, `rot` (radians, XYZ), `scale` (`[x, y, z]`); `part` (meshes with the same part name share one outline id, so no outline is drawn where they meet); `noShadow` (casts no shadow); `ground` (a ground surface: receives shadows, casts none); `seg` (radial segments of curved helpers, default 64); `delay` (entry delay); `idle` (an idle function for that part).
+
+`kit.palette` holds the illustration ramps `indigo`, `peach`, `pistachio`, `butter` and `lavender` (steps `50` to `900`, e.g. `P.peach[300]`) and the neutrals `biscuit` (`bg`, `card`, `muted`, `mutedFg`, `fg`, `darkBg`, `darkCard`, `darkMuted`, `darkMutedFg`, `darkFg`). Prefer palette colours: the illustration look shades every surface from its base colour.
+
+### Examples
+
+`examples/zee/objects/illustrations/` holds 33 code-modeled objects (shops, street furniture, props, people, two street scenes), ported from the maintainer's Snuffle illustration library. `shop-plain.object.json` reuses `shop.model.js` with `"params": { "sign": false }`. Start a new model by copying the closest one.
+
+### Troubleshooting
+
+- `model modules must not import other modules`: remove every `import`; use `kit.THREE` and inline helpers in the module.
+- `default export must be a function build(kit, params)`: write `export default function build(kit, params) { ... }`.
+- `build(kit, params) must return a THREE.Group`: return the group at the end of `build`.
+- `model has no meshes` (warning): `build` returned an empty group; add the parts to it (`kit.collect` or `group.add`).
+- `<module>: <message>`: `build` threw; the message is the JavaScript error. `npx zee-tool validate` builds every model in Node and reports the same errors.
+- Missing module: the object shows a missing-file placeholder until `<module>` exists next to the object file.
 
 ## Troubleshooting
 

@@ -18,7 +18,7 @@ Do not touch the UI or the DOM. Act only through files and the `zee-tool` CLI.
 ## Workflow
 
 1. Find the workspace: the `zee/` folder in the project (or a parent). If it does not exist, run `npx zee-tool init`.
-2. Choose the mesh source: `mesh.kind` is `primitive` (box, sphere, cylinder, plane, torus), `glb` (a file you place next to the object) or `procedural` (a tree of boolean, transform and extrude operations; see the `zee-mesh` skill).
+2. Choose the mesh source: `mesh.kind` is `primitive` (box, sphere, cylinder, plane, torus), `glb` (a file you place next to the object) `procedural` (a tree of boolean, transform and extrude operations) or `model` (a `*.model.js` module built from the modelling kit); see the `zee-mesh` skill for both.
 3. Write `zee/objects/<id>.object.json`. `id` is kebab-case (`^[a-z0-9][a-z0-9-]*$`) and equals the file name without `.object.json`.
 4. Run `npx zee-tool validate` and fix every problem it prints.
 5. Tell the user to look at the new tab in the running app (`npx zee-tool dev`). The app reloads when the file changes.
@@ -89,7 +89,7 @@ Full field list: `references/object-schema.md`.
 - `version: Unsupported version ...; expected 1, 2 or 3`: set `"version": 3`.
 - `Unrecognized key`: remove or fix the misspelled key.
 - `id: Invalid string: must match pattern`: use lowercase letters, digits and hyphens, starting with a letter or digit.
-- `mesh.kind: Invalid discriminator value`: `kind` must be `"primitive"`, `"glb"`, `"procedural"` or `"character"`.
+- `mesh.kind: Invalid discriminator value`: `kind` must be `"primitive"`, `"glb"`, `"procedural"`, `"character"` or `"model"`.
 - `mesh.root: mesh op tree is N levels deep`: a procedural tree is limited to 16 levels and 64 nodes.
 - `mesh.primitive: Invalid option`: use box, sphere, cylinder, plane or torus.
 - `mesh.size: Too small: expected array to have >=3 items`: give exactly three numbers, `[x, y, z]`.

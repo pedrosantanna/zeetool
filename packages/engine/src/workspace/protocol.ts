@@ -6,7 +6,7 @@ export interface ObjectIndexEntry {
   name: string | null
   error: string | null
   /** The mesh source kind of the object; null when the file is invalid. */
-  meshKind: 'primitive' | 'glb' | 'procedural' | 'character' | null
+  meshKind: 'primitive' | 'glb' | 'procedural' | 'character' | 'model' | null
 }
 
 /** One scene file found under zee/scenes. `error` is set (and id/name null, instances 0) when the file is invalid. */
@@ -32,6 +32,8 @@ export type WorkspaceEvent =
   | { type: 'object-removed'; path: string }
   | { type: 'scene-changed'; path: string }
   | { type: 'scene-removed'; path: string }
+  /** A `*.model.js` module was added, changed or removed; path is relative to the workspace root. Objects built from it reload. */
+  | { type: 'model-changed'; path: string }
   | { type: 'index-changed' }
 
 /** HTTP prefix of the dev server API: GET /__zee/index, GET|PUT /__zee/file/<path>, GET /__zee/asset/<path>. */

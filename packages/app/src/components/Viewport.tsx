@@ -54,6 +54,8 @@ export interface ViewportProps {
   onToggleProjection(): void
   /** Bumped on every object-changed / object-removed event (scene tabs re-load their instances). */
   objectEventCount: number
+  /** Bumped on every model-changed event: object tabs built from a `*.model.js` module rebuild the mesh. */
+  modelEventCount?: number
   /** Called after every `setScene` a scene tab runs, with the Stage's report. */
   onSceneReport(path: string, report: SceneReport): void
   /** The active scene tab's selection and gizmo mode. */
@@ -104,6 +106,7 @@ export function Viewport(props: ViewportProps) {
             tab={tab}
             active={tab.path === activePath}
             workspaceEventCount={props.workspaceEventCount}
+            modelEventCount={props.modelEventCount ?? 0}
             register={register}
             report={report}
           />
@@ -155,6 +158,7 @@ interface TabViewportProps {
   tab: ObjectTab
   active: boolean
   workspaceEventCount: number
+  modelEventCount: number
   register(path: string, stage: Stage | null): void
   report(path: string, report: MaterialReport): void
 }
@@ -164,7 +168,7 @@ interface TabViewportProps {
  * Inactive: `stop()` at once, `dispose()` after 60 s (cleared if reactivated; a disposed tab gets a
  * new canvas and Stage when it becomes active again). Tabs whose file failed to parse get no canvas.
  */
-function TabViewport({ tab, active, workspaceEventCount, register, report }: TabViewportProps) {
+function TabViewport({ tab, active, workspaceEventCount, modelEventCount, register, report }: TabViewportProps) {
   const { path, object, projection } = tab
   const hostRef = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
@@ -247,7 +251,9 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
   // changed; a rig, deformer or animation change goes through `setObject` again (the Stage keeps the
   // mesh and does not re-frame). A missing GLB retries on the next WorkspaceEvent (any type), so the placeholder goes away
   // once the file appears. With a shader module, every WorkspaceEvent re-applies the materials with
-  // `moduleVersion = workspaceEventCount`, so edits to the module hot-reload.
+  // `moduleVersion = workspaceEventCount`, so edits to the module hot-reload. A code-modeled mesh (`*.model.js`)
+  // folds `modelEventCount` into its mesh key and into the base URL's `v` query: a changed module gives the
+  // Stage a new base URL, so it rebuilds the mesh instead of keeping it (loadMesh forwards `v` to the module).
   const loaded = useRef<{ stage: Stage; meshKey: string; rigKey: string; materialsKey: string; moduleVersion: number } | null>(null)
   /** Id of the object last loaded into this tab's Stage; a load of the same id keeps the camera. */
   const loadedId = useRef<{ stage: Stage; id: string } | null>(null)
@@ -259,9 +265,11 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
   const moduleVersion = hasModule ? workspaceEventCount : -1
   /** Bumped per applyMaterials call, so a slower earlier report never overwrites a later one. */
   const materialRequest = useRef(0)
+  const modelVersion = file?.mesh.kind === 'model' ? modelEventCount : -1
   useEffect(() => {
     if (!stage || !file) return
-    const meshKey = JSON.stringify(file.mesh)
+    const meshKey = JSON.stringify([file.mesh, modelVersion])
+    const baseUrl = modelVersion >= 0 ? `${objectBaseUrl(path)}?v=${modelVersion}` : objectBaseUrl(path)
     const rigKey = JSON.stringify([file.rig, file.deformers, file.animations, file.activeAnimation])
     const materialsKey = JSON.stringify(file.materials)
     const current = loaded.current
@@ -287,7 +295,7 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
     materialRequest.current++
     setLoadError(null)
     stage
-      .setObject(file, objectBaseUrl(path), setObjectOptions(loadedId.current?.stage === stage ? loadedId.current.id : null, file.id))
+      .setObject(file, baseUrl, setObjectOptions(loadedId.current?.stage === stage ? loadedId.current.id : null, file.id))
       .then((r) => {
         if (id !== request.current) return
         loadedId.current = { stage, id: file.id }
@@ -303,7 +311,7 @@ function TabViewport({ tab, active, workspaceEventCount, register, report }: Tab
         if (err instanceof MeshLoadError) setMissing(basename(err.src))
         else setLoadError(err instanceof Error ? err.message : String(err))
       })
-  }, [stage, file, path, retryKey, moduleVersion, report])
+  }, [stage, file, path, retryKey, moduleVersion, modelVersion, report])
 
   return (
     <div
