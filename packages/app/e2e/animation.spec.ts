@@ -123,10 +123,6 @@ test('RF5: a GIF of a scene with a walking character is byte-identical across tw
 })
 
 test('the instance animation picker lists the object animations and saves the pick', async ({ page }) => {
-  test.fixme(
-    true,
-    'App bug: InstanceSection.tsx:142 passes the scene-relative instance.object ("../objects/x.object.json") to fetchObject unresolved; the request goes to /__zee/objects/x.object.json (404), so `instance-animation` offers only "Object default" and "None".',
-  )
   await writeScene(ws, 'pick', sceneFile('pick', 'Pick', []))
   await page.goto(server.url)
   await openSceneFromInventory(page, 'Pick')

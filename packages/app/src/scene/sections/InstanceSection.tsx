@@ -5,14 +5,14 @@ import { ParamField } from '../../components/ParamField'
 import { TransformSection } from '../../components/TransformSection'
 import { useGesture } from '../../state/gesture'
 import { fetchObject } from '../../workspace/client'
-import { withInstance, withoutInstance } from '../useSceneTab'
+import { resolveScenePath, withInstance, withoutInstance } from '../useSceneTab'
 import type { SceneSectionProps } from './index'
 
 /**
  * The selected instance: id, object path, per-instance error (`Missing object: <path>` or the
  * object's schema message), transform, visibility and removal.
  */
-export function InstanceSection({ file, selected, report, onChange, onCommit, onReload, externalChange }: SceneSectionProps) {
+export function InstanceSection({ scenePath, file, selected, report, onChange, onCommit, onReload, externalChange }: SceneSectionProps) {
   const instance = selected === null ? undefined : file.instances.find((i) => i.id === selected)
   if (!instance) {
     return (
@@ -63,6 +63,7 @@ export function InstanceSection({ file, selected, report, onChange, onCommit, on
       />
       <InstanceAnimation
         key={`animation-${id}`}
+        scenePath={scenePath}
         file={file}
         instance={instance}
         report={report}
@@ -130,6 +131,7 @@ function useObjectAnimations(path: string, reload: unknown): Pick<ObjectFile, 'a
  * offset (s) and speed. Commits are labeled `Animation <instance>`.
  */
 function InstanceAnimation({
+  scenePath,
   file,
   instance,
   report,
@@ -137,9 +139,9 @@ function InstanceAnimation({
   onCommit,
   onReload,
   externalChange,
-}: Pick<SceneSectionProps, 'file' | 'report' | 'onChange' | 'onCommit' | 'onReload' | 'externalChange'> & { instance: SceneInstance }) {
+}: Pick<SceneSectionProps, 'scenePath' | 'file' | 'report' | 'onChange' | 'onCommit' | 'onReload' | 'externalChange'> & { instance: SceneInstance }) {
   const { id } = instance
-  const object = useObjectAnimations(instance.object, report)
+  const object = useObjectAnimations(resolveScenePath(scenePath, instance.object), report)
   const label = `Animation ${id}`
   const withAnimation = (animation: SceneInstance['animation']): SceneFile => withInstance(file, id, { animation })
   const gesture = useGesture<InstanceAnimationValue | null>({

@@ -114,10 +114,6 @@ test('a character GLB export keeps its skin; a geometry-only export warns about 
 })
 
 test('a character GLB export keeps its animation clips (RF1)', async ({ page }) => {
-  test.fixme(
-    true,
-    'App bug: GLB export never includes animation clips. App.tsx exportActive and RenderView call stage.exportCurrent(format, { optimize }) without `animations`, and Stage.exportCurrent does not pass the RigPlayer clips to exportRoot, so the hero exports 0 of its 3 clips (dialog and CLI).',
-  )
   test.setTimeout(120_000)
   const hero = await readObject(ws, 'objects/hero-stylized.object.json')
   await page.goto(server.url)

@@ -323,3 +323,31 @@ describe.skipIf(!available)('optimize (glTF-Transform)', () => {
     expect(new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 4096)))).toContain('EXT_meshopt_compression')
   })
 })
+
+describe('collectExportClips (animation export, F.1)', () => {
+  it('a character with walk and idle loops exports named animations', async () => {
+    const { collectExportClips, RigPlayer } = await import('../src/stage/animationTime.js')
+    const { loadMesh } = await import('../src/stage/loadMesh.js')
+    const { loadRig } = await import('../src/stage/rigLoader.js')
+    const { defaultObjectFile } = await import('../src/schema/object.js')
+    const params = { height: 0.5, build: 0.5, genderPresentation: 0, headScale: 0.5, legLength: 0.5, shoulderWidth: 0.5 }
+    const base = defaultObjectFile('hero', 'Hero', { kind: 'character', style: 'stylized', params, skin: '#e8b996', outfit: '#3b5bdb' })
+    const file = {
+      ...base,
+      rig: { kind: 'procedural' as const },
+      animations: ['walk', 'idle'].map((l) => ({ id: l, source: { kind: 'loop' as const, loop: l }, speed: 1, loop: true })),
+      activeAnimation: 'walk',
+    }
+    const root = await loadMesh(file.mesh, 'file:///')
+    const rig = await loadRig(file as never, root, [])
+    const player = new RigPlayer(rig.root, rig.clips, file.animations as never)
+    const obj = collectExportClips([{ player }])
+    expect(obj.map((c) => c.name).sort()).toEqual(['idle', 'walk'])
+    const scene = collectExportClips([{ prefix: 'a', player }, { prefix: 'b', player: null }])
+    expect(scene.map((c) => c.name).sort()).toEqual(['a/idle', 'a/walk'])
+    const { blob } = await exportRoot(root, 'glb', { optimize: 'none', animations: obj })
+    const doc = await readGlb(blob)
+    expect(doc.getRoot().listAnimations()).toHaveLength(2)
+    expect(counts(doc).skins).toBe(1)
+  })
+})

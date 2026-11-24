@@ -46,7 +46,7 @@ import { ZEE_HTTP_PREFIX } from '../workspace/protocol.js'
 import { CAMERA_PRESETS, type CameraPreset, type Projection } from './cameraPresets.js'
 import { type Backend, createRenderer } from './createRenderer.js'
 import { FrameStats } from './FrameStats.js'
-import { type AnimationInfo, deformMeshes, disposeOriginals, instanceAnimation, RigPlayer } from './animationTime.js'
+import { type AnimationInfo, collectExportClips, deformMeshes, disposeOriginals, instanceAnimation, RigPlayer } from './animationTime.js'
 import { loadMesh } from './loadMesh.js'
 import { loadRig } from './rigLoader.js'
 import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
@@ -67,7 +67,7 @@ import {
 import type { RenderPreset } from '../render/presets.js'
 import { renderImage, type RenderHooks, type RenderResult } from '../render/renderImage.js'
 import { exportRoot, type ExportOptions, type ExportResult } from '../export/exportObject.js'
-import type { ExportFormat } from '../export/formats.js'
+import { type ExportFormat, exportFormatInfo } from '../export/formats.js'
 import { renderGif as encodeGif } from '../render/renderGif.js'
 import {
   type FrameSource,
@@ -379,7 +379,17 @@ export class Stage {
   exportCurrent(format: ExportFormat, opts: ExportOptions): Promise<ExportResult> {
     const root = this.modeValue === 'scene' ? this.instanceGroup : this.object
     if (!root) return Promise.reject(new Error('Nothing to export: no object or scene is loaded'))
-    return exportRoot(root, format, opts)
+    // Animations default to the clips of the rig players shown; `[]` opts out.
+    const animations =
+      opts.animations ??
+      (exportFormatInfo(format).animation
+        ? collectExportClips(
+            this.modeValue === 'scene'
+              ? [...this.instances.values()].map((e) => ({ prefix: e.id, player: e.player }))
+              : [{ player: this.objectRuntime?.player ?? null }],
+          )
+        : undefined)
+    return exportRoot(root, format, animations ? { ...opts, animations } : opts)
   }
 
   // -------------------------------------------------------------------------------------------

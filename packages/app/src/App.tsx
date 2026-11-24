@@ -613,7 +613,8 @@ function Shell() {
   const exportActive = useCallback(async (format: ExportFormat, opts: ExportRequestOptions) => {
     const stage = stateRef.current.activePath ? stages.current.get(stateRef.current.activePath) : undefined
     if (!stage) throw new Error('The viewport for this object is not ready yet')
-    return stage.exportCurrent(format, { optimize: opts.optimize })
+    // animations undefined = the Stage's own clips; [] = none
+    return stage.exportCurrent(format, { optimize: opts.optimize, animations: opts.animations ? undefined : [] })
   }, [])
 
   const saveExport = useCallback(async (fileName: string, blob: Blob) => {
@@ -659,6 +660,7 @@ function Shell() {
   const sections: DrawerSection[] = []
   if (activeTab?.kind === 'scene' && scene.file) {
     const sectionProps: SceneSectionProps = {
+      scenePath: activeTab.path,
       file: scene.file,
       selected: scene.selected,
       report: sceneReports[activeTab.path] ?? null,

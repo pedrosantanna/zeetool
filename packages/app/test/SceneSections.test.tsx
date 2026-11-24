@@ -20,7 +20,7 @@ function setup(Section: (p: SceneSectionProps) => React.ReactNode, patch: (f: Sc
   const onChange = vi.fn()
   const onCommit = vi.fn()
   const onReload = vi.fn()
-  const props: SceneSectionProps = { file, selected: null, report: null, stage, onChange, onCommit, onReload, externalChange: 0, ...extra }
+  const props: SceneSectionProps = { scenePath: 'scenes/x.scene.json', file, selected: null, report: null, stage, onChange, onCommit, onReload, externalChange: 0, ...extra }
   render(<Section {...props} />)
   return { file, updateScene, onChange, onCommit, onReload }
 }

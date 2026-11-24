@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { defaultSceneFile, type SceneFile, type SceneInstance } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
 import { newCharacterFile } from '../src/components/CharacterPanel'
+import { fetchObject } from '../src/workspace/client'
 import { InstanceSection } from '../src/scene/sections/InstanceSection'
 import type { SceneSectionProps } from '../src/scene/sections'
 
@@ -22,7 +23,7 @@ vi.mock('../src/workspace/client', () => ({
 function setup(animation?: SceneInstance['animation']) {
   const instance: SceneInstance = {
     id: 'hero-1',
-    object: 'objects/hero.object.json',
+    object: '../objects/hero.object.json',
     transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
     visible: true,
     ...(animation !== undefined ? { animation } : {}),
@@ -32,7 +33,7 @@ function setup(animation?: SceneInstance['animation']) {
   const onChange = vi.fn<SceneSectionProps['onChange']>()
   const stage = { updateScene: vi.fn() } as unknown as Stage
   render(
-    <InstanceSection file={file} selected="hero-1" report={null} stage={stage} onChange={onChange} onCommit={onCommit} onReload={vi.fn()} externalChange={0} />,
+    <InstanceSection scenePath="scenes/x.scene.json" file={file} selected="hero-1" report={null} stage={stage} onChange={onChange} onCommit={onCommit} onReload={vi.fn()} externalChange={0} />,
   )
   return { file, onCommit, onChange }
 }
@@ -42,6 +43,13 @@ const anim = (f: SceneFile) => f.instances[0]!.animation
 afterEach(cleanup)
 
 describe('InstanceSection animation', () => {
+  it('resolves the instance object against the scene file before fetching', async () => {
+    setup()
+    const picker = screen.getByTestId('instance-animation') as HTMLSelectElement
+    await waitFor(() => expect(Array.from(picker.options).map((o) => o.value)).toEqual(['__default', '__none', 'idle', 'walk']))
+    expect(vi.mocked(fetchObject)).toHaveBeenCalledWith('objects/hero.object.json')
+  })
+
   it("offers the object's animations and commits the pick", async () => {
     const { onCommit } = setup()
     const picker = screen.getByTestId('instance-animation') as HTMLSelectElement

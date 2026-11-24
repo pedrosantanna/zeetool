@@ -9,6 +9,8 @@ import { PostSection } from './PostSection'
 
 /** Props every scene drawer section receives (the active scene tab's state). */
 export interface SceneSectionProps {
+  /** Workspace path of the scene file (`instance.object` is relative to it). */
+  scenePath: string
   /** The scene as shown: the committed file with any gesture in progress applied. */
   file: SceneFile
   /** Selected instance id, or null. */

@@ -198,3 +198,23 @@ export function disposeOriginals(originals: Map<Mesh, BufferGeometry>): void {
   for (const g of originals.values()) g.dispose()
   originals.clear()
 }
+
+/**
+ * The clips to export for the rig players a Stage owns. Object mode passes one player without a prefix
+ * (clip name = AnimationSpec id); scene mode passes one per instance with `prefix` = the instance id, so
+ * names are `<instanceId>/<clipId>` and stay unique. Clips are copies: the live ones are not renamed.
+ */
+export function collectExportClips(players: { prefix?: string; player: RigPlayer | null }[]): AnimationClip[] {
+  const out: AnimationClip[] = []
+  for (const { prefix, player } of players) {
+    if (!player) continue
+    for (const { id } of player.animations) {
+      const clip = player.clip(id)
+      if (!clip) continue
+      const copy = clip.clone()
+      copy.name = prefix === undefined ? id : `${prefix}/${id}`
+      out.push(copy)
+    }
+  }
+  return out
+}
