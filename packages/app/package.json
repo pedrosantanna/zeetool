@@ -14,6 +14,7 @@
     "build:node": "tsc -p tsconfig.node.json",
     "build": "pnpm build:node && vite build",
     "test": "vitest run --passWithNoTests",
+    "pretest:e2e": "pnpm --filter @zee-tool/engine build && pnpm --filter zee-tool build && pnpm --filter @zee-tool/app build:node",
     "test:e2e": "playwright test"
   },
   "dependencies": {
