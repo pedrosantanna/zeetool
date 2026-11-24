@@ -4,20 +4,47 @@ import { SchemaError } from './errors.js'
 import { type MaterialSpec, materialSpecSchema } from './material.js'
 import { type MeshOp, checkMeshOpLimits, meshOpSchema } from './meshOps.js'
 import { migrateObjectFile } from './migrations.js'
+import {
+  CHARACTER_STYLES,
+  HUMANOID_BONES,
+  LOOP_IDS,
+  type CharacterParams,
+  type CharacterStyle,
+  type DeformerSpec,
+  type HumanoidBone,
+  type LoopId,
+} from '../rig/types.js'
+
+// The shared rig constants live in rig/types.ts (three-free); re-exported so the engine root exposes them.
+export { CHARACTER_STYLES, HUMANOID_BONES, LOOP_IDS }
+export type { CharacterParams, CharacterStyle, DeformerSpec, HumanoidBone, LoopId }
 
 export const OBJECT_FILE_SUFFIX = '.object.json'
 
 export type { Vec3 }
 
-export const OBJECT_FILE_VERSION = 2
+export const OBJECT_FILE_VERSION = 3
 
 export type MeshSource =
   | { kind: 'primitive'; primitive: PrimitiveKind; size?: Vec3; segments?: number }
   | { kind: 'glb'; src: string } // path relative to the object file
   | { kind: 'procedural'; root: MeshOp }
+  | { kind: 'character'; style: CharacterStyle; params: CharacterParams; skin: string; outfit: string } // skin/outfit are #rrggbb
+
+export type RigSpec =
+  | { kind: 'procedural' } // skeleton built by the character generator
+  | { kind: 'glb'; humanoid: Partial<Record<HumanoidBone, string>> | 'auto' } // bones from the GLB; 'auto' = detectHumanoid
+
+export interface AnimationSpec {
+  id: string
+  source: { kind: 'loop'; loop: LoopId } | { kind: 'glb'; clip: string }
+  /** 0.1 to 4 */
+  speed: number
+  loop: boolean
+}
 
 export interface ObjectFile {
-  version: 2
+  version: 3
   /** kebab-case, matches /^[a-z0-9][a-z0-9-]*$/ */
   id: string
   name: string
@@ -25,10 +52,107 @@ export interface ObjectFile {
   /** rotation is in degrees */
   transform: { position: Vec3; rotation: Vec3; scale: Vec3 }
   materials: MaterialSpec[]
-  rig: null // reserved, Phase 3
-  deformers: unknown[] // reserved, Phase 3
-  animations: unknown[] // reserved, Phase 3
+  rig: RigSpec | null
+  deformers: DeformerSpec[]
+  animations: AnimationSpec[]
+  /** id of the animation that plays by default, or null */
+  activeAnimation: string | null
 }
+
+const COLOR_HEX = /^#[0-9a-fA-F]{6}$/
+const unit = (text: string, def: number) => z.number().min(0).max(1).default(def).describe(text)
+
+const characterParamsSchema = z
+  .object({
+    height: unit('Body height, 0 (short) to 1 (tall).', 0.5),
+    build: unit('Body build, 0 (slim) to 1 (heavy).', 0.5),
+    genderPresentation: z
+      .number()
+      .min(-1)
+      .max(1)
+      .default(0)
+      .describe('Continuous body-shape axis from -1 to 1; 0 is neutral.'),
+    headScale: unit('Head size, 0 to 1.', 0.5),
+    legLength: unit('Leg length relative to the torso, 0 to 1.', 0.5),
+    shoulderWidth: unit('Shoulder width, 0 to 1.', 0.5),
+  })
+  .strict()
+
+const axisSchema = z.enum(['x', 'y', 'z'])
+
+const deformerSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('bend').describe('Bends the mesh around an axis.'),
+      axis: axisSchema.describe('Axis the bend runs along.'),
+      angle: z.number().describe('Bend angle in degrees.'),
+      center: z.number().describe('Position along the axis where the bend is centered.'),
+      extent: z.number().positive().describe('Length along the axis over which the bend applies.'),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('twist').describe('Twists the mesh around an axis.'),
+      axis: axisSchema.describe('Axis the twist runs along.'),
+      angle: z.number().describe('Total twist angle in degrees across the extent.'),
+      extent: z.number().positive().describe('Length along the axis over which the twist applies.'),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('taper').describe('Scales the cross-section along an axis.'),
+      axis: axisSchema.describe('Axis the taper runs along.'),
+      amount: z.number().min(-1).max(1).describe('Taper amount, -1 to 1.'),
+      extent: z.number().positive().describe('Length along the axis over which the taper applies.'),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('lattice').describe('Free-form lattice deformation.'),
+      resolution: z
+        .tuple([z.number().int().min(2).max(6), z.number().int().min(2).max(6), z.number().int().min(2).max(6)])
+        .describe('Lattice points per axis [x, y, z], each an integer from 2 to 6.'),
+      offsets: z.array(vec3Schema).describe('One [x, y, z] offset per lattice point; length is the product of the resolution.'),
+    })
+    .strict()
+    .superRefine((lat, ctx) => {
+      const [x, y, z] = lat.resolution
+      const expected = x * y * z
+      if (lat.offsets.length !== expected) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `lattice offsets must have ${expected} entries (${x}x${y}x${z}), got ${lat.offsets.length}`,
+          path: ['offsets'],
+        })
+      }
+    }),
+])
+
+const rigSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('procedural').describe('Skeleton built by the character generator.') }).strict(),
+  z
+    .object({
+      kind: z.literal('glb').describe('Skeleton taken from the GLB.'),
+      humanoid: z
+        .union([z.literal('auto'), z.partialRecord(z.enum(HUMANOID_BONES), z.string().min(1))])
+        .describe('"auto" detects the humanoid bones from the GLB, or map VRM bone names to GLB bone names.'),
+    })
+    .strict(),
+])
+
+const animationSchema = z
+  .object({
+    id: z.string().regex(ID_PATTERN).describe('Kebab-case animation id, unique within the object.'),
+    source: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('loop').describe('A built-in procedural loop.'), loop: z.enum(LOOP_IDS).describe('Loop name.') }).strict(),
+        z.object({ kind: z.literal('glb').describe('A clip stored in the GLB.'), clip: z.string().min(1).describe('Clip name in the GLB.') }).strict(),
+      ])
+      .describe('Where the animation comes from.'),
+    speed: z.number().min(0.1).max(4).default(1).describe('Playback speed multiplier, 0.1 to 4.'),
+    loop: z.boolean().default(true).describe('Whether the animation repeats.'),
+  })
+  .strict()
 
 const meshSchema = z.discriminatedUnion('kind', [
   z
@@ -57,17 +181,28 @@ const meshSchema = z.discriminatedUnion('kind', [
       const problem = checkMeshOpLimits(mesh.root)
       if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['root'] })
     }),
+  z
+    .object({
+      kind: z.literal('character'),
+      style: z.enum(CHARACTER_STYLES).describe('Look of the generated body: stylized, realistic or videogame.'),
+      params: characterParamsSchema
+        .default({ height: 0.5, build: 0.5, genderPresentation: 0, headScale: 0.5, legLength: 0.5, shoulderWidth: 0.5 })
+        .describe('Body proportions. All 0 to 1 except genderPresentation (-1 to 1).'),
+      skin: z.string().regex(COLOR_HEX, 'Expected #rrggbb').default('#e8b996').describe('Skin color as #rrggbb.'),
+      outfit: z.string().regex(COLOR_HEX, 'Expected #rrggbb').default('#3b5bdb').describe('Outfit color as #rrggbb.'),
+    })
+    .strict(),
 ])
 
 export const objectFileSchema = z
   .object({
-    version: z.literal(2).describe('Schema version. Always 2; never edit by hand. Version 1 files are migrated on load.'),
+    version: z.literal(3).describe('Schema version. Always 3; never edit by hand. Version 1 and 2 files are migrated on load.'),
     id: z
       .string()
       .regex(ID_PATTERN)
       .describe('Kebab-case identifier; must match the file name without .object.json.'),
     name: z.string().describe('Human-readable name shown in the inventory.'),
-    mesh: meshSchema.describe('Mesh source: a primitive, a GLB reference or a procedural operation tree.'),
+    mesh: meshSchema.describe('Mesh source: a primitive, a GLB reference, a procedural operation tree or a generated character.'),
     transform: z
       .object({
         position: vec3Schema.default([0, 0, 0]).describe('Position [x, y, z].'),
@@ -81,11 +216,36 @@ export const objectFileSchema = z
       .array(materialSpecSchema)
       .default([])
       .describe('Shader materials. [] keeps the mesh materials (GLB) or the default grey PBR; otherwise materials[0] applies to the whole object.'),
-    rig: z.null().default(null).describe('Reserved for Phase 3. Keep as null.'),
-    deformers: z.array(z.unknown()).default([]).describe('Reserved for Phase 3. Keep as [].'),
-    animations: z.array(z.unknown()).default([]).describe('Reserved for Phase 3. Keep as [].'),
+    rig: rigSchema
+      .nullable()
+      .default(null)
+      .describe('Skeleton: null (none), { kind: "procedural" } for character meshes or { kind: "glb", humanoid } for a GLB rig.'),
+    deformers: z.array(deformerSchema).default([]).describe('Deformers applied to the mesh, in order.'),
+    animations: z.array(animationSchema).default([]).describe('Animations available on this object.'),
+    activeAnimation: z
+      .string()
+      .nullable()
+      .default(null)
+      .describe('Id of the animation that plays by default, or null. Must match an animations[].id.'),
   })
   .strict()
+  .superRefine((file, ctx) => {
+    if (file.mesh.kind === 'character' && file.rig?.kind !== 'procedural') {
+      ctx.addIssue({ code: 'custom', message: 'character meshes need rig.kind "procedural"', path: ['rig'] })
+    }
+    const seen = new Set<string>()
+    file.animations.forEach((a, i) => {
+      if (seen.has(a.id)) ctx.addIssue({ code: 'custom', message: `Duplicate animation id "${a.id}"`, path: ['animations', i, 'id'] })
+      seen.add(a.id)
+    })
+    if (file.activeAnimation !== null && !seen.has(file.activeAnimation)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `activeAnimation "${file.activeAnimation}" does not match any animations[].id`,
+        path: ['activeAnimation'],
+      })
+    }
+  })
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -95,10 +255,10 @@ export function parseObjectFile(json: unknown, filePath: string): ObjectFile {
   let input = json
   if (isPlainObject(json) && 'version' in json) {
     const v = json.version
-    if (v === 1) input = migrateObjectFile(json)
-    else if (v !== 2) {
+    if (v === 1 || v === 2) input = migrateObjectFile(json)
+    else if (v !== 3) {
       throw new SchemaError(filePath, [
-        { path: 'version', message: `Unsupported version ${JSON.stringify(v)}; expected 1 or 2` },
+        { path: 'version', message: `Unsupported version ${JSON.stringify(v)}; expected 1, 2 or 3` },
       ])
     }
   }
@@ -123,13 +283,14 @@ export function serializeObjectFile(file: ObjectFile): string {
     rig: file.rig,
     deformers: file.deformers,
     animations: file.animations,
+    activeAnimation: file.activeAnimation,
   }
   return JSON.stringify(ordered, null, 2) + '\n'
 }
 
 export function defaultObjectFile(id: string, name: string, mesh: MeshSource): ObjectFile {
   return {
-    version: 2,
+    version: 3,
     id,
     name,
     mesh,
@@ -138,5 +299,6 @@ export function defaultObjectFile(id: string, name: string, mesh: MeshSource): O
     rig: null,
     deformers: [],
     animations: [],
+    activeAnimation: null,
   }
 }

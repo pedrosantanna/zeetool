@@ -158,4 +158,23 @@ describe('scene schema', () => {
       expect(shape[key].description, String(key)).toBeTruthy()
     }
   })
+
+  it('accepts an optional instance animation and defaults it to absent', () => {
+    const base = { version: 1, id: 'a', name: 'A' }
+    const anim = { id: 'walk', offset: 0.5, speed: 1.5 }
+    const f = parseSceneFile({ ...base, instances: [{ id: 'hero', object: '../objects/hero.object.json', animation: anim }] }, 'x')
+    expect(f.instances[0]!.animation).toEqual(anim)
+    const none = parseSceneFile({ ...base, instances: [{ id: 'hero', object: '../objects/hero.object.json', animation: null }] }, 'x')
+    expect(none.instances[0]!.animation).toBeNull()
+    const absent = parseSceneFile({ ...base, instances: [{ id: 'hero', object: '../objects/hero.object.json' }] }, 'x')
+    expect(absent.instances[0]!.animation).toBeUndefined()
+    expect(serializeSceneFile(f)).toContain('"animation"')
+    expect(serializeSceneFile(absent)).not.toContain('"animation"')
+  })
+
+  it('rejects a bad instance animation speed', () => {
+    expect(
+      issuePaths({ version: 1, id: 'a', name: 'A', instances: [{ id: 'h', object: 'o', animation: { id: 'w', offset: 0, speed: 9 } }] }),
+    ).toEqual(['instances.0.animation.speed'])
+  })
 })

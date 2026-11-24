@@ -614,7 +614,13 @@ function Shell() {
               <dd className="truncate font-mono text-[11px]">{file.id}</dd>
               <dt className="text-muted">Mesh</dt>
               <dd className="truncate">
-                {file.mesh.kind === 'glb' ? file.mesh.src : file.mesh.kind === 'primitive' ? file.mesh.primitive : 'Procedural'}
+                {file.mesh.kind === 'glb'
+                  ? file.mesh.src
+                  : file.mesh.kind === 'primitive'
+                    ? file.mesh.primitive
+                    : file.mesh.kind === 'character'
+                      ? `Character (${file.mesh.style})`
+                      : 'Procedural'}
               </dd>
             </dl>
             {objectWarnings.length > 0 && (

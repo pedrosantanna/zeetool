@@ -60,6 +60,8 @@ export interface SceneInstance {
   /** Overrides the object's own materials when present. */
   materials?: MaterialSpec[]
   visible: boolean
+  /** Which of the object's animations plays, with a time offset (seconds) and speed multiplier. */
+  animation?: { id: string; offset: number; speed: number } | null
 }
 
 export interface SceneCamera {
@@ -189,6 +191,16 @@ const instanceSchema = z
       .optional()
       .describe('Overrides the object materials when present.'),
     visible: z.boolean().default(true).describe('Whether the instance is shown.'),
+    animation: z
+      .object({
+        id: z.string().regex(ID_PATTERN).describe("Id of one of the object's animations."),
+        offset: z.number().default(0).describe('Time offset in seconds.'),
+        speed: z.number().min(0.1).max(4).default(1).describe('Playback speed multiplier, 0.1 to 4.'),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .describe("Animation played by this instance; overrides the object's activeAnimation. null stops it."),
   })
   .strict()
 
@@ -332,6 +344,7 @@ export function serializeSceneFile(file: SceneFile): string {
       transform: { position: i.transform.position, rotation: i.transform.rotation, scale: i.transform.scale },
       ...(i.materials !== undefined ? { materials: i.materials } : {}),
       visible: i.visible,
+      ...(i.animation !== undefined ? { animation: i.animation } : {}),
     })),
     camera: {
       projection: file.camera.projection,

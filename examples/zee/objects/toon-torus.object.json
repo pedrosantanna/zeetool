@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "toon-torus",
   "name": "Toon Torus",
   "mesh": {
@@ -7,14 +7,34 @@
     "primitive": "torus"
   },
   "transform": {
-    "position": [0, 0, 0],
-    "rotation": [0, 0, 0],
-    "scale": [1, 1, 1]
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
   },
   "materials": [
-    { "id": "toon", "preset": "toon", "params": { "bands": 4, "outlineWidth": 0.02 } }
+    {
+      "id": "toon",
+      "preset": "toon",
+      "params": {
+        "bands": 4,
+        "outlineWidth": 0.02
+      }
+    }
   ],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }

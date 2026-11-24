@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "csg-bracket",
   "name": "CSG Bracket",
   "mesh": {
@@ -106,5 +106,6 @@
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }

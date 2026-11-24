@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "stripes-sphere",
   "name": "Stripes Sphere",
   "mesh": {
@@ -7,14 +7,31 @@
     "primitive": "sphere"
   },
   "transform": {
-    "position": [0, 0, 0],
-    "rotation": [0, 0, 0],
-    "scale": [1, 1, 1]
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
   },
   "materials": [
-    { "id": "stripes", "module": "../shaders/stripes.tsl.js", "params": {} }
+    {
+      "id": "stripes",
+      "module": "../shaders/stripes.tsl.js",
+      "params": {}
+    }
   ],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }

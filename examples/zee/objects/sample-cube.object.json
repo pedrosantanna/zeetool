@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "sample-cube",
   "name": "Sample Cube",
   "mesh": {
@@ -26,5 +26,6 @@
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }

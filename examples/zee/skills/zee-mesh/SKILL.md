@@ -48,7 +48,7 @@ An L bracket: two boxes joined, then two cylinders (rotated 90 degrees on X so t
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "id": "csg-bracket",
   "name": "CSG Bracket",
   "mesh": {
@@ -85,7 +85,8 @@ An L bracket: two boxes joined, then two cylinders (rotated 90 degrees on X so t
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }
 ```
 
@@ -95,7 +96,7 @@ A beveled triangle, 0.3 thick, with a round hole cut through its center.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "id": "badge",
   "name": "Badge",
   "mesh": {
@@ -120,7 +121,8 @@ A beveled triangle, 0.3 thick, with a round hole cut through its center.
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }
 ```
 

@@ -25,6 +25,7 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | `transform` | object | no | `{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}` | Instance transform, applied on top of the object transform. |
 | `materials` | array of the variant tables below | no |  | Overrides the object materials when present. |
 | `visible` | boolean | no | `true` | Whether the instance is shown. |
+| `animation` | object \| null | no |  | Animation played by this instance; overrides the object's activeAnimation. null stops it. |
 
 ## camera
 

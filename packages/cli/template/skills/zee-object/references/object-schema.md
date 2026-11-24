@@ -6,15 +6,16 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `version` | 2 | yes |  | Schema version. Always 2; never edit by hand. Version 1 files are migrated on load. |
+| `version` | 3 | yes |  | Schema version. Always 3; never edit by hand. Version 1 and 2 files are migrated on load. |
 | `id` | string | yes |  | Kebab-case identifier; must match the file name without .object.json. (pattern `^[a-z0-9][a-z0-9-]*$`) |
 | `name` | string | yes |  | Human-readable name shown in the inventory. |
-| `mesh` | one of the variant tables below | yes |  | Mesh source: a primitive, a GLB reference or a procedural operation tree. |
+| `mesh` | one of the variant tables below | yes |  | Mesh source: a primitive, a GLB reference, a procedural operation tree or a generated character. |
 | `transform` | object | no | `{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}` | Object transform. |
 | `materials` | array of the variant tables below | no | `[]` | Shader materials. [] keeps the mesh materials (GLB) or the default grey PBR; otherwise materials[0] applies to the whole object. |
-| `rig` | null | no | `null` | Reserved for Phase 3. Keep as null. |
-| `deformers` | any[] | no | `[]` | Reserved for Phase 3. Keep as []. |
-| `animations` | any[] | no | `[]` | Reserved for Phase 3. Keep as []. |
+| `rig` | one of the variant tables below \| null | no | `null` | Skeleton: null (none), { kind: "procedural" } for character meshes or { kind: "glb", humanoid } for a GLB rig. |
+| `deformers` | array of the variant tables below | no | `[]` | Deformers applied to the mesh, in order. |
+| `animations` | object[] | no | `[]` | Animations available on this object. |
+| `activeAnimation` | string \| null | no | `null` | Id of the animation that plays by default, or null. Must match an animations[].id. |
 
 ## mesh (kind `primitive`)
 
@@ -38,6 +39,16 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | --- | --- | --- | --- | --- |
 | `kind` | "procedural" | yes |  |  |
 | `root` | object, same shape as `mesh.root` (see its tables) | yes |  | Root of the mesh operation tree (max 16 levels, 64 nodes). See the zee-mesh skill for the operation tree. |
+
+## mesh (kind `character`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "character" | yes |  |  |
+| `style` | "stylized" \| "realistic" \| "videogame" | yes |  | Look of the generated body: stylized, realistic or videogame. |
+| `params` | object | no | `{"height":0.5,"build":0.5,"genderPresentation":0,"headScale":0.5,"legLength":0.5,"shoulderWidth":0.5}` | Body proportions. All 0 to 1 except genderPresentation (-1 to 1). |
+| `skin` | string | no | `"#e8b996"` | Skin color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
+| `outfit` | string | no | `"#3b5bdb"` | Outfit color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
 
 ## transform
 
@@ -71,6 +82,51 @@ Object transform.
 | --- | --- | --- | --- | --- |
 | `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
 | `graph` | object | yes |  | Node graph compiled to a standard node material. |
+
+## deformers[] (kind `bend`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "bend" | yes |  | Bends the mesh around an axis. |
+| `axis` | "x" \| "y" \| "z" | yes |  | Axis the bend runs along. |
+| `angle` | number | yes |  | Bend angle in degrees. |
+| `center` | number | yes |  | Position along the axis where the bend is centered. |
+| `extent` | number | yes |  | Length along the axis over which the bend applies. |
+
+## deformers[] (kind `twist`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "twist" | yes |  | Twists the mesh around an axis. |
+| `axis` | "x" \| "y" \| "z" | yes |  | Axis the twist runs along. |
+| `angle` | number | yes |  | Total twist angle in degrees across the extent. |
+| `extent` | number | yes |  | Length along the axis over which the twist applies. |
+
+## deformers[] (kind `taper`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "taper" | yes |  | Scales the cross-section along an axis. |
+| `axis` | "x" \| "y" \| "z" | yes |  | Axis the taper runs along. |
+| `amount` | number | yes |  | Taper amount, -1 to 1. (min -1) |
+| `extent` | number | yes |  | Length along the axis over which the taper applies. |
+
+## deformers[] (kind `lattice`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "lattice" | yes |  | Free-form lattice deformation. |
+| `resolution` | [integer, integer, integer] | yes |  | Lattice points per axis [x, y, z], each an integer from 2 to 6. |
+| `offsets` | [number, number, number][] | yes |  | One [x, y, z] offset per lattice point; length is the product of the resolution. |
+
+## animations[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case animation id, unique within the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `source` | one of the variant tables below | yes |  | Where the animation comes from. |
+| `speed` | number | no | `1` | Playback speed multiplier, 0.1 to 4. (min 0.1) |
+| `loop` | boolean | no | `true` | Whether the animation repeats. |
 
 ## mesh.root (op `primitive`)
 
@@ -116,6 +172,19 @@ Extrudes a 2D profile.
 | `depth` | number | yes |  | Extrusion depth along z, centered on the origin. |
 | `bevel` | number | no |  | Bevel size; 0 or absent means no bevel. (min 0) |
 
+## mesh.params
+
+Body proportions. All 0 to 1 except genderPresentation (-1 to 1).
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `height` | number | no | `0.5` | Body height, 0 (short) to 1 (tall). (min 0) |
+| `build` | number | no | `0.5` | Body build, 0 (slim) to 1 (heavy). (min 0) |
+| `genderPresentation` | number | no | `0` | Continuous body-shape axis from -1 to 1; 0 is neutral. (min -1) |
+| `headScale` | number | no | `0.5` | Head size, 0 to 1. (min 0) |
+| `legLength` | number | no | `0.5` | Leg length relative to the torso, 0 to 1. (min 0) |
+| `shoulderWidth` | number | no | `0.5` | Shoulder width, 0 to 1. (min 0) |
+
 ## materials[].graph
 
 Node graph compiled to a standard node material.
@@ -125,6 +194,20 @@ Node graph compiled to a standard node material.
 | `nodes` | object[] | yes |  | Graph nodes (at most 128, exactly one of type output). |
 | `edges` | object[] | no | `[]` | Connections from an output port to an input port. |
 | `output` | string | yes |  | Id of the output node. |
+
+## animations[].source (kind `loop`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "loop" | yes |  | A built-in procedural loop. |
+| `loop` | "idle" \| "walk" \| "run" \| "jump" \| "wave" \| "dance" | yes |  | Loop name. |
+
+## animations[].source (kind `glb`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "glb" | yes |  | A clip stored in the GLB. |
+| `clip` | string | yes |  | Clip name in the GLB. (min length 1) |
 
 ## materials[].graph.nodes[]
 

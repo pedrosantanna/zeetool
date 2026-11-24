@@ -30,8 +30,8 @@ Full field list: `references/object-schema.md`.
 - `mesh.src` for a GLB is relative to the object file (`./robot.glb` sits in `zee/objects/`).
 - `transform.rotation` is in degrees, not radians.
 - `materials` is `[]` (the GLB's own materials, or the default grey PBR) or a list of shader materials. `materials[0]` applies to the whole object; extra entries are ignored. A material is `{ "id", "preset", "params" }` with a preset of `pbr`, `toon`, `pixel`, `matcap`, `clay` or `glass`, or `{ "id", "module", "params" }` with a custom `*.tsl.js` module. See the `zee-shader` skill for params and modules.
-- Keep `rig`, `deformers` and `animations` at their defaults (`null`, `[]`, `[]`). They are reserved in this phase.
-- `version` is `2`. Version 1 files still load and are saved as version 2; never hand-edit `version`.
+- `rig`, `deformers`, `animations` and `activeAnimation` default to `null`, `[]`, `[]` and `null`. A `kind: "character"` mesh needs `rig: { "kind": "procedural" }`; `activeAnimation` must match an `animations[].id`. See the references for the shapes.
+- `version` is `3`. Version 1 and 2 files still load and are saved as version 3; never hand-edit `version`.
 - Unknown keys are rejected, so a typo like `colour` fails validation.
 - Write valid JSON: double quotes, no comments, no trailing commas.
 - One object per file. Do not rename an `id` without renaming the file.
@@ -42,7 +42,7 @@ Full field list: `references/object-schema.md`.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "id": "crate",
   "name": "Crate",
   "mesh": { "kind": "primitive", "primitive": "box", "size": [1, 1, 1] },
@@ -54,7 +54,8 @@ Full field list: `references/object-schema.md`.
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }
 ```
 
@@ -64,7 +65,7 @@ Full field list: `references/object-schema.md`.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "id": "robot",
   "name": "Robot",
   "mesh": { "kind": "glb", "src": "./robot.glb" },
@@ -76,7 +77,8 @@ Full field list: `references/object-schema.md`.
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": []
+  "animations": [],
+  "activeAnimation": null
 }
 ```
 
@@ -84,14 +86,15 @@ Full field list: `references/object-schema.md`.
 
 `zee-tool validate` prints `<path>: <field>: <message>`.
 
-- `version: Unsupported version ...; expected 1 or 2`: set `"version": 2`.
+- `version: Unsupported version ...; expected 1, 2 or 3`: set `"version": 3`.
 - `Unrecognized key`: remove or fix the misspelled key.
 - `id: Invalid string: must match pattern`: use lowercase letters, digits and hyphens, starting with a letter or digit.
-- `mesh.kind: Invalid discriminator value`: `kind` must be `"primitive"`, `"glb"` or `"procedural"`.
+- `mesh.kind: Invalid discriminator value`: `kind` must be `"primitive"`, `"glb"`, `"procedural"` or `"character"`.
 - `mesh.root: mesh op tree is N levels deep`: a procedural tree is limited to 16 levels and 64 nodes.
 - `mesh.primitive: Invalid option`: use box, sphere, cylinder, plane or torus.
 - `mesh.size: Too small: expected array to have >=3 items`: give exactly three numbers, `[x, y, z]`.
 - `mesh.segments: Too small`: must be an integer of at least 3.
-- `rig: Invalid input: expected null, received ...`: leave `rig` as `null`.
+- `rig: character meshes need rig.kind "procedural"`: set `"rig": { "kind": "procedural" }`.
+- `activeAnimation: ... does not match any animations[].id`: use an existing animation id or `null`.
 - `missing file: <src>`: the GLB is not where `src` points; fix the path relative to the object file or add the file.
 - Unexpected JSON token: the file is not valid JSON; check commas and quotes.
