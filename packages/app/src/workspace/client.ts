@@ -66,6 +66,12 @@ export async function saveText(path: string, text: string): Promise<void> {
   if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
 }
 
+/** PUT binary data byte for byte (renders). */
+export async function saveBinary(path: string, blob: Blob): Promise<void> {
+  const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`, { method: 'PUT', body: await blob.arrayBuffer() })
+  if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
+}
+
 /** URL of a file referenced (relative) from an object file, e.g. its glb. */
 export function assetUrl(objectPath: string, rel: string): string {
   const segments = objectPath.split('/').slice(0, -1)

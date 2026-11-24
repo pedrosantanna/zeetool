@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { RenderPreset } from '@zee-tool/engine'
+import type { RenderResult } from '@zee-tool/engine/stage'
+import { RenderDialog } from '../src/components/RenderDialog'
+
+const blob = new Blob(['x'], { type: 'image/png' })
+const result = (w = 1080, h = 1080): RenderResult => ({ blob, width: w, height: h, supersample: 2 })
+
+function setup(renderImpl?: (p: RenderPreset) => Promise<RenderResult>) {
+  const renderFn = vi.fn<(p: RenderPreset) => Promise<RenderResult>>(renderImpl ?? (async () => result()))
+  const save = vi.fn(async (name: string, _b: Blob) => `renders/${name}`)
+  const onOpenChange = vi.fn()
+  function Harness() {
+    const [open, setOpen] = useState(true)
+    return (
+      <>
+        <button data-testid="render-open" onClick={() => setOpen(true)}>
+          Render
+        </button>
+        <RenderDialog
+          open={open}
+          onOpenChange={(o) => {
+            onOpenChange(o)
+            setOpen(o)
+          }}
+          objectId="hero"
+          render={renderFn}
+          save={save}
+        />
+      </>
+    )
+  }
+  render(<Harness />)
+  return { renderFn, save, onOpenChange }
+}
+
+async function pick(user: ReturnType<typeof userEvent.setup>, name: RegExp | string) {
+  await user.click(screen.getByTestId('render-preset'))
+  await user.click(await screen.findByRole('option', { name }))
+}
+
+const el = (id: string) => screen.getByTestId(id) as HTMLInputElement
+
+beforeEach(() => {
+  URL.createObjectURL = vi.fn(() => 'blob:fake')
+  URL.revokeObjectURL = vi.fn()
+})
+afterEach(cleanup)
+
+describe('RenderDialog', () => {
+  it('app-icon sets 1024x1024 png, transparent on, x4', async () => {
+    const user = userEvent.setup()
+    setup()
+    await pick(user, /App icon/)
+    expect(el('render-width').value).toBe('1024')
+    expect(el('render-height').value).toBe('1024')
+    expect(screen.getByTestId('render-format-png').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('render-transparent').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByTestId('render-supersample-4').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('lists validation problems and disables Render', () => {
+    setup()
+    fireEvent.change(el('render-width'), { target: { value: '20000' } })
+    expect(screen.getByTestId('render-problems').textContent).toContain('width must be an integer between 16 and 8192')
+    expect((screen.getByTestId('render-start') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('render-preset').textContent).toContain('Custom')
+  })
+
+  it('jpg disables transparent', async () => {
+    const user = userEvent.setup()
+    setup()
+    await pick(user, /App icon/)
+    await user.click(screen.getByTestId('render-format-jpg'))
+    const sw = screen.getByTestId('render-transparent')
+    expect(sw.hasAttribute('disabled') || sw.getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    expect(screen.queryByTestId('render-problems')).toBeNull()
+  })
+
+  it('uhd with x4 shows the effective supersample', async () => {
+    const user = userEvent.setup()
+    setup()
+    await pick(user, /UHD 4K/)
+    await user.click(screen.getByTestId('render-supersample-4'))
+    expect(screen.getByTestId('render-effective-supersample').textContent).toBe('Effective ×2 (GPU limit)')
+  })
+
+  it('renders then saves to the workspace', async () => {
+    const user = userEvent.setup()
+    const { renderFn, save } = setup()
+    await pick(user, /Instagram post/)
+    await user.click(screen.getByTestId('render-start'))
+    expect(await screen.findByTestId('render-preview')).toBeTruthy()
+    expect(renderFn).toHaveBeenCalledWith(expect.objectContaining({ id: 'instagram-post', width: 1080 }))
+    expect(screen.getByTestId('render-download').getAttribute('download')).toBe('hero-instagram-post.png')
+    await user.click(screen.getByTestId('render-save'))
+    expect(save).toHaveBeenCalledWith('hero-instagram-post.png', blob)
+    expect((await screen.findByTestId('render-saved')).textContent).toBe('Saved to renders/hero-instagram-post.png')
+  })
+
+  it('Cancel ignores a late result', async () => {
+    const user = userEvent.setup()
+    let resolve!: (r: RenderResult) => void
+    setup(() => new Promise<RenderResult>((r) => (resolve = r)))
+    await user.click(screen.getByTestId('render-start'))
+    await user.click(screen.getByTestId('render-cancel'))
+    await act(async () => resolve(result()))
+    expect(screen.queryByTestId('render-preview')).toBeNull()
+    expect((screen.getByTestId('render-start') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('shows a render error', async () => {
+    const user = userEvent.setup()
+    setup(async () => {
+      throw new Error('no gpu')
+    })
+    await user.click(screen.getByTestId('render-start'))
+    expect((await screen.findByTestId('render-error')).textContent).toContain('no gpu')
+  })
+
+  it('Escape cancels a running render instead of closing', async () => {
+    const user = userEvent.setup()
+    const { onOpenChange } = setup(() => new Promise<RenderResult>(() => {}))
+    await user.click(screen.getByTestId('render-start'))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect((screen.getByTestId('render-start') as HTMLButtonElement).disabled).toBe(false))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it('returns focus to the open button on close', async () => {
+    const user = userEvent.setup()
+    setup()
+    const open = screen.getByTestId('render-open')
+    open.focus()
+    await user.keyboard('{Escape}')
+    await user.click(open)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(open))
+  })
+
+  it('revokes the preview URL when closed', async () => {
+    const user = userEvent.setup()
+    setup()
+    await user.click(screen.getByTestId('render-start'))
+    await screen.findByTestId('render-preview')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake'))
+  })
+})

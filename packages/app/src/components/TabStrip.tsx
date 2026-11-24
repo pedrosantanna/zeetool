@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { isTypingTarget } from '../keyboard'
 
@@ -14,6 +14,8 @@ export interface TabStripProps {
   activeId: string | null
   onSelect(id: string): void
   onClose(id: string): void
+  /** right-aligned slot after the tabs (e.g. the Render button) */
+  actions?: ReactNode
 }
 
 /**
@@ -21,7 +23,7 @@ export interface TabStripProps {
  * moves focus and (with `activateOnFocus`) the active tab. Cmd/Ctrl+W, listened to on the document,
  * closes the active tab unless focus is in a text field.
  */
-export function TabStrip({ tabs, activeId, onSelect, onClose }: TabStripProps) {
+export function TabStrip({ tabs, activeId, onSelect, onClose, actions }: TabStripProps) {
   const latest = useRef({ activeId, onClose })
   latest.current = { activeId, onClose }
 
@@ -44,12 +46,12 @@ export function TabStrip({ tabs, activeId, onSelect, onClose }: TabStripProps) {
       onValueChange={(value) => {
         if (typeof value === 'string') onSelect(value)
       }}
-      className="h-9 shrink-0 border-b border-border bg-panel"
+      className="flex h-9 shrink-0 border-b border-border bg-panel"
     >
       <Tabs.List
         activateOnFocus
         aria-label="Open objects"
-        className="flex h-full items-stretch overflow-x-auto [scrollbar-width:none]"
+        className="flex h-full min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none]"
       >
         {tabs.length === 0 && (
           <span className="flex items-center px-3 text-muted select-none">No open objects</span>
@@ -92,6 +94,7 @@ export function TabStrip({ tabs, activeId, onSelect, onClose }: TabStripProps) {
           )
         })}
       </Tabs.List>
+      {actions && <div className="flex shrink-0 items-center gap-1 border-l border-border px-2">{actions}</div>}
     </Tabs.Root>
   )
 }

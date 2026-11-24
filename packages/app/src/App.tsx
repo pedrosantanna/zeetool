@@ -9,10 +9,11 @@ import {
   type ObjectFile,
   type ObjectIndexEntry,
   type ParamDef,
+  type RenderPreset,
   type WorkspaceEvent,
 } from '@zee-tool/engine'
 import type { CameraPreset, MaterialReport, Stage } from '@zee-tool/engine/stage'
-import { NotFoundError, fetchIndex, fetchObject, fetchText, saveObject, saveText, subscribe } from './workspace/client'
+import { NotFoundError, fetchIndex, fetchObject, fetchText, saveBinary, saveObject, saveText, subscribe } from './workspace/client'
 import { TabsProvider, basenameOf, useTabs, type ObjectState } from './state/tabs'
 import { History, type HistoryResult } from './state/history'
 import { isTypingTarget } from './keyboard'
@@ -22,6 +23,7 @@ import { CAMERA_PRESET_ORDER, Viewport } from './components/Viewport'
 import { Drawer, type DrawerSection } from './components/Drawer'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
+import { RenderDialog } from './components/RenderDialog'
 
 export function App() {
   return (
@@ -114,6 +116,9 @@ function Shell() {
   const liveMaterialRequest = useRef(new Map<string, number>())
   const history = useRef<History | null>(null)
   history.current ??= new History({ read: fetchText, write: saveText })
+  const [renderOpen, setRenderOpen] = useState(false)
+  const renderOpenRef = useRef(false)
+  renderOpenRef.current = renderOpen
   const [notice, setNotice] = useState<string | null>(null)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -261,7 +266,7 @@ function Shell() {
   // Document-level shortcuts (Cmd/Ctrl+W lives in TabStrip).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTypingTarget(e.target)) return
+      if (e.defaultPrevented || isTypingTarget(e.target) || renderOpenRef.current) return
       const key = e.key.toLowerCase()
       if ((e.metaKey || e.ctrlKey) && key === 'z') {
         e.preventDefault()
@@ -360,6 +365,19 @@ function Shell() {
   )
 
   const activeTab = state.tabs.find((t) => t.path === state.activePath) ?? null
+  const renderable = activeTab?.object.status === 'ready' ? activeTab : null
+
+  const renderActive = useCallback(async (preset: RenderPreset) => {
+    const stage = stateRef.current.activePath ? stages.current.get(stateRef.current.activePath) : undefined
+    if (!stage) throw new Error('The viewport for this object is not ready yet')
+    return stage.renderImage(preset)
+  }, [])
+
+  const saveRender = useCallback(async (fileName: string, blob: Blob) => {
+    const path = `renders/${fileName}`
+    await saveBinary(path, blob)
+    return path
+  }, [])
   const namesByPath = useMemo(() => new Map(entries.map((e) => [e.path, e.name])), [entries])
 
   // A file that fails to parse reports its precise error in the index (e.g. the JSON parser's
@@ -469,7 +487,23 @@ function Shell() {
         onWidthChange={setInventoryWidth}
       />
       <main className="flex min-w-0 flex-1 flex-col">
-        <TabStrip tabs={tabItems} activeId={state.activePath} onSelect={selectTab} onClose={closeTab} />
+        <TabStrip
+          tabs={tabItems}
+          activeId={state.activePath}
+          onSelect={selectTab}
+          onClose={closeTab}
+          actions={
+            <button
+              type="button"
+              data-testid="render-open"
+              disabled={!renderable}
+              onClick={() => setRenderOpen(true)}
+              className="h-6 rounded-sm px-2 text-foreground outline-none hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              Render…
+            </button>
+          }
+        />
         <Viewport
           connection={connection}
           tabs={viewTabs}
@@ -504,6 +538,13 @@ function Shell() {
               ? 'Loading…'
               : undefined
         }
+      />
+      <RenderDialog
+        open={renderOpen && renderable !== null}
+        onOpenChange={setRenderOpen}
+        objectId={renderable?.object.status === 'ready' ? renderable.object.file.id : ''}
+        render={renderActive}
+        save={saveRender}
       />
     </div>
   )

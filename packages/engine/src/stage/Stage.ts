@@ -231,6 +231,11 @@ export class Stage {
 
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
   renderImage(preset: RenderPreset): Promise<RenderResult> {
+    // Editor helpers (grid) are not part of the asset: hide them for the duration of the render.
+    const grids = this.helpers.filter((h) => h instanceof GridHelper)
+    const wasVisible = grids.map((g) => g.visible)
+    for (const g of grids) g.visible = false
+    const restoreHelpers = () => grids.forEach((g, i) => (g.visible = wasVisible[i]!))
     return renderImage(
       {
         renderer: this.renderer,
@@ -265,7 +270,7 @@ export class Stage {
         },
       },
       preset,
-    )
+    ).finally(restoreHelpers)
   }
 
   resize(width: number, height: number): void {
