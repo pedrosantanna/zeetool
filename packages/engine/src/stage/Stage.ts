@@ -26,6 +26,8 @@ import { type Backend, createRenderer } from './createRenderer.js'
 import { FrameStats } from './FrameStats.js'
 import { loadMesh } from './loadMesh.js'
 import { MaterialBinder } from './materialBinding.js'
+import type { RenderPreset } from '../render/presets.js'
+import { renderImage, type RenderResult } from '../render/renderImage.js'
 
 export interface StageOptions {
   canvas: HTMLCanvasElement
@@ -225,6 +227,45 @@ export class Stage {
     if (this.rafId !== null) globalThis.cancelAnimationFrame(this.rafId)
     this.rafId = null
     this.lastFrame = null
+  }
+
+  /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
+  renderImage(preset: RenderPreset): Promise<RenderResult> {
+    return renderImage(
+      {
+        renderer: this.renderer,
+        scene: this.scene,
+        camera: this.camera,
+        pause: () => {
+          const wasRunning = this.running
+          this.stop()
+          return () => {
+            if (wasRunning) this.start()
+          }
+        },
+        setAspect: (aspect) => {
+          const p = this.perspective
+          const o = this.orthographic
+          const saved = { aspect: p.aspect, left: o.left, right: o.right, top: o.top, bottom: o.bottom }
+          p.aspect = aspect
+          p.updateProjectionMatrix()
+          const halfWidth = ((o.top - o.bottom) / 2) * aspect
+          o.left = -halfWidth
+          o.right = halfWidth
+          o.updateProjectionMatrix()
+          return () => {
+            p.aspect = saved.aspect
+            p.updateProjectionMatrix()
+            o.left = saved.left
+            o.right = saved.right
+            o.top = saved.top
+            o.bottom = saved.bottom
+            o.updateProjectionMatrix()
+          }
+        },
+      },
+      preset,
+    )
   }
 
   resize(width: number, height: number): void {
