@@ -1,0 +1,110 @@
+# References and credits
+
+Every external project, library, dataset or asset that Zee Tool builds on, studies or redistributes is listed here. Adding a dependency or a base asset without an entry in this file is a review blocker.
+
+Conventions:
+
+- **Use** says how Zee Tool relates to the item: `dependency` (shipped in a package), `asset` (redistributed under `assets/base/`), `reference` (studied for design, not shipped), `candidate` (under evaluation).
+- **Verified** is `yes` when a maintainer has read the license and the claims directly at the source. Items marked `no` were found through aggregators or forums during the initial research (2026-11-24) and must be checked before they move to `dependency` or `asset`.
+- Redistributed assets must be CC0, CC-BY, MIT or an equivalent permissive license. Non-commercial or share-alike licenses are not accepted for anything under `assets/`.
+
+## Agent toolkits and MCP servers
+
+| Project | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| Toolcraft (Pixel Point) | https://github.com/pixel-point/toolcraft · https://toolcraft.sh | MIT | dependency (copied starter for `packages/app`) | yes | React, TanStack Router, Tailwind, Base UI. Dev server on port 3002. Ships its own agent skills under `docs/toolcraft`. |
+| Blender MCP (ahujasid) | https://github.com/ahujasid/blender-mcp | MIT | reference | no (repo may have been renamed to `mcp-for-blender`) | Most adopted 3D MCP. Model for how to expose a 3D app to agents. |
+| three-live (Google) | https://github.com/google/three-live | Apache-2.0 | candidate | yes | Compiles Three.js scripts to GLB/USDZ in a sandbox, headless contact sheets, MCP server. Beta. Limits: 64 joints, TSL node count. |
+| threejs-devtools-mcp | https://github.com/dmitriygolub/threejs-devtools-mcp | MIT | reference / candidate | yes | Live inspection and editing of a running Three.js scene over WebSocket. Model for an optional Zee Tool MCP. |
+| Tripo MCP | https://github.com/VAST-AI-Research/tripo-mcp | unknown | reference | no | Hosted AI mesh generation. Not a core dependency. |
+| Meshy MCP | https://github.com/meshy-dev/meshy-mcp-server | unknown | reference | no | Same category as Tripo. |
+
+## Agent skills for Three.js
+
+| Project | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| threejs-skills (cloudai-x) | https://github.com/cloudai-x/threejs-skills | MIT | reference (base for Zee Tool skills) | yes | 13 skills covering geometry, materials, skeletal animation, TSL, postprocessing, asset pipeline with glTF-Transform. |
+| Three.js Claude Skill Package (OpenAEC) | https://github.com/OpenAEC-Foundation/Three.js-Claude-Skill-Package | MIT | reference | yes | 24 rule-style skills (ALWAYS/NEVER). |
+| threejs-skill-plugin (kndoshn) | https://github.com/kndoshn/threejs-skill-plugin | unknown | reference | no | |
+| claudekit-skills threejs (mrgoonie) | https://claude-plugins.dev/skills/@mrgoonie/claudekit-skills/threejs | unknown | reference | no | |
+| webgpu-threejs-tsl skill | https://www.npmjs.com/package/claude-code-skills | unknown | reference | no | TSL / node materials guide for agents. |
+| three.js LLM docs | https://threejs.org/docs/llms-full.txt | MIT | reference | yes | Official full-text docs for LLMs, includes TSL. Primary source for writing our own skills. |
+
+## Three.js libraries
+
+| Project | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| three.js | https://github.com/mrdoob/three.js | MIT | dependency | yes | WebGPURenderer with WebGL2 fallback, TSL node materials, GLTFExporter, USDZExporter, OBJ/STL/PLY exporters, SkeletonUtils, CCDIKSolver. |
+| TSL (Three.js Shading Language) | https://github.com/mrdoob/three.js/wiki/Three.js-Shading-Language | MIT | dependency | yes | Shader graph in JS, compiles to WGSL and GLSL. `ShaderMaterial` and `onBeforeCompile` do not work on WebGPURenderer. |
+| three-mesh-bvh | https://github.com/gkjohnson/three-mesh-bvh | MIT | dependency | yes | Fast raycasting and spatial queries; foundation for CSG. |
+| three-bvh-csg | https://github.com/gkjohnson/three-bvh-csg | MIT | dependency | yes | Boolean operations. Author labels it experimental; results may not be manifold. |
+| Manifold | https://github.com/elalish/manifold | Apache-2.0 | candidate | no | Robust CSG with WASM build; fallback when three-bvh-csg output is not watertight. |
+| three-vrm (pixiv) | https://github.com/pixiv/three-vrm | MIT | dependency | yes | Standardized humanoid bone map, expressions, spring bones. Our humanoid contract for retargeting. |
+| glTF-Transform | https://github.com/donmccurdy/glTF-Transform | MIT | dependency | yes | Export post-processing: prune, dedup, weld, quantize, resample, Draco, meshopt, KTX2. |
+| three-ik / ik-threejs | https://www.npmjs.com/package/three-ik · https://github.com/upf-gti/ik-threejs | MIT | candidate | no | FABRIK/CCD IK with constraints. Maintenance status unclear. |
+| THREE-CustomShaderMaterial | https://github.com/FarazzShaikh/THREE-CustomShaderMaterial | MIT | reference | yes | WebGL-only GLSL injection. Not used: TSL is the shader path. |
+| pmndrs/postprocessing | https://github.com/pmndrs/postprocessing | zlib | reference | yes | WebGL-only. Postprocessing goes through three.js node-based RenderPipeline instead. |
+
+## Base assets
+
+| Asset | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| Quaternius Universal Base Characters | https://quaternius.com/packs/universalbasecharacters.html | CC0 | asset | yes (license) | Rigged humanoids on the Quaternius universal rig. Character count differs between itch.io and site; check download. |
+| Quaternius Universal Animation Library | https://quaternius.com/packs/universalanimationlibrary.html | CC0 | asset | yes (license) | 120+ clips, with and without root motion, FBX/GLB. |
+| Quaternius Universal Animation Library 2 | https://quaternius.com/packs/universalanimationlibrary2.html | CC0 (free tier) | asset | yes (license) | Free tier covers ~70% of clips; paid tier is not redistributable. |
+| MakeHuman / MPFB2 base mesh (hm08) | https://static.makehumancommunity.org/about/license.html · https://github.com/makehumancommunity/mpfb2 | CC0 (assets); software is GPLv3 | asset | yes (license) | Parametric realistic human base. Only CC0 assets are redistributed; community packs vary (some CC-BY). |
+| KayKit Adventurers / Skeletons | https://kaylousberg.itch.io/kaykit-adventurers | CC0 | asset | yes (license) | Stylized rigged characters, FBX/glTF/OBJ/DAE. Author asks not to resell intact copies. |
+| KayKit Character Animations | https://kaylousberg.itch.io/kaykit-character-animations | CC0 | asset | yes (license) | Idle, Walk, Run, Jump, Defeat, Cheer, Wave on the KayKit rig. |
+| Kenney Animated Characters 3 | https://kenney.nl/assets/animated-characters-3 | CC0 | candidate | no (file formats not confirmed) | Low-poly rigged characters. |
+| VRoid sample models (selected) | https://vroid.com/en/studio/guidelines · https://opengameart.org/content/vroid-studio-cc0-models | CC0 for marked models only | candidate | no | Check per-model conditions of use. |
+| Poly Haven | https://polyhaven.com · https://polyhaven.com/license | CC0 | asset | yes | HDRIs for studio lighting presets, PBR textures. Public API: https://api.polyhaven.com/api-docs/swagger.json |
+| ambientCG | https://ambientcg.com · https://docs.ambientcg.com/license | CC0 | asset | yes | PBR textures, HDRIs, decals. |
+| OpenGameArt Assorted Matcaps | https://opengameart.org/content/assorted-matcaps | CC0 | asset | yes | 15 matcaps at 1K. |
+
+### Explicitly excluded
+
+| Asset | Reason |
+|---|---|
+| Mixamo (Adobe) | Redistributing FBX or animation files as standalone assets is not permitted. Official terms page not located; see https://community.adobe.com/t5/mixamo-discussions/mixamo-faq-licensing-royalties-ownership-eula-and-tos/td-p/13234775 |
+| Ready Player Me | CC BY-NC-SA 4.0 for user avatars; commercial use only under developer terms. https://docs.readyplayer.me/ready-player-me/support/terms-of-use |
+| Mozilla Hubs avatar pipelines | CC BY-SA 4.0 (share-alike). https://github.com/MozillaReality/hubs-avatar-pipelines |
+| nidorx/matcaps | Copies of the Pixologic Matcap Library without a clear license. https://github.com/nidorx/matcaps |
+
+## Export and media
+
+| Project | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| GLTFExporter (three.js) | https://threejs.org/docs/pages/GLTFExporter.html | MIT | dependency | yes | Skins, morph targets, animations, KHR_materials_* extensions. |
+| USDZExporter (three.js) | https://threejs.org/docs/pages/USDZExporter.html | MIT | dependency | yes | Static only: no skinning or animation. Targets AR Quick Look. |
+| three-gltf-extensions (takahirox) | https://github.com/takahirox/three-gltf-extensions | MIT | candidate | yes | KHR_materials_variants and other extension plugins. |
+| three-js-fbx-exporter | https://www.pkgstats.com/pkg:three-js-fbx-exporter | MIT | candidate | no | ASCII FBX, no bind poses or animation curves. |
+| @comfyorg/fbx-exporter-three | https://www.pkgstats.com/pkg:@comfyorg/fbx-exporter-three | unknown | candidate | no | Binary FBX, claims skinning and animation. Test in Blender and Unity before trusting. |
+| mediabunny | https://github.com/Vanilagy/mediabunny | MPL-2.0 | candidate (video) | yes | WebCodecs muxing to MP4/WebM/MKV/MOV, `CanvasSource`, Node server package. |
+| CCapture.js v2 | https://github.com/spite/ccapture.js | MIT | candidate (video) | yes | Fixed-framerate capture, WebCodecs MP4/WebM, GIF via gifenc. |
+| canvas-record | https://github.com/dmnsgn/canvas-record | MIT | candidate | no | Encoder abstraction (WebCodecs, mp4-wasm, ffmpeg.wasm, GIF). |
+| gifenc | https://github.com/mattdesl/gifenc | MIT | candidate (GIF) | no | Fast GIF encoder used by CCapture v2. |
+| gif.js | https://github.com/jnordberg/gif.js | MIT | reference | no | Classic worker-based encoder; low maintenance. |
+| ffmpeg.wasm | https://github.com/ffmpegwasm/ffmpeg.wasm | LGPL/GPL | reference | yes | Widest codec coverage but 20 MB+ and slow; license requires care. Not a default. |
+| headless-gl | https://github.com/stackgl/headless-gl | MIT | reference | yes | WebGL 1 conformant, WebGL2 untested. Unit tests only. |
+| Playwright | https://playwright.dev | Apache-2.0 | dependency | yes | Headless rendering with Chromium + WebGL2 and visual regression tests. WebGPU in headless Chromium is still unreliable: https://discourse.threejs.org/t/what-is-the-current-state-of-headless-rendering-with-webgpu/82600 |
+
+## Formats and interchange notes
+
+| Topic | Source |
+|---|---|
+| glTF 4 weights per vertex, importers truncate extra sets | https://forums.unrealengine.com/t/interchange-gltf-importer-truncates-skeletal-mesh-bone-influences-to-4-per-vertex/2745391 · https://discourse.threejs.org/t/is-the-limit-of-4-skinning-weights-per-vertex-a-hard-limit-of-webgl/801 |
+| USDZ from glTF loses animation tracks, vertex colors, UV1+ | https://help.sketchfab.com/en/articles/16152669-gltf-glb-and-usdz |
+| Blender does not export UsdSkelAnim | https://projects.blender.org/blender/blender/issues/108325 |
+| FBX SDK is proprietary and not redistributable | https://unity.com/legal/autodesk-fbx · https://en.wikipedia.org/wiki/FBX |
+| ufbx (MIT/Unlicense, read-only FBX) | https://github.com/ufbx/ufbx |
+| SkeletonUtils retarget issues and community fixes | https://discourse.threejs.org/t/fixing-skeletonutils-retarget-and-retargetclip-functions/65149 |
+| USDZExporter multi-material limitation | https://discourse.threejs.org/t/usdzexporter-support-for-multiple-materials-on-single-xform/42392 |
+| WebCodecs vs ffmpeg.wasm benchmark (Remotion) | https://github.com/remotion-dev/webcodecs-benchmark |
+
+## Design references
+
+| Reference | URL | Use |
+|---|---|---|
+| Apple Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines | Fallback for every UI pattern Toolcraft does not cover. |
+| Autodesk Maya (conceptual model) | https://www.autodesk.com/products/maya | Stage, scene vs object files, rigs, deformers. Zee Tool is a simplified reading of this model, nothing is copied. |
+| Figma (interaction patterns) | https://www.figma.com | Right-hand properties drawer, tabs, left-hand layers/inventory. |

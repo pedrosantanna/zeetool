@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# local env and editor
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# rendered media is an output, not source (keep small reference renders under docs/)
+zee/renders/
+**/renders/*.mp4
+**/renders/*.webm
+**/renders/*.gif
+
+# large downloaded assets go through the asset fetch script, not git
+assets/cache/
