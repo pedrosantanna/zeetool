@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What Zee Tool is
 
-An open-source toolkit for AI-assisted production of 3D assets (illustrations, game characters, UI icons, animated loops and the 3D files behind them) built on Three.js, with a simplified Figma-like interface built with Toolcraft. Agents build meshes, rigs, animations and shaders through skills; the human fine-tunes in the UI; everything lives as files in the repository where the tool runs.
+An open-source toolkit for AI-assisted production of 3D assets (illustrations, game characters, UI icons, animated loops and the 3D files behind them) built on Three.js, with a simplified Figma-like interface. The UI uses the Toolcraft stack (React, Vite, Tailwind, Base UI) and borrows its visual language, but the shell (inventory, tabs, drawer, viewport) is Zee Tool's own code; see `docs/superpowers/spikes/2026-11-24-toolcraft-fit.md`. Agents build meshes, rigs, animations and shaders through skills; the human fine-tunes in the UI; everything lives as files in the repository where the tool runs.
 
 **Status: greenfield, no code yet.** The design document is the source of truth: `docs/superpowers/specs/2026-11-24-zee-tool-design.md`. Read it before proposing architecture. Every external library or asset is credited in `docs/REFERENCES.md`.
 
@@ -13,14 +13,16 @@ An open-source toolkit for AI-assisted production of 3D assets (illustrations, g
 ```bash
 pnpm install
 pnpm fixtures                             # regenerate cube.glb fixtures (committed)
+pnpm docs:schema                          # regenerate skills/zee-object/references/object-schema.md
 pnpm typecheck                            # tsc -b across packages
 pnpm test                                 # vitest run, all packages
 pnpm --filter @zee-tool/engine test -- <file>   # single engine test file
 pnpm test:e2e                             # Playwright, packages/app
 pnpm build                                # engine, cli (tsc), app (vite)
 pnpm dev                                  # app on http://localhost:3002; needs examples/zee
-npx zee-tool init [--eject]               # planned: create zee/ workspace in a user repo
-npx zee-tool dev | render | export | validate | eject   # planned
+npx zee-tool init [--eject]               # create zee/ workspace in a user repo
+npx zee-tool dev | validate               # run the app; check object files (parse + GLB exists)
+npx zee-tool render | export | eject      # planned
 ```
 
 ## Repository layout and data flow
@@ -28,9 +30,11 @@ npx zee-tool dev | render | export | validate | eject   # planned
 pnpm monorepo:
 
 - `packages/engine`: Three.js core (schemas, shader presets, rig/retarget, deformers, animation, exporters, headless renderer). No React. Must run in the browser and under Playwright.
-- `packages/app`: Toolcraft-based UI (React, TanStack Router, Tailwind, Base UI). Depends on engine only through its public API.
+- `packages/app`: the UI, on the Toolcraft stack (React, Vite, Tailwind, Base UI) with its own shell. Depends on engine only through its public API.
 - `packages/cli`: the `zee-tool` binary.
-- `skills/`: harness-agnostic `SKILL.md` files and hooks.
+- `skills/`: harness-agnostic `SKILL.md` files and hooks (today: `zee-object`). `packages/cli/template/skills/` is a build-time copy of it.
+- `examples/zee/`: committed copy of the workspace template, used by `pnpm dev`.
+- `scripts/`: repo scripts (`make-fixtures.mjs`, `gen-schema-docs.mjs`).
 - `assets/base/`: redistributed CC0 meshes, rigs, loops, HDRIs, matcaps, each with a LICENSE next to it.
 
 User workspace (`zee/`, created by `init`): `objects/`, `scenes/`, `shaders/`, `presets/`, `renders/`, `skills/`, `zee.config.ts`.
@@ -69,7 +73,7 @@ A simplified reading of Maya. Terms are fixed; use them consistently in code, UI
 
 ## UI conventions
 
-- Use Toolcraft components first. For anything Toolcraft lacks, follow Apple Human Interface Guidelines.
+- Follow Toolcraft's visual language and reuse its components where they fit. For anything it lacks, follow Apple Human Interface Guidelines.
 - Layout: inventory on the left, viewport with tabs in the center, contextual parameter drawer on the right (Figma-style sections), timeline at the bottom when the selection animates.
 - Only the active tab renders; inactive tabs suspend their render loop and release GPU resources after a timeout.
 - The FPS/frame-time indicator is always visible in the viewport.

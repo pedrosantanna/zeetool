@@ -12,7 +12,7 @@ Conventions:
 
 | Project | URL | License | Use | Verified | Notes |
 |---|---|---|---|---|---|
-| Toolcraft (Pixel Point) | https://github.com/pixel-point/toolcraft · https://toolcraft.sh | MIT | dependency (copied starter for `packages/app`) | yes | React, TanStack Router, Tailwind, Base UI. Dev server on port 3002. Ships its own agent skills under `docs/toolcraft`. |
+| Toolcraft (Pixel Point) | https://github.com/pixel-point/toolcraft · https://toolcraft.sh | MIT | reference (stack and visual language; own shell, see docs/superpowers/spikes/2026-11-24-toolcraft-fit.md) | yes | React, TanStack Router, Tailwind, Base UI. Dev server on port 3002. Ships its own agent skills under `docs/toolcraft`. |
 | Blender MCP (ahujasid) | https://github.com/ahujasid/blender-mcp | MIT | reference | no (repo may have been renamed to `mcp-for-blender`) | Most adopted 3D MCP. Model for how to expose a 3D app to agents. |
 | three-live (Google) | https://github.com/google/three-live | Apache-2.0 | candidate | yes | Compiles Three.js scripts to GLB/USDZ in a sandbox, headless contact sheets, MCP server. Beta. Limits: 64 joints, TSL node count. |
 | threejs-devtools-mcp | https://github.com/dmitriygolub/threejs-devtools-mcp | MIT | reference / candidate | yes | Live inspection and editing of a running Three.js scene over WebSocket. Model for an optional Zee Tool MCP. |

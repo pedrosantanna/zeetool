@@ -33,29 +33,38 @@ const vec3 = z.tuple([z.number(), z.number(), z.number()])
 const meshSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('primitive'),
-    primitive: z.enum(['box', 'sphere', 'cylinder', 'plane', 'torus']),
-    size: vec3.optional(),
-    segments: z.number().int().min(3).optional(),
+    primitive: z
+      .enum(['box', 'sphere', 'cylinder', 'plane', 'torus'])
+      .describe('Built-in shape: box, sphere, cylinder, plane or torus.'),
+    size: vec3.optional().describe('Dimensions [x, y, z] in scene units.'),
+    segments: z.number().int().min(3).optional().describe('Radial or width segment count (integer, at least 3).'),
   }),
-  z.object({ kind: z.literal('glb'), src: z.string().min(1) }),
+  z.object({
+    kind: z.literal('glb'),
+    src: z.string().min(1).describe('Path to the GLB file, relative to the object file.'),
+  }),
 ])
 
-const objectFileSchema = z.object({
-  version: z.literal(1),
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
-  name: z.string(),
-  mesh: meshSchema,
+export const objectFileSchema = z.object({
+  version: z.literal(1).describe('Schema version. Always 1; never edit by hand.'),
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/)
+    .describe('Kebab-case identifier; must match the file name without .object.json.'),
+  name: z.string().describe('Human-readable name shown in the inventory.'),
+  mesh: meshSchema.describe('Mesh source: a primitive or a GLB reference.'),
   transform: z
     .object({
-      position: vec3.default([0, 0, 0]),
-      rotation: vec3.default([0, 0, 0]), // degrees
-      scale: vec3.default([1, 1, 1]),
+      position: vec3.default([0, 0, 0]).describe('Position [x, y, z].'),
+      rotation: vec3.default([0, 0, 0]).describe('Rotation [x, y, z] in degrees.'), // degrees
+      scale: vec3.default([1, 1, 1]).describe('Scale [x, y, z].'),
     })
-    .default({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }),
-  materials: z.array(z.unknown()).default([]),
-  rig: z.null().default(null),
-  deformers: z.array(z.unknown()).default([]),
-  animations: z.array(z.unknown()).default([]),
+    .default({ position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] })
+    .describe('Object transform.'),
+  materials: z.array(z.unknown()).default([]).describe('Reserved for Phase 1. Keep as [].'),
+  rig: z.null().default(null).describe('Reserved for Phase 3. Keep as null.'),
+  deformers: z.array(z.unknown()).default([]).describe('Reserved for Phase 3. Keep as [].'),
+  animations: z.array(z.unknown()).default([]).describe('Reserved for Phase 3. Keep as [].'),
 })
 
 export function parseObjectFile(json: unknown, filePath: string): ObjectFile {

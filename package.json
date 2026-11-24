@@ -13,7 +13,8 @@
     "test:e2e": "pnpm --filter @zee-tool/app test:e2e",
     "build": "pnpm -r build",
     "typecheck": "tsc -b",
-    "fixtures": "node scripts/make-fixtures.mjs"
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "docs:schema": "pnpm --filter @zee-tool/engine build && node scripts/gen-schema-docs.mjs"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

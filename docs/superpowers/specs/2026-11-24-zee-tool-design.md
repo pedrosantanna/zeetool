@@ -38,7 +38,7 @@ Why now: agents can already write Three.js competently, but there is no shared p
 ## 3. Constraints
 
 - Three.js is the rendering base. No other engine.
-- The UI is built with Toolcraft (React, TanStack Router, Tailwind, Base UI). What Toolcraft does not cover follows Apple Human Interface Guidelines.
+- The UI uses the Toolcraft stack (React, Vite, Tailwind, Base UI) and borrows its visual language, but the shell (inventory, tabs, drawer, viewport) is Zee Tool's own code (see `docs/superpowers/spikes/2026-11-24-toolcraft-fit.md`). What Toolcraft does not cover follows Apple Human Interface Guidelines.
 - Must run on a laptop with integrated graphics at interactive frame rates for typical assets.
 - Must work offline once installed, except for optional asset downloads.
 - Code, documentation and skills are written in English.
@@ -86,7 +86,7 @@ pnpm monorepo:
 packages/engine    Three.js core: loaders, object/scene schema, shader presets (TSL),
                    rig and retarget, deformers, animation, exporters, headless renderer.
                    No React. Runs in browser and in Playwright.
-packages/app       Toolcraft-based UI: viewport, drawers, inventory, tabs, timeline,
+packages/app       UI on the Toolcraft stack, own shell: viewport, drawers, inventory, tabs, timeline,
                    shader and lighting panels, render dialog. Depends on engine.
 packages/cli       `zee-tool` binary: init, dev, render, export, eject, assets fetch.
 skills/            Harness-agnostic SKILL.md files and hooks for agents.

@@ -1,13 +1,14 @@
 import { parseArgs as nodeParseArgs } from 'node:util'
 import { runDev } from './commands/dev.js'
 import { runInit } from './commands/init.js'
+import { runValidate } from './commands/validate.js'
 import { WorkspaceNotFoundError } from './workspace/paths.js'
 
 export const CLI_VERSION = '0.0.0'
-export { runInit, runDev }
+export { runInit, runDev, runValidate }
 
 export interface ParsedArgs {
-  command: 'init' | 'dev' | 'help'
+  command: 'init' | 'dev' | 'validate' | 'help'
   options: Record<string, string | boolean>
 }
 
@@ -24,7 +25,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     },
   })
   const cmd = positionals[0]
-  const command = cmd === 'init' || cmd === 'dev' ? cmd : 'help'
+  const command = cmd === 'init' || cmd === 'dev' || cmd === 'validate' ? cmd : 'help'
   const options: Record<string, string | boolean> = {}
   for (const [k, v] of Object.entries(values)) if (v !== undefined) options[k] = v
   return { command, options }
@@ -35,9 +36,10 @@ const USAGE = `Usage: zee-tool <command> [options]
 Commands:
   init   Create a zee/ workspace in the current directory
   dev    Start the Zee Tool app for a workspace
+  validate  Check every object file in the workspace
 
 Options:
-  --workspace <path>  Workspace folder (dev)
+  --workspace <path>  Workspace folder (dev, validate)
   --port <n>          Port (dev, default 3002)
   --open              Open the browser (dev)
   --force             Overwrite an existing zee/ (init)
@@ -66,6 +68,16 @@ export async function main(argv: string[]): Promise<number> {
         eject: options.eject === true,
       })
       console.log(`Created workspace at ${ws.root}`)
+      return 0
+    }
+    if (command === 'validate') {
+      const result = await runValidate({
+        cwd: process.cwd(),
+        workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
+      })
+      for (const p of result.problems) console.error(`${p.path}: ${p.message}`)
+      if (!result.ok) return 2
+      console.log(`OK: ${result.objects} objects`)
       return 0
     }
     const { url } = await runDev({

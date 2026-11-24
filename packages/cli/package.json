@@ -18,6 +18,7 @@
     "template"
   ],
   "scripts": {
+    "prebuild": "node -e \"require('node:fs').cpSync('../../skills/zee-object','template/skills/zee-object',{recursive:true})\"",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
   },
