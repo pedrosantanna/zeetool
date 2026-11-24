@@ -463,3 +463,34 @@ export async function saveRender(page: Page): Promise<string> {
   await expect(saved).toBeVisible({ timeout: 15_000 })
   return (await saved.textContent())!.replace(/^Saved to /, '').trim()
 }
+
+/** The LZW image data (sub-blocks) of every GIF frame, in order: equal frames encode to equal bytes. */
+export function gifFrameData(buf: Buffer): Buffer[] {
+  let i = 13
+  const flags = buf[10]!
+  if (flags & 0x80) i += 3 * (1 << ((flags & 0x07) + 1))
+  const subBlocks = (): Buffer => {
+    const start = i
+    while (buf[i] !== 0) i += buf[i]! + 1
+    i++
+    return buf.subarray(start, i)
+  }
+  const frames: Buffer[] = []
+  while (i < buf.length) {
+    const b = buf[i]!
+    if (b === 0x3b) return frames
+    if (b === 0x21) {
+      i += 2
+      subBlocks()
+    } else if (b === 0x2c) {
+      const local = buf[i + 9]!
+      i += 10
+      if (local & 0x80) i += 3 * (1 << ((local & 0x07) + 1))
+      i++
+      frames.push(subBlocks())
+    } else {
+      throw new Error(`unexpected GIF block 0x${b.toString(16)} at ${i}`)
+    }
+  }
+  throw new Error('GIF has no trailer')
+}
