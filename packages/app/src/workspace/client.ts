@@ -4,8 +4,11 @@ import {
   ZEE_HMR_EVENT,
   ZEE_HTTP_PREFIX,
   parseObjectFile,
+  parseSceneFile,
   serializeObjectFile,
+  serializeSceneFile,
   type ObjectFile,
+  type SceneFile,
   type WorkspaceEvent,
   type WorkspaceIndex,
 } from '@zee-tool/engine'
@@ -27,7 +30,7 @@ export async function fetchIndex(): Promise<WorkspaceIndex> {
   return (await res.json()) as WorkspaceIndex
 }
 
-export async function fetchObject(path: string): Promise<ObjectFile> {
+async function fetchJsonFile<F>(path: string, parse: (json: unknown, path: string) => F): Promise<F> {
   const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`)
   if (res.status === 404) throw new NotFoundError(`${path}: not found`)
   if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`)
@@ -37,19 +40,32 @@ export async function fetchObject(path: string): Promise<ObjectFile> {
   } catch {
     throw new SchemaError(path, [{ path: '', message: 'invalid JSON' }])
   }
-  return parseObjectFile(json, path)
+  return parse(json, path)
 }
 
-export async function saveObject(path: string, file: ObjectFile): Promise<void> {
-  const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`, {
-    method: 'PUT',
-    body: serializeObjectFile(file),
-  })
+async function saveJsonFile(path: string, text: string, what: string): Promise<void> {
+  const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`, { method: 'PUT', body: text })
   if (res.status === 422) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null
-    throw new SchemaError(path, [{ path: '', message: body?.error ?? 'invalid object file' }])
+    throw new SchemaError(path, [{ path: '', message: body?.error ?? `invalid ${what} file` }])
   }
   if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
+}
+
+export function fetchObject(path: string): Promise<ObjectFile> {
+  return fetchJsonFile(path, parseObjectFile)
+}
+
+export function saveObject(path: string, file: ObjectFile): Promise<void> {
+  return saveJsonFile(path, serializeObjectFile(file), 'object')
+}
+
+export function fetchScene(path: string): Promise<SceneFile> {
+  return fetchJsonFile(path, parseSceneFile)
+}
+
+export function saveScene(path: string, file: SceneFile): Promise<void> {
+  return saveJsonFile(path, serializeSceneFile(file), 'scene')
 }
 
 /** Raw text of a workspace file; `null` when it does not exist. */
@@ -81,6 +97,12 @@ export function assetUrl(objectPath: string, rel: string): string {
     else segments.push(part)
   }
   return `${ZEE_HTTP_PREFIX}/asset/${encodePath(segments.join('/'))}`
+}
+
+/** Directory URL the object's relative `mesh.src` resolves against (served through /__zee/asset/...). */
+export function objectBaseUrl(objectPath: string): string {
+  const dir = assetUrl(objectPath, '.')
+  return new URL(dir.endsWith('/') ? dir : `${dir}/`, globalThis.location.origin).href
 }
 
 export function subscribe(cb: (e: WorkspaceEvent) => void): () => void {

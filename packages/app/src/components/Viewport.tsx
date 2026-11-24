@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { CAMERA_PRESETS, MeshLoadError, Stage, type CameraPreset, type MaterialReport, type Projection } from '@zee-tool/engine/stage'
+import {
+  CAMERA_PRESETS,
+  MeshLoadError,
+  Stage,
+  type CameraPreset,
+  type MaterialReport,
+  type Projection,
+  type SceneReport,
+} from '@zee-tool/engine/stage'
 import { isModuleMaterial, type ObjectFile } from '@zee-tool/engine'
-import { assetUrl } from '../workspace/client'
-import type { ObjectState, OpenTab } from '../state/tabs'
+import { objectBaseUrl } from '../workspace/client'
+import { fileStateOf, type ObjectState, type ObjectTab, type OpenTab } from '../state/tabs'
+import { SceneViewport } from '../scene/SceneViewport'
+import type { GizmoMode } from '../scene/useSceneTab'
 import type { Connection } from './Inventory'
 import { StatusBadge } from './StatusBadge'
 
@@ -22,11 +32,8 @@ const PRESET_LABEL: Record<CameraPreset, string> = {
 /** How long an inactive tab keeps its Stage (stopped) before releasing GPU resources. */
 export const INACTIVE_DISPOSE_MS = 60_000
 
-/** Directory URL the object's relative `mesh.src` resolves against (served through /__zee/asset/...). */
-export function objectBaseUrl(objectPath: string): string {
-  const dir = assetUrl(objectPath, '.')
-  return new URL(dir.endsWith('/') ? dir : `${dir}/`, globalThis.location.origin).href
-}
+// Lives in the client so SceneViewport can use it without importing this module back.
+export { objectBaseUrl }
 
 function basename(src: string): string {
   return src.split(/[\\/]/).pop() || src
@@ -44,6 +51,12 @@ export interface ViewportProps {
   onReport(path: string, report: MaterialReport): void
   onCameraPreset(preset: CameraPreset): void
   onToggleProjection(): void
+  /** Bumped on every object-changed / object-removed event (scene tabs re-load their instances). */
+  objectEventCount: number
+  /** Called after every `setScene` a scene tab runs, with the Stage's report. */
+  onSceneReport(path: string, report: SceneReport): void
+  /** The active scene tab's selection and gizmo mode. */
+  scene: { selected: string | null; gizmoMode: GizmoMode; onGizmoMode(mode: GizmoMode): void }
 }
 
 export function Viewport(props: ViewportProps) {
@@ -54,6 +67,9 @@ export function Viewport(props: ViewportProps) {
   const onReportRef = useRef(props.onReport)
   onReportRef.current = props.onReport
   const report = useRef((path: string, r: MaterialReport) => onReportRef.current(path, r)).current
+  const onSceneReportRef = useRef(props.onSceneReport)
+  onSceneReportRef.current = props.onSceneReport
+  const sceneReport = useRef((path: string, r: SceneReport) => onSceneReportRef.current(path, r)).current
 
   const register = useRef((path: string, stage: Stage | null) => {
     setStages((s) => {
@@ -68,23 +84,39 @@ export function Viewport(props: ViewportProps) {
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
-      {tabs.map((tab) => (
-        <TabViewport
-          key={tab.path}
-          tab={tab}
-          active={tab.path === activePath}
-          workspaceEventCount={props.workspaceEventCount}
-          register={register}
-          report={report}
-        />
-      ))}
+      {tabs.map((tab) =>
+        tab.kind === 'scene' ? (
+          <SceneViewport
+            key={tab.path}
+            tab={tab}
+            active={tab.path === activePath}
+            objectEventCount={props.objectEventCount}
+            register={register}
+            onReport={sceneReport}
+            selected={tab.path === activePath ? props.scene.selected : null}
+            gizmoMode={props.scene.gizmoMode}
+            onGizmoMode={props.scene.onGizmoMode}
+          />
+        ) : (
+          <TabViewport
+            key={tab.path}
+            tab={tab}
+            active={tab.path === activePath}
+            workspaceEventCount={props.workspaceEventCount}
+            register={register}
+            report={report}
+          />
+        ),
+      )}
 
       {!active && <EmptyState connection={connection} />}
 
-      {active && active.object.status !== 'error' && (
+      {active && fileStateOf(active).status !== 'error' && (
         <CameraToolbar
           disabled={!activeStage}
-          projection={active.projection}
+          projection={
+            active.kind === 'scene' && active.scene.status === 'ready' ? active.scene.file.camera.projection : active.projection
+          }
           onPreset={props.onCameraPreset}
           onToggleProjection={props.onToggleProjection}
         />
@@ -109,7 +141,7 @@ function EmptyState({ connection }: { connection: Connection }) {
   }
   return (
     <Centered>
-      <p className="text-muted">Select an object in the inventory to open it.</p>
+      <p className="text-muted">Select a scene or an object in the inventory to open it.</p>
     </Centered>
   )
 }
@@ -119,7 +151,7 @@ function Centered({ children }: { children: ReactNode }) {
 }
 
 interface TabViewportProps {
-  tab: OpenTab
+  tab: ObjectTab
   active: boolean
   workspaceEventCount: number
   register(path: string, stage: Stage | null): void

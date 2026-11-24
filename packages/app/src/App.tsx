@@ -1,20 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import {
+  SCENE_FILE_SUFFIX,
   SchemaError,
+  defaultSceneFile,
   isModuleMaterial,
   parseObjectFile,
+  parseSceneFile,
   serializeObjectFile,
+  serializeSceneFile,
   type MaterialSpec,
   type ObjectFile,
   type ObjectIndexEntry,
   type ParamDef,
   type RenderPreset,
+  type SceneFile,
+  type SceneIndexEntry,
   type WorkspaceEvent,
 } from '@zee-tool/engine'
-import type { CameraPreset, MaterialReport, Stage } from '@zee-tool/engine/stage'
-import { NotFoundError, fetchIndex, fetchObject, fetchText, saveBinary, saveObject, saveText, subscribe } from './workspace/client'
-import { TabsProvider, basenameOf, useTabs, type ObjectState } from './state/tabs'
+import type { CameraPreset, MaterialReport, SceneReport, Stage } from '@zee-tool/engine/stage'
+import {
+  NotFoundError,
+  fetchIndex,
+  fetchObject,
+  fetchScene,
+  fetchText,
+  saveBinary,
+  saveObject,
+  saveScene,
+  saveText,
+  subscribe,
+} from './workspace/client'
+import { TabsProvider, basenameOf, fileStateOf, useTabs, type FileState, type OpenTab } from './state/tabs'
 import { History, type HistoryResult } from './state/history'
 import { isTypingTarget } from './keyboard'
 import { Inventory, INVENTORY_WIDTH, type Connection } from './components/Inventory'
@@ -24,6 +41,9 @@ import { Drawer, type DrawerSection } from './components/Drawer'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
 import { RenderDialog } from './components/RenderDialog'
+import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
+import { sceneSections, type SceneSectionProps } from './scene/sections'
+import { TimelinePanel } from './scene/TimelinePanel'
 
 export function App() {
   return (
@@ -33,7 +53,7 @@ export function App() {
   )
 }
 
-function toErrorState(err: unknown): ObjectState {
+function toErrorState(err: unknown): FileState<never> {
   const message = err instanceof Error ? err.message : String(err)
   if (err instanceof SchemaError) return { status: 'error', kind: 'schema', message }
   if (err instanceof NotFoundError) return { status: 'error', kind: 'not-found', message }
@@ -42,6 +62,28 @@ function toErrorState(err: unknown): ObjectState {
 
 function sameTransform(a: Transform, b: Transform): boolean {
   return (['position', 'rotation', 'scale'] as const).every((g) => a[g].every((v, i) => v === b[g][i]))
+}
+
+/** A file as this app last saved it (`lastSaved`) or as a tab holds it. */
+type SavedFile = { kind: 'object'; file: ObjectFile } | { kind: 'scene'; file: SceneFile }
+
+function serializeFile(f: SavedFile): string {
+  return f.kind === 'object' ? serializeObjectFile(f.file) : serializeSceneFile(f.file)
+}
+
+function parseFile(path: string, text: string): SavedFile {
+  const json: unknown = JSON.parse(text)
+  return isScenePath(path) ? { kind: 'scene', file: parseSceneFile(json, path) } : { kind: 'object', file: parseObjectFile(json, path) }
+}
+
+function readyFile(tab: OpenTab | undefined): SavedFile | null {
+  if (tab?.kind === 'object' && tab.object.status === 'ready') return { kind: 'object', file: tab.object.file }
+  if (tab?.kind === 'scene' && tab.scene.status === 'ready') return { kind: 'scene', file: tab.scene.file }
+  return null
+}
+
+function isScenePath(path: string): boolean {
+  return path.endsWith(SCENE_FILE_SUFFIX)
 }
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
@@ -95,23 +137,30 @@ function Shell() {
 
   const [connection, setConnection] = useState<Connection>('loading')
   const [entries, setEntries] = useState<ObjectIndexEntry[]>([])
+  const [scenes, setScenes] = useState<SceneIndexEntry[]>([])
   const [inventoryWidth, setInventoryWidth] = useState<number>(INVENTORY_WIDTH.initial)
   const [workspaceEventCount, setWorkspaceEventCount] = useState(0)
-  /** per path: bumped on every object-changed event (TransformSection's `externalChange`) */
+  /** per path: bumped on every object-changed / scene-changed event (TransformSection's `externalChange`) */
   const [externalChange, setExternalChange] = useState<Record<string, number>>({})
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({})
   /** per path: the Stage's last MaterialReport and the active shader module's params */
   const [materialReports, setMaterialReports] = useState<
     Record<string, { report: MaterialReport; moduleParams: ParamDef[] | null }>
   >({})
+  /** per scene path: the Stage's last SceneReport */
+  const [sceneReports, setSceneReports] = useState<Record<string, SceneReport>>({})
+  /** bumped on every object-changed / object-removed event, so scene tabs re-load their instances */
+  const [objectEventCount, setObjectEventCount] = useState(0)
+  /** the Stages as state, so the active scene tab can subscribe to its Stage's events */
+  const [stageMap, setStageMap] = useState<Record<string, Stage>>({})
   const workspaceEventCountRef = useRef(workspaceEventCount)
   workspaceEventCountRef.current = workspaceEventCount
 
   const stages = useRef(new Map<string, Stage>())
-  /** paths with a TransformSection gesture in progress: their re-fetch waits for the gesture's end */
+  /** paths with a drawer or gizmo gesture in progress: their re-fetch waits for the gesture's end */
   const gestures = useRef(new Set<string>())
   /** last file this app saved per path, to tell our own write's echo from an outside edit */
-  const lastSaved = useRef(new Map<string, ObjectFile>())
+  const lastSaved = useRef(new Map<string, SavedFile>())
   /** per path: bumped per live applyMaterials, so a slower earlier report never overwrites a later one */
   const liveMaterialRequest = useRef(new Map<string, number>())
   const history = useRef<History | null>(null)
@@ -126,6 +175,7 @@ function Shell() {
     try {
       const index = await fetchIndex()
       setEntries(index.objects)
+      setScenes(index.scenes ?? [])
       setConnection('connected')
     } catch {
       // No /__zee API (plain `vite` without the workspace plugin) answers with HTML or a 404.
@@ -147,10 +197,30 @@ function Shell() {
     [dispatch],
   )
 
+  const loadScene = useCallback(
+    async (path: string): Promise<SceneFile | null> => {
+      try {
+        const file = await fetchScene(path)
+        dispatch({ type: 'set-scene', path, scene: { status: 'ready', file } })
+        return file
+      } catch (err) {
+        dispatch({ type: 'set-scene', path, scene: toErrorState(err) })
+        return null
+      }
+    },
+    [dispatch],
+  )
+
+  const loadFile = useCallback(
+    (path: string): Promise<ObjectFile | SceneFile | null> => (isScenePath(path) ? loadScene(path) : loadObject(path)),
+    [loadObject, loadScene],
+  )
+
   const closeTab = useCallback(
     (path: string) => {
       gestures.current.delete(path)
       setMaterialReports(({ [path]: _, ...rest }) => rest)
+      setSceneReports(({ [path]: _, ...rest }) => rest)
       dispatch({ type: 'close', path })
     },
     [dispatch],
@@ -165,17 +235,18 @@ function Shell() {
       subscribe((event: WorkspaceEvent) => {
         setWorkspaceEventCount((n) => n + 1)
         void refreshIndex()
-        if (event.type === 'object-removed') {
+        if (event.type === 'object-changed' || event.type === 'object-removed') setObjectEventCount((n) => n + 1)
+        if (event.type === 'object-removed' || event.type === 'scene-removed') {
           closeTab(event.path)
           return
         }
-        if (event.type !== 'object-changed') return
+        if (event.type !== 'object-changed' && event.type !== 'scene-changed') return
         const { path } = event
         if (!stateRef.current.tabs.some((t) => t.path === path)) return
         setExternalChange((m) => ({ ...m, [path]: (m[path] ?? 0) + 1 }))
-        if (!gestures.current.has(path)) void loadObject(path)
+        if (!gestures.current.has(path)) void loadFile(path)
       }),
-    [closeTab, loadObject, refreshIndex],
+    [closeTab, loadFile, refreshIndex],
   )
 
   const openObject = useCallback(
@@ -187,11 +258,25 @@ function Shell() {
     [dispatch, loadObject],
   )
 
+  const openScene = useCallback(
+    (path: string) => {
+      const isOpen = stateRef.current.tabs.some((t) => t.path === path)
+      dispatch({ type: 'open', path, kind: 'scene' })
+      if (!isOpen) void loadScene(path)
+    },
+    [dispatch, loadScene],
+  )
+
   const selectTab = useCallback((path: string) => dispatch({ type: 'activate', path }), [dispatch])
 
   const onStage = useCallback((path: string, stage: Stage | null) => {
     if (stage) stages.current.set(path, stage)
     else stages.current.delete(path)
+    setStageMap(({ [path]: _, ...rest }) => (stage ? { ...rest, [path]: stage } : rest))
+  }, [])
+
+  const onSceneReport = useCallback((path: string, report: SceneReport) => {
+    setSceneReports((m) => ({ ...m, [path]: report }))
   }, [])
 
   const onReport = useCallback((path: string, report: MaterialReport) => {
@@ -226,9 +311,20 @@ function Shell() {
     if (path) stages.current.get(path)?.setCameraPreset(preset)
   }, [])
 
+  /** The active scene tab's editing API (set below; read by callbacks defined before it). */
+  const sceneRef = useRef<SceneTabApi | null>(null)
+
   const toggleProjection = useCallback(() => {
     const active = stateRef.current.tabs.find((t) => t.path === stateRef.current.activePath)
-    if (!active || active.object.status === 'error') return
+    if (!active || fileStateOf(active).status === 'error') return
+    if (active.kind === 'scene') {
+      // A scene's projection is its camera's, stored in the file (the Stage applies it from there).
+      const file = sceneRef.current?.file
+      if (!file) return
+      const projection = file.camera.projection === 'perspective' ? 'orthographic' : 'perspective'
+      sceneRef.current!.commit({ ...file, camera: { ...file.camera, projection } }, 'Projection')
+      return
+    }
     const projection = active.projection === 'perspective' ? 'orthographic' : 'perspective'
     dispatch({ type: 'set-projection', path: active.path, projection })
   }, [dispatch])
@@ -251,15 +347,15 @@ function Shell() {
         const { path } = result.entry
         const text = kind === 'undo' ? result.entry.before : result.entry.after
         try {
-          lastSaved.current.set(path, parseObjectFile(JSON.parse(text), path))
+          lastSaved.current.set(path, parseFile(path, text))
         } catch {
           lastSaved.current.delete(path)
         }
         setExternalChange((m) => ({ ...m, [path]: (m[path] ?? 0) + 1 }))
-        if (stateRef.current.tabs.some((t) => t.path === path)) void loadObject(path)
+        if (stateRef.current.tabs.some((t) => t.path === path)) void loadFile(path)
       }
     },
-    [loadObject],
+    [loadFile],
   )
   useEffect(() => () => clearTimeout(noticeTimer.current), [])
 
@@ -292,32 +388,69 @@ function Shell() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [cameraPreset, toggleProjection, runHistory])
 
-  /** Save an object file and record the edit in the undo history. */
-  const commitObject = useCallback(
-    (path: string, next: ObjectFile, label: string) => {
-      const tab = stateRef.current.tabs.find((t) => t.path === path)
-      if (tab?.object.status === 'ready') {
-        history.current!.push({
-          path,
-          label,
-          before: serializeObjectFile(tab.object.file),
-          after: serializeObjectFile(next),
-        })
+  /**
+   * Save an object or scene file and record the edit in the undo history (`before` is `base` when
+   * given, else the tab's file). `lastSaved` remembers it, so the watcher's echo of this write is not
+   * mistaken for an outside edit at the end of a gesture.
+   */
+  const commitFile = useCallback(
+    (path: string, next: SavedFile, label: string, base?: SavedFile) => {
+      const before = base ?? readyFile(stateRef.current.tabs.find((t) => t.path === path))
+      if (before && before.kind === next.kind) {
+        history.current!.push({ path, label, before: serializeFile(before), after: serializeFile(next) })
       }
-      dispatch({ type: 'set-object', path, object: { status: 'ready', file: next } })
+      if (next.kind === 'object') dispatch({ type: 'set-object', path, object: { status: 'ready', file: next.file } })
+      else dispatch({ type: 'set-scene', path, scene: { status: 'ready', file: next.file } })
       lastSaved.current.set(path, next)
       setSaveErrors(({ [path]: _, ...rest }) => rest)
-      saveObject(path, next).catch((err: unknown) => {
+      const save = next.kind === 'object' ? saveObject(path, next.file) : saveScene(path, next.file)
+      save.catch((err: unknown) => {
         setSaveErrors((m) => ({ ...m, [path]: err instanceof Error ? err.message : String(err) }))
       })
     },
     [dispatch],
   )
 
+  /** Save an object file and record the edit in the undo history. */
+  const commitObject = useCallback(
+    (path: string, next: ObjectFile, label: string) => commitFile(path, { kind: 'object', file: next }, label),
+    [commitFile],
+  )
+
+  /** Save a scene file and record the edit in the undo history. */
+  const commitScene = useCallback(
+    (path: string, next: SceneFile, label: string, base?: SceneFile) =>
+      commitFile(path, { kind: 'scene', file: next }, label, base && { kind: 'scene', file: base }),
+    [commitFile],
+  )
+
+  // A scene gesture ended after a scene-changed event: re-read the file (disk wins), unless disk
+  // holds exactly what this app saved last (the watcher's echo of our own write), in which case the
+  // gesture's result is saved on top of it, as reloadTransform does for objects.
+  const reloadScene = useCallback(
+    async (path: string, pending: SceneFile | null, label: string) => {
+      const saved = lastSaved.current.get(path)
+      const disk = await loadScene(path)
+      if (!disk || !pending || saved?.kind !== 'scene') return
+      if (sameScene(disk, saved.file) && !sameScene(disk, pending)) commitScene(path, pending, label, disk)
+    },
+    [commitScene, loadScene],
+  )
+
+  const onSceneGesture = useCallback((path: string, active: boolean) => {
+    if (active) gestures.current.add(path)
+    else gestures.current.delete(path)
+  }, [])
+
+  const savedObject = (path: string): ObjectFile | undefined => {
+    const saved = lastSaved.current.get(path)
+    return saved?.kind === 'object' ? saved.file : undefined
+  }
+
   const commitTransform = useCallback(
     (path: string, transform: Transform, base?: ObjectFile) => {
       const tab = stateRef.current.tabs.find((t) => t.path === path)
-      const current = base ?? (tab?.object.status === 'ready' ? tab.object.file : null)
+      const current = base ?? (tab?.kind === 'object' && tab.object.status === 'ready' ? tab.object.file : null)
       if (!current) return
       commitObject(path, { ...current, transform }, 'Transform')
     },
@@ -329,7 +462,7 @@ function Shell() {
   // previous write (the watcher reports it ~100 ms later), so the gesture is kept and saved.
   const reloadTransform = useCallback(
     async (path: string, pending: Transform) => {
-      const saved = lastSaved.current.get(path)
+      const saved = savedObject(path)
       const disk = await loadObject(path)
       if (disk && saved && sameTransform(disk.transform, saved.transform) && !sameTransform(disk.transform, pending)) {
         commitTransform(path, pending, disk)
@@ -341,7 +474,7 @@ function Shell() {
   const commitMaterials = useCallback(
     (path: string, materials: MaterialSpec[], base?: ObjectFile) => {
       const tab = stateRef.current.tabs.find((t) => t.path === path)
-      const current = base ?? (tab?.object.status === 'ready' ? tab.object.file : null)
+      const current = base ?? (tab?.kind === 'object' && tab.object.status === 'ready' ? tab.object.file : null)
       if (!current) return
       commitObject(path, { ...current, materials }, 'Material')
     },
@@ -352,7 +485,7 @@ function Shell() {
   // and the Viewport only re-applies when the file's materials change, so re-apply the disk ones here.
   const reloadMaterials = useCallback(
     async (path: string, pending: MaterialSpec[]) => {
-      const saved = lastSaved.current.get(path)
+      const saved = savedObject(path)
       const disk = await loadObject(path)
       if (!disk) return
       if (saved && sameMaterials(disk.materials, saved.materials) && !sameMaterials(disk.materials, pending)) {
@@ -365,7 +498,36 @@ function Shell() {
   )
 
   const activeTab = state.tabs.find((t) => t.path === state.activePath) ?? null
-  const renderable = activeTab?.object.status === 'ready' ? activeTab : null
+  const activeFile = readyFile(activeTab ?? undefined)
+  const renderable = activeFile !== null
+
+  const sceneTab = activeTab?.kind === 'scene' ? activeTab : null
+  const scene = useSceneTab({
+    path: sceneTab?.path ?? null,
+    file: sceneTab?.scene.status === 'ready' ? sceneTab.scene.file : null,
+    stage: sceneTab ? (stageMap[sceneTab.path] ?? null) : null,
+    externalChange: sceneTab ? (externalChange[sceneTab.path] ?? 0) : 0,
+    commit: commitScene,
+    reload: (path, pending, label) => void reloadScene(path, pending, label),
+    onGestureChange: onSceneGesture,
+    keyboard: !renderOpen,
+  })
+  sceneRef.current = scene
+
+  const createScene = useCallback(
+    async (name: string) => {
+      const taken = scenes.flatMap((e) => (e.id ? [e.id, basenameOf(e.path)] : [basenameOf(e.path)]))
+      const id = uniqueId(toKebabId(name), taken)
+      const path = `scenes/${id}${SCENE_FILE_SUFFIX}`
+      const file = defaultSceneFile(id, name)
+      await saveText(path, serializeSceneFile(file))
+      lastSaved.current.set(path, { kind: 'scene', file })
+      dispatch({ type: 'open', path, kind: 'scene' })
+      dispatch({ type: 'set-scene', path, scene: { status: 'ready', file } })
+      void refreshIndex()
+    },
+    [dispatch, refreshIndex, scenes],
+  )
 
   const renderActive = useCallback(async (preset: RenderPreset) => {
     const stage = stateRef.current.activePath ? stages.current.get(stateRef.current.activePath) : undefined
@@ -378,28 +540,52 @@ function Shell() {
     await saveBinary(path, blob)
     return path
   }, [])
-  const namesByPath = useMemo(() => new Map(entries.map((e) => [e.path, e.name])), [entries])
+  const namesByPath = useMemo(
+    () => new Map([...entries, ...scenes].map((e) => [e.path, e.name])),
+    [entries, scenes],
+  )
 
   // A file that fails to parse reports its precise error in the index (e.g. the JSON parser's
   // position); show that text in the tab rather than the client's generic SchemaError.
   const viewTabs = useMemo(() => {
-    const indexErrors = new Map(entries.filter((e) => e.error !== null).map((e) => [e.path, e.error!]))
-    return state.tabs.map((t) => {
+    const indexErrors = new Map(
+      [...entries, ...scenes].filter((e) => e.error !== null).map((e) => [e.path, e.error!]),
+    )
+    return state.tabs.map((t): OpenTab => {
       const indexError = indexErrors.get(t.path)
-      if (t.object.status !== 'error' || t.object.kind !== 'schema' || !indexError) return t
-      return { ...t, object: { ...t.object, message: indexError } }
+      const fs = fileStateOf(t)
+      if (fs.status !== 'error' || fs.kind !== 'schema' || !indexError) return t
+      const withMessage = { ...fs, message: indexError }
+      return t.kind === 'object' ? { ...t, object: withMessage } : { ...t, scene: withMessage }
     })
-  }, [state.tabs, entries])
+  }, [state.tabs, entries, scenes])
 
-  const tabItems: TabStripItem[] = state.tabs.map((t) => ({
-    id: t.path,
-    title:
-      (t.object.status === 'ready' ? t.object.file.name : null) ?? namesByPath.get(t.path) ?? basenameOf(t.path),
-    error: t.object.status === 'error',
-  }))
+  const tabItems: TabStripItem[] = state.tabs.map((t) => {
+    const fs = fileStateOf(t)
+    return {
+      id: t.path,
+      title: (fs.status === 'ready' ? fs.file.name : null) ?? namesByPath.get(t.path) ?? basenameOf(t.path),
+      error: fs.status === 'error',
+    }
+  })
 
   const sections: DrawerSection[] = []
-  if (activeTab?.object.status === 'ready') {
+  if (activeTab?.kind === 'scene' && scene.file) {
+    const sectionProps: SceneSectionProps = {
+      file: scene.file,
+      selected: scene.selected,
+      report: sceneReports[activeTab.path] ?? null,
+      stage: stageMap[activeTab.path] ?? null,
+      onChange: scene.change,
+      onCommit: scene.commit,
+      onReload: scene.reload,
+      externalChange: externalChange[activeTab.path] ?? 0,
+    }
+    for (const { id, title, Component } of sceneSections) {
+      sections.push({ id, title, render: () => <Component {...sectionProps} /> })
+    }
+  }
+  if (activeTab?.kind === 'object' && activeTab.object.status === 'ready') {
     const { path } = activeTab
     const file = activeTab.object.file
     const saveError = saveErrors[path]
@@ -481,8 +667,13 @@ function Shell() {
       <Inventory
         connection={connection}
         entries={entries}
+        scenes={scenes}
         selectedPath={state.activePath}
         onOpen={openObject}
+        onOpenScene={openScene}
+        onNewScene={createScene}
+        canAddToScene={scene.file !== null}
+        onAddToScene={(entry) => scene.addInstance(entry.path, entry.id ?? basenameOf(entry.path))}
         width={inventoryWidth}
         onWidthChange={setInventoryWidth}
       />
@@ -513,7 +704,18 @@ function Shell() {
           onReport={onReport}
           onCameraPreset={cameraPreset}
           onToggleProjection={toggleProjection}
+          objectEventCount={objectEventCount}
+          onSceneReport={onSceneReport}
+          scene={{ selected: scene.selected, gizmoMode: scene.gizmoMode, onGizmoMode: scene.setGizmoMode }}
         />
+        {activeTab?.kind === 'scene' && scene.file && (
+          <TimelinePanel
+            file={scene.file}
+            stage={stageMap[activeTab.path] ?? null}
+            selected={scene.selected}
+            onCommit={scene.commit}
+          />
+        )}
       </main>
       <Drawer
         header={
@@ -528,21 +730,26 @@ function Shell() {
                 {notice}
               </p>
             )}
+            {activeTab?.kind === 'scene' && saveErrors[activeTab.path] && (
+              <p role="alert" data-testid="save-error" className="border-b border-border px-3 py-1.5 text-danger">
+                Could not save: {saveErrors[activeTab.path]}
+              </p>
+            )}
           </>
         }
         sections={sections}
         emptyMessage={
-          activeTab?.object.status === 'error'
-            ? 'This object has errors. Fix the file to edit it.'
+          activeTab && fileStateOf(activeTab).status === 'error'
+            ? `This ${activeTab.kind} has errors. Fix the file to edit it.`
             : activeTab
               ? 'Loading…'
               : undefined
         }
       />
       <RenderDialog
-        open={renderOpen && renderable !== null}
+        open={renderOpen && renderable}
         onOpenChange={setRenderOpen}
-        objectId={renderable?.object.status === 'ready' ? renderable.object.file.id : ''}
+        objectId={activeFile?.file.id ?? ''}
         render={renderActive}
         save={saveRender}
       />
