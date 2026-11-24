@@ -1,0 +1,167 @@
+# Scene file schema
+
+Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
+
+## SceneFile (`*.scene.json`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `version` | 1 | yes |  | Schema version. Always 1; never edit by hand. |
+| `id` | string | yes |  | Kebab-case identifier; must match the file name without .scene.json. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `name` | string | yes |  | Human-readable name shown in the inventory. |
+| `instances` | object[] | no | `[]` | Objects placed in the scene. |
+| `camera` | object | no | `{"projection":"perspective","fov":45,"position":[3,2.2,3],"target":[0,0.5,0]}` | Scene camera. |
+| `lighting` | object | no | `{"preset":"studio","intensity":1,"rotation":0}` | Light rig. |
+| `environment` | object | no | `{"kind":"studio","intensity":1,"background":"color","color":"#1e1e1e","blur":0.4}` | Environment lighting and background. |
+| `post` | object | no | `{"effects":[]}` | Post-processing. |
+| `timeline` | object | no | `{"duration":4,"fps":30,"loop":true,"tracks":[]}` | Animation timeline. |
+
+## instances[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case instance id, unique within the scene. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `object` | string | yes |  | Object file path relative to the scene file, e.g. ../objects/hero.object.json. (min length 1) |
+| `transform` | object | no | `{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}` | Instance transform, applied on top of the object transform. |
+| `materials` | array of the variant tables below | no |  | Overrides the object materials when present. |
+| `visible` | boolean | no | `true` | Whether the instance is shown. |
+
+## camera
+
+Scene camera.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `projection` | "perspective" \| "orthographic" | no | `"perspective"` | Camera projection. |
+| `fov` | number | no | `45` | Vertical field of view in degrees, 10 to 120. (min 10) |
+| `position` | [number, number, number] | no | `[3,2.2,3]` | Camera position [x, y, z]. |
+| `target` | [number, number, number] | no | `[0,0.5,0]` | Point the camera looks at [x, y, z]. |
+
+## lighting
+
+Light rig.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `preset` | "studio" \| "softbox" \| "rim" \| "flat" \| "dramatic" \| "outdoor" \| "none" | no | `"studio"` | Light rig preset. |
+| `intensity` | number | no | `1` | Light intensity multiplier, 0 to 10. (min 0) |
+| `rotation` | number | no | `0` | Rig rotation around Y in degrees. |
+
+## environment
+
+Environment lighting and background.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "studio" \| "sky" \| "hdri" \| "none" | no | `"studio"` | Environment: studio, sky, hdri (needs hdri) or none. |
+| `hdri` | string | no |  | HDR/EXR path relative to the scene file; required when kind is hdri. (min length 1) |
+| `intensity` | number | no | `1` | Environment light intensity, 0 to 10. (min 0) |
+| `background` | "environment" \| "color" \| "transparent" | no | `"color"` | Background: the environment, a flat color or transparent. |
+| `color` | string | no | `"#1e1e1e"` | Background color as #rrggbb (used when background is color). (pattern `^#[0-9a-fA-F]{6}$`) |
+| `blur` | number | no | `0.4` | Background blur, 0 to 1. (min 0) |
+
+## post
+
+Post-processing.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `effects` | array of the variant tables below | no | `[]` | Post-processing effects, applied in order. |
+
+## timeline
+
+Animation timeline.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `duration` | number | no | `4` | Length in seconds, 0.1 to 600. (min 0.1) |
+| `fps` | 24 \| 30 \| 60 | no | `30` | Frames per second: 24, 30 or 60. |
+| `loop` | boolean | no | `true` | Whether playback wraps around. |
+| `tracks` | object[] | no | `[]` | Animation tracks. |
+
+## instances[].transform
+
+Instance transform, applied on top of the object transform.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `position` | [number, number, number] | no | `[0,0,0]` | Position [x, y, z]. |
+| `rotation` | [number, number, number] | no | `[0,0,0]` | Rotation [x, y, z] in degrees. |
+| `scale` | [number, number, number] | no | `[1,1,1]` | Scale [x, y, z]. |
+
+## instances[].materials[] (preset `pbr` | `toon` | `pixel` | `matcap` | `clay` | `glass`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `preset` | "pbr" \| "toon" \| "pixel" \| "matcap" \| "clay" \| "glass" | yes |  | Built-in shader preset. |
+| `params` | object | no | `{}` | Parameter values by key; missing keys use the preset or module defaults. |
+
+## instances[].materials[] (has `module`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `module` | string | yes |  | Path to a custom shader module (*.tsl.js), relative to the object file. |
+| `params` | object | no | `{}` | Parameter values by key; missing keys use the preset or module defaults. |
+
+## post.effects[] (kind `bloom`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "bloom" | yes |  | Glow around bright areas. |
+| `strength` | number | yes |  | Bloom strength, 0 to 3. (min 0) |
+| `radius` | number | yes |  | Bloom radius, 0 to 1. (min 0) |
+| `threshold` | number | yes |  | Luminance above which pixels bloom, 0 to 1. (min 0) |
+
+## post.effects[] (kind `vignette`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "vignette" | yes |  | Darkened frame edges. |
+| `amount` | number | yes |  | Edge darkening, 0 to 1. (min 0) |
+| `softness` | number | yes |  | Falloff softness, 0 to 1. (min 0) |
+
+## post.effects[] (kind `colorGrade`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "colorGrade" | yes |  | Exposure, contrast and saturation adjustment. |
+| `exposure` | number | yes |  | Exposure in stops, -5 to 5. (min -5) |
+| `contrast` | number | yes |  | Contrast, 0 to 2 (1 = unchanged). (min 0) |
+| `saturation` | number | yes |  | Saturation, 0 to 2 (1 = unchanged). (min 0) |
+
+## post.effects[] (kind `pixelate`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "pixelate" | yes |  | Blocky low-resolution look. |
+| `size` | integer | yes |  | Block size in pixels (integer, 1 to 64). (min 1) |
+
+## post.effects[] (kind `grain`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "grain" | yes |  | Film grain noise. |
+| `amount` | number | yes |  | Grain amount, 0 to 1. (min 0) |
+
+## timeline.tracks[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `target` | string | yes |  | Animated property: instance:<id>.position\|rotation\|scale, camera.position\|target\|fov, lighting.rotation\|intensity or environment.intensity. (pattern `^(instance:[a-z0-9][a-z0-9-]*\.(position\|rotation\|scale)\|camera\.(position\|target\|fov)\|lighting\.(rotation\|intensity)\|environment\.intensity)$`) |
+| `keys` | object[] | yes |  | Keyframes; sorted by time on evaluation. |
+
+## timeline.tracks[].keys[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `t` | number | yes |  | Time in seconds, within [0, timeline.duration]. (min 0) |
+| `value` | number \| [number, number, number] | yes |  | Number for fov, lighting and environment targets; [x, y, z] for position, rotation, scale and camera.target. |
+| `ease` | "linear" \| "ease-in" \| "ease-out" \| "ease-in-out" \| "step" | no | `"linear"` | Easing from this key to the next: linear, ease-in, ease-out, ease-in-out or step. |
+
+## Track targets and eases
+
+A track `target` must match `^(instance:[a-z0-9][a-z0-9-]*\.(position|rotation|scale)|camera\.(position|target|fov)|lighting\.(rotation|intensity)|environment\.intensity)$`. Targets ending in `.position`, `.rotation`, `.scale` or `.target` take `[x, y, z]` values; all others take a number.
+
+Eases: `linear`, `ease-in`, `ease-out`, `ease-in-out`, `step`.

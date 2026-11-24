@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "id": "showcase",
+  "name": "Showcase",
+  "instances": [
+    {
+      "id": "torus",
+      "object": "../objects/toon-torus.object.json",
+      "transform": {
+        "position": [
+          -2.5,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true
+    },
+    {
+      "id": "sphere",
+      "object": "../objects/stripes-sphere.object.json",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true
+    },
+    {
+      "id": "bracket",
+      "object": "../objects/csg-bracket.object.json",
+      "transform": {
+        "position": [
+          2.5,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true
+    }
+  ],
+  "camera": {
+    "projection": "perspective",
+    "fov": 40,
+    "position": [
+      0,
+      2,
+      7
+    ],
+    "target": [
+      0,
+      0.3,
+      0
+    ]
+  },
+  "lighting": {
+    "preset": "studio",
+    "intensity": 1,
+    "rotation": 0
+  },
+  "environment": {
+    "kind": "studio",
+    "intensity": 1,
+    "background": "color",
+    "color": "#15151a",
+    "blur": 0.4
+  },
+  "post": {
+    "effects": [
+      {
+        "kind": "bloom",
+        "strength": 0.4,
+        "radius": 0.5,
+        "threshold": 0.8
+      },
+      {
+        "kind": "vignette",
+        "amount": 0.35,
+        "softness": 0.6
+      }
+    ]
+  },
+  "timeline": {
+    "duration": 4,
+    "fps": 30,
+    "loop": true,
+    "tracks": [
+      {
+        "target": "instance:torus.rotation",
+        "keys": [
+          {
+            "t": 0,
+            "value": [
+              0,
+              0,
+              0
+            ],
+            "ease": "linear"
+          },
+          {
+            "t": 4,
+            "value": [
+              0,
+              360,
+              0
+            ],
+            "ease": "linear"
+          }
+        ]
+      },
+      {
+        "target": "instance:sphere.rotation",
+        "keys": [
+          {
+            "t": 0,
+            "value": [
+              0,
+              0,
+              0
+            ],
+            "ease": "linear"
+          },
+          {
+            "t": 4,
+            "value": [
+              0,
+              360,
+              0
+            ],
+            "ease": "linear"
+          }
+        ]
+      },
+      {
+        "target": "instance:bracket.rotation",
+        "keys": [
+          {
+            "t": 0,
+            "value": [
+              0,
+              0,
+              0
+            ],
+            "ease": "linear"
+          },
+          {
+            "t": 4,
+            "value": [
+              0,
+              360,
+              0
+            ],
+            "ease": "linear"
+          }
+        ]
+      }
+    ]
+  }
+}

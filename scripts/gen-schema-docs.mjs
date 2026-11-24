@@ -91,10 +91,11 @@ function table(title, schema, lines, ctx) {
   lines.push('')
 }
 
-export function renderObjectSchemaDoc(jsonSchema) {
+export function renderObjectSchemaDoc(jsonSchema, opts = {}) {
+  const { heading = 'Object file schema', rootTitle = 'ObjectFile (`*.object.json`)' } = opts
   refNames = new Map()
   const lines = [
-    '# Object file schema',
+    `# ${heading}`,
     '',
     'Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.',
     '',
@@ -102,7 +103,7 @@ export function renderObjectSchemaDoc(jsonSchema) {
   const ctx = { defs: jsonSchema.$defs ?? {}, pending: [] }
   // Breadth-first so the output order is stable: the root table, then each nested table in the
   // order its parent lists the field.
-  const queue = [['ObjectFile (`*.object.json`)', jsonSchema]]
+  const queue = [[rootTitle, jsonSchema]]
   const seen = new Set()
   while (queue.length) {
     const [title, schema] = queue.shift()
@@ -111,7 +112,7 @@ export function renderObjectSchemaDoc(jsonSchema) {
     // Collect first: it registers `$ref` names that the type column below refers to.
     ctx.pending = []
     for (const [name, prop] of Object.entries(schema.properties ?? {})) {
-      const base = title.startsWith('ObjectFile') ? name : `${title.replace(/ \(.*$/, '')}.${name}`
+      const base = title === rootTitle ? name : `${title.replace(/ \(.*$/, '')}.${name}`
       collect(base, prop, ctx)
     }
     queue.push(...ctx.pending)
@@ -185,6 +186,58 @@ export function renderPresetsDoc(presetParams, presetLabels, builtinTextures) {
   return lines.join('\n').replace(/\n+$/, '') + '\n'
 }
 
+export function renderLightingAndVideoDoc(lighting, video) {
+  const lines = [
+    '# Lighting and video presets',
+    '',
+    HEADER_NOTE,
+    '',
+    '## Lighting presets',
+    '',
+    'Use the id in `lighting.preset`. Intensities are for physically based lights and are multiplied by `lighting.intensity`.',
+    '',
+    '| id | Label | Lights |',
+    '| --- | --- | --- |',
+  ]
+  for (const [id, p] of Object.entries(lighting)) {
+    const lights = p.lights.length
+      ? p.lights.map((l) => `${l.type} ${l.intensity}${l.position ? ` at [${l.position.join(', ')}]` : ''}${l.angle ? ` angle ${l.angle}` : ''}${l.castShadow ? ' shadow' : ''}`).join('; ')
+      : 'no lights'
+    lines.push(`| \`${id}\` | ${cell(p.label)} | ${cell(lights)} |`)
+  }
+  lines.push(
+    '',
+    '## Video presets',
+    '',
+    'Use the id with `npx zee-tool render <scene-id|path> --preset <id>`. Output goes to `zee/renders/<sceneId>-<presetId>.<container>`. Bitrate is in megabits per second.',
+    '',
+    '| id | Label | Group | Size | FPS | Container | Codec | Bitrate | Max colors |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  )
+  for (const p of video) {
+    lines.push(
+      `| \`${p.id}\` | ${cell(p.label)} | ${p.group} | ${p.width}x${p.height} | ${p.fps} | ${p.container} | ${p.codec ?? ''} | ${p.bitrateMbps ?? ''} | ${p.maxColors ?? ''} |`,
+    )
+  }
+  return lines.join('\n') + '\n'
+}
+
+export function renderSceneSchemaDoc(jsonSchema, trackPattern, eases) {
+  const base = renderObjectSchemaDoc(jsonSchema, { heading: 'Scene file schema', rootTitle: 'SceneFile (`*.scene.json`)' })
+  return (
+    base +
+    [
+      '',
+      '## Track targets and eases',
+      '',
+      `A track \`target\` must match \`${trackPattern.source}\`. Targets ending in \`.position\`, \`.rotation\`, \`.scale\` or \`.target\` take \`[x, y, z]\` values; all others take a number.`,
+      '',
+      `Eases: ${eases.map((e) => `\`${e}\``).join(', ')}.`,
+      '',
+    ].join('\n')
+  )
+}
+
 /**
  * Every generated reference file as `{ out, render }`, `out` relative to the repo root.
  * To add one (for example `skills/zee-shader/references/presets.md`), push another job here.
@@ -208,6 +261,15 @@ export function buildDocJobs(api) {
     {
       out: 'skills/zee-shader/references/presets.md',
       render: () => renderPresetsDoc(api.PRESET_PARAMS, api.PRESET_LABELS, api.BUILTIN_TEXTURES),
+    },
+    {
+      out: 'skills/zee-scene/references/scene-schema.md',
+      render: () =>
+        renderSceneSchemaDoc(z.toJSONSchema(api.sceneFileSchema), api.TRACK_TARGET_PATTERN, api.EASES),
+    },
+    {
+      out: 'skills/zee-scene/references/lighting-and-video.md',
+      render: () => renderLightingAndVideoDoc(api.LIGHTING_PRESETS, api.VIDEO_PRESETS),
     },
   ]
 }

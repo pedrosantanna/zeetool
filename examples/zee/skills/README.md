@@ -1,5 +1,25 @@
 # Skills
 
-`zee-tool init` copies Zee Tool skills into this folder. They are plain Markdown files you can edit to fit your project.
+Skills teach an AI agent how to work with Zee Tool. Each skill is a folder with a `SKILL.md` file (Agent Skills format): YAML frontmatter with `name` and `description`, followed by Markdown instructions. Skills use only files and the `zee-tool` CLI, so any agent that reads Markdown skills and runs shell commands can use them.
 
-Claude Code loads them when this folder is symlinked or copied into `.claude/skills/` (project level). For other agents, see your agent's documentation for the skills folder it reads.
+## Available
+
+| Skill | Purpose |
+| --- | --- |
+| `zee-object` | Create or edit `*.object.json` files and their GLB meshes. |
+| `zee-mesh` | Build procedural meshes from primitives, boolean operations, transforms and extrusions. |
+| `zee-shader` | Give objects a look with shader presets or custom TSL modules (`materials`). |
+| `zee-render` | Render an object to PNG, WebP or JPG with a named preset (`zee-tool render`). |
+| `zee-scene` | Compose scenes of object instances with camera, lighting, post effects and keyframed animation; render stills and videos. |
+
+Planned skills (see section 8 of `docs/superpowers/specs/2026-11-24-zee-tool-design.md`): `zee-rig`, `zee-animate`, `zee-export`, `zee-character`, `zee-ui`.
+
+## Installing into a workspace
+
+`npx zee-tool init` copies the skills into `zee/skills/` of the user's project. Claude Code loads them when that folder is symlinked or copied into `.claude/skills/`. For other agents, see your agent's documentation for the skills folder it reads.
+
+## Maintaining
+
+- Edit skills here, in `skills/`. `packages/cli/template/skills/` is a copy refreshed by `pnpm --filter zee-tool build`.
+- `references/object-schema.md` (zee-object), `references/mesh-ops.md` (zee-mesh), `references/render-presets.md` (zee-render), `references/scene-schema.md` and `references/lighting-and-video.md` (zee-scene) and `references/presets.md` (zee-shader) are generated: run `pnpm docs:schema` after any change to those schemas or presets. To add a generated file, add a `{ out, render }` job to `buildDocJobs` in `scripts/gen-schema-docs.mjs` and a line to `packages/engine/test/schema-docs.test.ts`.
+- `examples/zee/skills/zee-*` must stay a copy of `skills/zee-*` (`packages/cli/test/template-skills.test.ts` checks it): `for d in skills/zee-*; do rm -rf examples/zee/skills/$(basename $d); cp -R $d examples/zee/skills/; done`.
