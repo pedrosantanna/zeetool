@@ -19,11 +19,6 @@
   --color-axis-x: #f26b6b;
   --color-axis-y: #7bd88f;
   --color-axis-z: #6ba8ff;
-  /* shader graph port types (node view) */
-  --color-port-float: #a3a3a3;
-  --color-port-vec2: #7bd88f;
-  --color-port-vec3: #8f9bff;
-  --color-port-color: #f2c94c;
 
   --radius-xs: 2px;
   --radius-sm: 4px;
@@ -35,6 +30,12 @@
 
 :root {
   color-scheme: dark;
+  /* Shader graph port types (node view). Plain variables, not @theme: they are read from inline
+     styles only, and Tailwind drops theme variables no utility uses. */
+  --color-port-float: #a3a3a3;
+  --color-port-vec2: #7bd88f;
+  --color-port-vec3: #8f9bff;
+  --color-port-color: #f2c94c;
 }
 
 html,

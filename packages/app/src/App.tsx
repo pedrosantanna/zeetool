@@ -169,6 +169,8 @@ function Shell() {
   const liveMaterialRequest = useRef(new Map<string, number>())
   const history = useRef<History | null>(null)
   history.current ??= new History({ read: fetchText, write: saveText })
+  /** Element over the viewport area that the Material section's node view is portaled into. */
+  const [nodeViewHost, setNodeViewHost] = useState<HTMLDivElement | null>(null)
   const [renderOpen, setRenderOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const renderOpenRef = useRef(false)
@@ -484,11 +486,11 @@ function Shell() {
   )
 
   const commitMaterials = useCallback(
-    (path: string, materials: MaterialSpec[], base?: ObjectFile) => {
+    (path: string, materials: MaterialSpec[], base?: ObjectFile, label = 'Material') => {
       const tab = stateRef.current.tabs.find((t) => t.path === path)
       const current = base ?? (tab?.kind === 'object' && tab.object.status === 'ready' ? tab.object.file : null)
       if (!current) return
-      commitObject(path, { ...current, materials }, 'Material')
+      commitObject(path, { ...current, materials }, label)
     },
     [commitObject],
   )
@@ -690,9 +692,11 @@ function Shell() {
             moduleParams={materialState?.moduleParams ?? null}
             warnings={materialState?.report.warnings ?? []}
             error={materialState?.report.error ?? null}
+            errorNodeId={materialState?.report.errorNodeId ?? null}
+            nodeViewHost={nodeViewHost}
             externalChange={externalChange[path] ?? 0}
             onChange={(m) => applyMaterialsLive(path, m)}
-            onCommit={(m) => commitMaterials(path, m)}
+            onCommit={(m, label) => commitMaterials(path, m, undefined, label)}
             onReload={(pending) => void reloadMaterials(path, pending)}
             onGestureChange={(on) => (on ? gestures.current.add(path) : gestures.current.delete(path))}
           />
@@ -775,6 +779,7 @@ function Shell() {
             onCommit={scene.commit}
           />
         )}
+        <div ref={setNodeViewHost} className="contents" />
       </main>
       <Drawer
         header={

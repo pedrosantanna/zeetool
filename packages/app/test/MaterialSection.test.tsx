@@ -9,7 +9,7 @@ const TOON: MaterialSpec[] = [{ id: 'main', preset: 'toon', params: {} }]
 
 function setup(overrides: Partial<MaterialSectionProps> = {}) {
   const onChange = vi.fn<(m: MaterialSpec[]) => void>()
-  const onCommit = vi.fn<(m: MaterialSpec[]) => void>()
+  const onCommit = vi.fn<(m: MaterialSpec[], label?: string) => void>()
   const onReload = vi.fn<(m: MaterialSpec[]) => void>()
   const props: MaterialSectionProps = {
     value: [],
@@ -188,5 +188,87 @@ describe('MaterialSection', () => {
     })
     await user.click(preset('pbr'))
     expect(onCommit).toHaveBeenLastCalledWith([{ id: 'main', preset: 'pbr', params: {} }])
+  })
+
+  describe('Advanced (node view)', () => {
+    const GRAPH_MATERIAL: MaterialSpec[] = [
+      {
+        id: 'main',
+        graph: {
+          nodes: [
+            { id: 'tint', type: 'color', params: { color: '#ff0000' }, position: [0, 0] },
+            { id: 'output', type: 'output', params: {}, position: [300, 0] },
+          ],
+          edges: [{ from: 'tint.color', to: 'output.color' }],
+          output: 'output',
+        },
+      },
+    ]
+
+    it('is offered for presets and graphs, not for Source or a shader module', () => {
+      const { rerender, props } = setup()
+      expect(screen.queryByTestId('material-advanced')).toBeNull()
+      rerender(<MaterialSection {...props} value={[{ id: 'main', module: './s.tsl.js', params: {} }]} moduleParams={[]} />)
+      expect(screen.queryByTestId('material-advanced')).toBeNull()
+      rerender(<MaterialSection {...props} value={TOON} />)
+      expect(screen.getByTestId('material-advanced').textContent).toBe('Convert to graph')
+      rerender(<MaterialSection {...props} value={GRAPH_MATERIAL} />)
+      expect(screen.getByTestId('material-advanced').textContent).toBe('Edit graph')
+    })
+
+    it('Convert to graph commits an equivalent graph once, labeled, and opens the node view', async () => {
+      const user = userEvent.setup()
+      const { onCommit, rerender, props } = setup({ value: [{ id: 'main', preset: 'toon', params: { color: '#123456' } }] })
+      await user.click(screen.getByTestId('material-advanced'))
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      const [next, label] = onCommit.mock.lastCall!
+      expect(label).toBe('Convert to graph')
+      expect(next).toEqual([
+        {
+          id: 'main',
+          graph: {
+            nodes: [
+              { id: 'base-color', type: 'color', params: { color: '#123456' }, position: [0, 0] },
+              { id: 'output', type: 'output', params: {}, position: [320, 0] },
+            ],
+            edges: [{ from: 'base-color.color', to: 'output.color' }],
+            output: 'output',
+          },
+        },
+      ])
+      rerender(<MaterialSection {...props} value={next} />)
+      expect(screen.getByTestId('node-view')).toBeTruthy()
+      expect(screen.getByTestId('node-base-color')).toBeTruthy()
+    })
+
+    it('Edit graph opens the node view; edits preview live and commit with Graph labels', async () => {
+      const user = userEvent.setup()
+      const { onChange, onCommit } = setup({ value: GRAPH_MATERIAL })
+      expect(screen.queryByTestId('node-view')).toBeNull()
+      await user.click(screen.getByTestId('material-advanced'))
+      await user.click(screen.getByTestId('palette-noise'))
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      const [next, label] = onCommit.mock.lastCall!
+      expect(label).toBe('Graph: Add node')
+      const spec = next[0]!
+      expect('graph' in spec && spec.graph.nodes.map((n) => n.id)).toEqual(['tint', 'output', 'noise-1'])
+    })
+
+    it('the close button closes the node view', async () => {
+      const user = userEvent.setup()
+      setup({ value: GRAPH_MATERIAL })
+      await user.click(screen.getByTestId('material-advanced'))
+      await user.click(screen.getByTestId('node-view-close'))
+      expect(screen.queryByTestId('node-view')).toBeNull()
+    })
+
+    it('the report error and errorNodeId mark the offending node', async () => {
+      const user = userEvent.setup()
+      setup({ value: GRAPH_MATERIAL, error: 'Graph failed: cycle through nodes tint → tint', errorNodeId: 'tint' })
+      await user.click(screen.getByTestId('material-advanced'))
+      expect(screen.getByTestId('node-tint').dataset.error).toBe('true')
+      expect(screen.getByTestId('node-error-tint').textContent).toBe('cycle through nodes tint → tint')
+    })
   })
 })

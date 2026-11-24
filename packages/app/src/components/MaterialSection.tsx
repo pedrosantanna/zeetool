@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
 import {
@@ -12,6 +14,8 @@ import {
   type ParamValue,
   type ShaderPreset,
 } from '@zee-tool/engine'
+import { graphFromPreset } from '../nodes/convert'
+import { NodeView } from '../nodes/NodeView'
 import { useGesture } from '../state/gesture'
 import { ParamField } from './ParamField'
 
@@ -23,12 +27,19 @@ export interface MaterialSectionProps {
   /** From the Stage's last MaterialReport for this object. */
   warnings: string[]
   error: string | null
+  /** Node the report's error points at, for graph materials (`MaterialReport.errorNodeId`). */
+  errorNodeId?: string | null
+  /** Element the node view is portaled into (an overlay over the viewport area); document.body when unset. */
+  nodeViewHost?: HTMLElement | null
   /** Counter the app bumps on every `object-changed` event for this object's path. */
   externalChange: number
   /** Every live change during a param gesture (wired to `stage.applyMaterials`). */
   onChange(next: MaterialSpec[]): void
-  /** Once per gesture or preset pick, when the value changed (wired to the save + history helper). */
-  onCommit(next: MaterialSpec[]): void
+  /**
+   * Once per gesture or preset pick, when the value changed (wired to the save + history helper).
+   * `label` names the history entry for node-view edits (`Graph: …`, `Convert to graph`).
+   */
+  onCommit(next: MaterialSpec[], label?: string): void
   /** Instead of `onCommit` when the file changed on disk during the gesture. */
   onReload(pending: MaterialSpec[]): void
   onGestureChange?(active: boolean): void
@@ -97,11 +108,14 @@ const TOGGLE_CLASS =
  */
 export function MaterialSection(props: MaterialSectionProps) {
   const { value, moduleParams, warnings, error } = props
+  const [nodeViewOpen, setNodeViewOpen] = useState(false)
+  /** History label of the gesture being ended by the node view. */
+  const commitLabel = useRef<string | undefined>(undefined)
   const gesture = useGesture<MaterialSpec[]>({
     value,
     externalChange: props.externalChange,
     onChange: (m) => props.onChange(m),
-    onCommit: (m) => props.onCommit(m),
+    onCommit: (m) => (commitLabel.current ? props.onCommit(m, commitLabel.current) : props.onCommit(m)),
     onReload: (m) => props.onReload(m),
     onGestureChange: (on) => props.onGestureChange?.(on),
     equals: sameMaterials,
@@ -130,6 +144,51 @@ export function MaterialSection(props: MaterialSectionProps) {
     if (!first) return
     gesture.update([withParam(first, def, v), ...base.slice(1)])
   }
+
+  // Preset → an equivalent graph, in one commit, then straight into the node view.
+  const convertToGraph = () => {
+    const base = gesture.current()
+    const first = base[0]
+    if (!first || isModuleMaterial(first) || isGraphMaterial(first)) return
+    gesture.end('commit')
+    props.onCommit([{ id: first.id, graph: graphFromPreset(first) }, ...base.slice(1)], 'Convert to graph')
+    setNodeViewOpen(true)
+  }
+
+  const graphOf = (materials: MaterialSpec[]) => {
+    const first = materials[0]
+    return first && isGraphMaterial(first) ? first.graph : null
+  }
+
+  const nodeView =
+    nodeViewOpen && spec && isGraphMaterial(spec)
+      ? createPortal(
+          <NodeView
+            materialId={spec.id}
+            graph={spec.graph}
+            current={() => graphOf(gesture.current()) ?? spec.graph}
+            onLive={(graph) => {
+              const base = gesture.current()
+              const first = base[0]
+              if (!first || !isGraphMaterial(first)) return
+              gesture.update([{ ...first, graph }, ...base.slice(1)])
+            }}
+            onEnd={(m, label) => {
+              commitLabel.current = label
+              try {
+                gesture.end(m)
+              } finally {
+                commitLabel.current = undefined
+              }
+            }}
+            error={error}
+            errorNodeId={props.errorNodeId ?? null}
+            warnings={warnings}
+            onClose={() => setNodeViewOpen(false)}
+          />,
+          props.nodeViewHost ?? document.body,
+        )
+      : null
 
   const options = mode === 'custom' ? [...PRESET_OPTIONS, { mode: 'custom' as Mode, label: 'Custom' }] : PRESET_OPTIONS
 
@@ -160,6 +219,11 @@ export function MaterialSection(props: MaterialSectionProps) {
       {spec && isModuleMaterial(spec) && moduleParams?.length === 0 && (
         <p className="text-muted">This shader module has no parameters.</p>
       )}
+      {spec && isGraphMaterial(spec) && (
+        <p className="text-muted">
+          Node graph · {spec.graph.nodes.length} {spec.graph.nodes.length === 1 ? 'node' : 'nodes'}
+        </p>
+      )}
 
       {defs.length > 0 && (
         <div className="flex flex-col gap-1.5">
@@ -176,6 +240,21 @@ export function MaterialSection(props: MaterialSectionProps) {
         </div>
       )}
 
+      {spec && !isModuleMaterial(spec) && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted">Advanced</span>
+          <button
+            type="button"
+            data-testid="material-advanced"
+            aria-expanded={(nodeViewOpen && isGraphMaterial(spec)) || undefined}
+            title={isGraphMaterial(spec) ? 'Open the node view' : 'Replace this preset with an equivalent node graph and open it'}
+            onClick={() => (isGraphMaterial(spec) ? setNodeViewOpen(true) : convertToGraph())}
+            className="h-6 rounded-sm bg-panel-raised px-2 text-foreground outline-none hover:bg-border focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-accent aria-expanded:text-accent-foreground"
+          >
+            {isGraphMaterial(spec) ? 'Edit graph' : 'Convert to graph'}
+          </button>
+        </div>
+      )}
       {error && (
         <p role="alert" data-testid="material-error" className="text-danger break-words">
           {error}
@@ -190,6 +269,7 @@ export function MaterialSection(props: MaterialSectionProps) {
           ))}
         </ul>
       )}
+      {nodeView}
     </div>
   )
 }
