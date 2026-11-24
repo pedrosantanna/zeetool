@@ -11,34 +11,60 @@ import {
   PerspectiveCamera,
   Scene,
   Sphere,
+  Texture,
   Vector3,
 } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { MaterialSpec } from '../schema/material.js'
 import type { ObjectFile } from '../schema/object.js'
+import type { MaterialReport } from '../shaders/createMaterial.js'
+import type { ParamDef } from '../shaders/params.js'
+import { ZEE_HTTP_PREFIX } from '../workspace/protocol.js'
 import { CAMERA_PRESETS, type CameraPreset, type Projection } from './cameraPresets.js'
 import { type Backend, createRenderer } from './createRenderer.js'
 import { FrameStats } from './FrameStats.js'
 import { loadMesh } from './loadMesh.js'
+import { MaterialBinder } from './materialBinding.js'
 
 export interface StageOptions {
   canvas: HTMLCanvasElement
   /** default 0x1e1e1e */
   background?: number
+  /** Absolute URL that `builtin:` texture refs resolve against, ending with `/`. Default: the app's `/__zee/builtin/` route. */
+  builtinBaseUrl?: string
 }
 
 const FOV = 45
 const FRAME_MARGIN = 1.2
 const WORLD_UP = new Vector3(0, 1, 0)
 
+/** Disposes geometries, materials and the textures those materials reference (GLB maps). */
 function disposeObject(root: Object3D): void {
   root.traverse((node) => {
     if (node instanceof Mesh) {
       node.geometry.dispose()
       const materials = Array.isArray(node.material) ? node.material : [node.material]
-      for (const m of materials) m.dispose()
+      for (const m of materials) {
+        for (const value of Object.values(m)) if (value instanceof Texture) value.dispose()
+        m.dispose()
+      }
     }
   })
+}
+
+function defaultBuiltinBaseUrl(): string {
+  return new URL(`${ZEE_HTTP_PREFIX}/builtin/`, globalThis.location?.href ?? 'http://localhost/').href
+}
+
+/** Procedural build warnings `loadMesh` stored on the object (e.g. `procedural mesh is empty`). */
+function meshWarnings(root: Object3D): string[] {
+  const out: string[] = []
+  root.traverse((node) => {
+    const w: unknown = node.userData.zeeWarnings
+    if (Array.isArray(w)) for (const x of w) if (typeof x === 'string') out.push(x)
+  })
+  return out
 }
 
 /** One viewport: renderer, scene, cameras, orbit controls, and the currently shown object. */
@@ -54,6 +80,7 @@ export class Stage {
   private readonly controls: OrbitControls
   private readonly helpers: Object3D[] = []
   private object: Object3D | null = null
+  private readonly materials: MaterialBinder
   private loadToken = 0
   private width: number
   private height: number
@@ -69,6 +96,7 @@ export class Stage {
   private constructor(opts: StageOptions, renderer: WebGPURenderer, backend: Backend) {
     this.renderer = renderer
     this.backend = backend
+    this.materials = new MaterialBinder({ builtinBaseUrl: opts.builtinBaseUrl ?? defaultBuiltinBaseUrl() })
     const { canvas } = opts
     this.width = Math.max(1, canvas.clientWidth || canvas.width)
     this.height = Math.max(1, canvas.clientHeight || canvas.height)
@@ -103,21 +131,44 @@ export class Stage {
     this.controls.update()
   }
 
-  async setObject(file: ObjectFile, baseUrl: string): Promise<void> {
+  /**
+   * Loads the mesh, applies the transform and the materials. Rejects with `MeshLoadError` when the mesh
+   * cannot load; material problems never reject, they come back in the report.
+   */
+  async setObject(file: ObjectFile, baseUrl: string): Promise<MaterialReport> {
     const token = ++this.loadToken
     const next = await loadMesh(file.mesh, baseUrl)
     if (token !== this.loadToken) {
       disposeObject(next)
-      return
+      return { warnings: [], error: null }
     }
     if (this.object) {
+      this.materials.detach()
       this.scene.remove(this.object)
       disposeObject(this.object)
     }
     this.object = next
+    this.materials.attach(next, baseUrl)
     this.scene.add(next)
     this.applyTransform(file.transform)
     this.frameObject()
+    const report = await this.applyMaterials(file.materials)
+    return { warnings: [...meshWarnings(next), ...report.warnings], error: report.error }
+  }
+
+  /**
+   * `[]` restores the mesh's own materials; otherwise `materials[0]` goes on every mesh. The same
+   * material key updates uniforms in place (cheap enough for slider drags); a new key builds, swaps and
+   * disposes the old one. A later call supersedes an unfinished earlier one. Bump `moduleVersion` when
+   * a custom module file changed so it is imported again; omitted, the last version passed is kept.
+   */
+  applyMaterials(materials: MaterialSpec[], opts?: { moduleVersion?: number }): Promise<MaterialReport> {
+    return this.materials.apply(materials, opts)
+  }
+
+  /** Validated `params` of the active custom module material; null for presets, errors or none. */
+  currentModuleParams(): ParamDef[] | null {
+    return this.materials.currentModuleParams()
   }
 
   applyTransform(t: ObjectFile['transform']): void {
@@ -189,6 +240,7 @@ export class Stage {
     this.stop()
     this.loadToken++
     this.controls.dispose()
+    this.materials.dispose()
     if (this.object) {
       this.scene.remove(this.object)
       disposeObject(this.object)
