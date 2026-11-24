@@ -15,7 +15,11 @@
       "types": "./dist/mesh/index.d.ts",
       "import": "./dist/mesh/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./rig": {
+      "types": "./dist/rig/index.d.ts",
+      "import": "./dist/rig/index.js"
+    }
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
