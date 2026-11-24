@@ -7,8 +7,8 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "predev": "pnpm --filter @zee-tool/app build:node",
-    "dev": "pnpm --filter zee-tool exec zee-tool dev --workspace ./examples/workspace",
+    "predev": "pnpm --filter @zee-tool/app build:node && pnpm --filter zee-tool build",
+    "dev": "node packages/cli/bin/zee-tool.mjs dev --workspace ./examples/zee",
     "test": "vitest run",
     "test:e2e": "pnpm --filter @zee-tool/app test:e2e",
     "build": "pnpm -r build",

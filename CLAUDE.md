@@ -18,7 +18,7 @@ pnpm test                                 # vitest run, all packages
 pnpm --filter @zee-tool/engine test -- <file>   # single engine test file
 pnpm test:e2e                             # Playwright, packages/app
 pnpm build                                # engine, cli (tsc), app (vite)
-pnpm dev                                  # app on http://localhost:3002; needs examples/workspace, created in a later task
+pnpm dev                                  # app on http://localhost:3002; needs examples/zee
 npx zee-tool init [--eject]               # planned: create zee/ workspace in a user repo
 npx zee-tool dev | render | export | validate | eject   # planned
 ```

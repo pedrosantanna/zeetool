@@ -14,7 +14,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "bin"
+    "bin",
+    "template"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
