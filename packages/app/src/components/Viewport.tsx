@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Tooltip } from '@base-ui/react/tooltip'
 import {
-  CAMERA_PRESETS,
   MeshLoadError,
   Stage,
   type CameraPreset,
@@ -15,20 +13,14 @@ import { objectBaseUrl } from '../workspace/client'
 import { fileStateOf, type ObjectState, type ObjectTab, type OpenTab } from '../state/tabs'
 import { SceneViewport } from '../scene/SceneViewport'
 import type { GizmoMode } from '../scene/useSceneTab'
-import type { Connection } from './Inventory'
-import { StatusBadge } from './StatusBadge'
+import type { Connection } from './Library'
+import { CanvasControls } from './CanvasControls'
+import type { ViewportQuality } from '../state/layout'
 
-/** `1`–`7` map to the presets in this order. */
-export const CAMERA_PRESET_ORDER = Object.keys(CAMERA_PRESETS) as CameraPreset[]
-const PRESET_LABEL: Record<CameraPreset, string> = {
-  front: 'Front',
-  back: 'Back',
-  left: 'Left',
-  right: 'Right',
-  top: 'Top',
-  bottom: 'Bottom',
-  iso: 'Iso',
-}
+export { CAMERA_PRESET_ORDER } from './ViewMenu'
+
+/** Viewport resolution scale per quality (draft renders at half resolution, upscaled by the canvas). */
+export const QUALITY_SCALE: Record<ViewportQuality, number> = { high: 1, draft: 0.5 }
 
 /** How long an inactive tab keeps its Stage (stopped) before releasing GPU resources. */
 export const INACTIVE_DISPOSE_MS = 60_000
@@ -60,6 +52,12 @@ export interface ViewportProps {
   onSceneReport(path: string, report: SceneReport): void
   /** The active scene tab's selection and gizmo mode. */
   scene: { selected: string | null; gizmoMode: GizmoMode; onGizmoMode(mode: GizmoMode): void }
+  /** Editor grid and viewport quality (layout preferences). */
+  grid: boolean
+  quality: ViewportQuality
+  onQuality(q: ViewportQuality): void
+  /** False while a dialog owns the keyboard. */
+  keyboard: boolean
 }
 
 export function Viewport(props: ViewportProps) {
@@ -85,8 +83,11 @@ export function Viewport(props: ViewportProps) {
   const active = tabs.find((t) => t.path === activePath) ?? null
   const activeStage = active ? (stages[active.path] ?? null) : null
 
+  const scale = QUALITY_SCALE[props.quality]
+  const activeFile = active ? fileStateOf(active) : null
+
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
+    <div data-testid="viewport" className="absolute inset-0 overflow-hidden">
       {tabs.map((tab) =>
         tab.kind === 'scene' ? (
           <SceneViewport
@@ -94,11 +95,11 @@ export function Viewport(props: ViewportProps) {
             tab={tab}
             active={tab.path === activePath}
             objectEventCount={props.objectEventCount}
+            modelEventCount={props.modelEventCount ?? 0}
             register={register}
             onReport={sceneReport}
             selected={tab.path === activePath ? props.scene.selected : null}
-            gizmoMode={props.scene.gizmoMode}
-            onGizmoMode={props.scene.onGizmoMode}
+            renderScale={scale}
           />
         ) : (
           <TabViewport
@@ -109,20 +110,28 @@ export function Viewport(props: ViewportProps) {
             modelEventCount={props.modelEventCount ?? 0}
             register={register}
             report={report}
+            renderScale={scale}
           />
         ),
       )}
 
       {!active && <EmptyState connection={connection} />}
 
-      {active && fileStateOf(active).status !== 'error' && (
-        <CameraToolbar
-          disabled={!activeStage}
+      {active && activeFile && activeFile.status !== 'error' && (
+        <CanvasControls
+          stage={activeStage}
+          object={active.kind === 'object' && active.object.status === 'ready' ? active.object.file : null}
+          scene={active.kind === 'scene' && active.scene.status === 'ready' ? active.scene.file : null}
           projection={
             active.kind === 'scene' && active.scene.status === 'ready' ? active.scene.file.camera.projection : active.projection
           }
           onPreset={props.onCameraPreset}
           onToggleProjection={props.onToggleProjection}
+          grid={props.grid}
+          quality={props.quality}
+          onQuality={props.onQuality}
+          gizmo={active.kind === 'scene' && active.scene.status === 'ready' ? { mode: props.scene.gizmoMode, onMode: props.scene.onGizmoMode } : undefined}
+          keyboard={props.keyboard}
         />
       )}
     </div>
@@ -145,7 +154,7 @@ function EmptyState({ connection }: { connection: Connection }) {
   }
   return (
     <Centered>
-      <p className="text-muted">Select a scene or an object in the inventory to open it.</p>
+      <p className="text-fg-muted">Select a scene or an object in the library to open it.</p>
     </Centered>
   )
 }
@@ -155,6 +164,7 @@ function Centered({ children }: { children: ReactNode }) {
 }
 
 interface TabViewportProps {
+  renderScale: number
   tab: ObjectTab
   active: boolean
   workspaceEventCount: number
@@ -168,7 +178,7 @@ interface TabViewportProps {
  * Inactive: `stop()` at once, `dispose()` after 60 s (cleared if reactivated; a disposed tab gets a
  * new canvas and Stage when it becomes active again). Tabs whose file failed to parse get no canvas.
  */
-function TabViewport({ tab, active, workspaceEventCount, modelEventCount, register, report }: TabViewportProps) {
+function TabViewport({ tab, active, workspaceEventCount, modelEventCount, register, report, renderScale }: TabViewportProps) {
   const { path, object, projection } = tab
   const hostRef = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
@@ -179,6 +189,8 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
   const hasCanvas = object.status !== 'error' && !released
   /** Bumped per setObject call and when the Stage goes away, so stale load results are ignored. */
   const request = useRef(0)
+  const scaleRef = useRef(renderScale)
+  scaleRef.current = renderScale
 
   // Stage lifetime: a new canvas per Stage, so StrictMode's double mount and dispose → recreate never
   // share a GPU context between two renderers.
@@ -200,8 +212,9 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
           return
         }
         created = s
-        s.resize(host.clientWidth, host.clientHeight)
-        observer = new ResizeObserver(() => s.resize(host.clientWidth, host.clientHeight))
+        const fit = () => s.resize(host.clientWidth * scaleRef.current, host.clientHeight * scaleRef.current)
+        fit()
+        observer = new ResizeObserver(fit)
         observer.observe(host)
         setStage(s)
         register(path, s)
@@ -247,13 +260,18 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
     stage?.setProjection(projection)
   }, [stage, projection])
 
+  useEffect(() => {
+    const host = hostRef.current
+    if (stage && host) stage.resize(host.clientWidth * renderScale, host.clientHeight * renderScale)
+  }, [stage, renderScale])
+
   // Object → stage. Same mesh as last loaded: re-apply the transform, and the materials when they
   // changed; a rig, deformer or animation change goes through `setObject` again (the Stage keeps the
   // mesh and does not re-frame). A missing GLB retries on the next WorkspaceEvent (any type), so the placeholder goes away
   // once the file appears. With a shader module, every WorkspaceEvent re-applies the materials with
   // `moduleVersion = workspaceEventCount`, so edits to the module hot-reload. A code-modeled mesh (`*.model.js`)
-  // folds `modelEventCount` into its mesh key and into the base URL's `v` query: a changed module gives the
-  // Stage a new base URL, so it rebuilds the mesh instead of keeping it (loadMesh forwards `v` to the module).
+  // folds `modelEventCount` into its mesh key and passes it to `setObject` as `modelVersion`: the Stage rebuilds
+  // a model mesh loaded at another version instead of keeping it.
   const loaded = useRef<{ stage: Stage; meshKey: string; rigKey: string; materialsKey: string; moduleVersion: number } | null>(null)
   /** Id of the object last loaded into this tab's Stage; a load of the same id keeps the camera. */
   const loadedId = useRef<{ stage: Stage; id: string } | null>(null)
@@ -269,7 +287,7 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
   useEffect(() => {
     if (!stage || !file) return
     const meshKey = JSON.stringify([file.mesh, modelVersion])
-    const baseUrl = modelVersion >= 0 ? `${objectBaseUrl(path)}?v=${modelVersion}` : objectBaseUrl(path)
+    const baseUrl = objectBaseUrl(path)
     const rigKey = JSON.stringify([file.rig, file.deformers, file.animations, file.activeAnimation])
     const materialsKey = JSON.stringify(file.materials)
     const current = loaded.current
@@ -295,7 +313,10 @@ function TabViewport({ tab, active, workspaceEventCount, modelEventCount, regist
     materialRequest.current++
     setLoadError(null)
     stage
-      .setObject(file, baseUrl, setObjectOptions(loadedId.current?.stage === stage ? loadedId.current.id : null, file.id))
+      .setObject(file, baseUrl, {
+        ...setObjectOptions(loadedId.current?.stage === stage ? loadedId.current.id : null, file.id),
+        ...(modelVersion >= 0 ? { modelVersion } : {}),
+      })
       .then((r) => {
         if (id !== request.current) return
         loadedId.current = { stage, id: file.id }
@@ -368,7 +389,6 @@ function TabOverlay(props: {
           <ErrorText testId="mesh-error" title="Cannot load mesh">{loadError}</ErrorText>
         </Centered>
       )}
-      {stage && <StatusBadge source={stage} />}
     </>
   )
 }
@@ -384,69 +404,5 @@ function ErrorText({ testId, title, children }: { testId: string; title: string;
         {children}
       </p>
     </div>
-  )
-}
-
-interface CameraToolbarProps {
-  disabled: boolean
-  projection: Projection
-  onPreset(p: CameraPreset): void
-  onToggleProjection(): void
-}
-
-const TOOL_BUTTON =
-  'h-6 rounded-sm px-1.5 text-[11px] text-muted outline-none select-none hover:bg-panel-raised hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:bg-border disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-accent aria-pressed:text-accent-foreground'
-
-function CameraToolbar({ disabled, projection, onPreset, onToggleProjection }: CameraToolbarProps) {
-  return (
-    <Tooltip.Provider delay={500}>
-      <div
-        role="toolbar"
-        aria-label="Camera"
-        className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-md bg-panel/90 p-0.5 shadow-md ring-1 ring-border"
-      >
-        {CAMERA_PRESET_ORDER.map((preset, i) => (
-          <Tip key={preset} label={`${PRESET_LABEL[preset]} view`} shortcut={String(i + 1)}>
-            <Tooltip.Trigger
-              data-testid={`camera-preset-${preset}`}
-              disabled={disabled}
-              onClick={() => onPreset(preset)}
-              className={TOOL_BUTTON}
-            >
-              {PRESET_LABEL[preset]}
-            </Tooltip.Trigger>
-          </Tip>
-        ))}
-        <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
-        <Tip label="Toggle perspective / orthographic" shortcut="O">
-          <Tooltip.Trigger
-            data-testid="projection-toggle"
-            data-projection={projection}
-            aria-pressed={projection === 'orthographic'}
-            disabled={disabled}
-            onClick={onToggleProjection}
-            className={`${TOOL_BUTTON} w-20`}
-          >
-            {projection === 'perspective' ? 'Perspective' : 'Orthographic'}
-          </Tooltip.Trigger>
-        </Tip>
-      </div>
-    </Tooltip.Provider>
-  )
-}
-
-function Tip({ label, shortcut, children }: { label: string; shortcut: string; children: ReactNode }) {
-  return (
-    <Tooltip.Root>
-      {children}
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="bottom" sideOffset={6}>
-          <Tooltip.Popup className="flex items-center gap-2 rounded-sm bg-panel-raised px-2 py-1 text-[11px] text-foreground shadow-lg ring-1 ring-border">
-            {label}
-            <kbd className="font-mono text-muted">{shortcut}</kbd>
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
   )
 }

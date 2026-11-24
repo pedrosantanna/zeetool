@@ -3,6 +3,8 @@ import { Stage, type CameraPreset } from '@zee-tool/engine/stage'
 import {
   SCENE_FILE_SUFFIX,
   ZEE_HTTP_PREFIX,
+  applyExportMode,
+  exportModeFromQuery,
   getRenderPreset,
   getVideoPreset,
   isExportFormat,
@@ -102,12 +104,13 @@ async function renderOnce(canvas: HTMLCanvasElement, params: URLSearchParams): P
   const targetPath = params.get('render') ?? ''
   const presetId = params.get('preset') ?? ''
   const imagePreset = getRenderPreset(presetId)
-  const videoPreset = imagePreset ? undefined : getVideoPreset(presetId)
+  const basePreset = imagePreset ? undefined : getVideoPreset(presetId)
+  // Export modes (duration, orbit, fps, quality, proportion, transparent) apply to video and GIF presets.
+  const videoPreset = basePreset ? applyExportMode(basePreset, exportModeFromQuery((k) => params.get(k))) : undefined
   const preset = imagePreset ?? videoPreset
   if (!targetPath) throw new Error('Missing render target')
   if (!preset) throw new Error(`Unknown preset "${presetId}"`)
   const isScene = targetPath.endsWith(SCENE_FILE_SUFFIX)
-  if (videoPreset && !isScene) throw new Error('Video presets need a scene')
   const scale = LONGEST_SIDE / Math.max(preset.width, preset.height)
   const width = Math.round(preset.width * scale)
   const height = Math.round(preset.height * scale)
@@ -130,6 +133,9 @@ async function renderOnce(canvas: HTMLCanvasElement, params: URLSearchParams): P
       const file = await fetchObject(targetPath)
       const { error } = await stage.setObject(file, objectBaseUrl(targetPath))
       if (error) throw new Error(error)
+      // Objects: `time` poses the entry/idle motion (an image otherwise shows the settled pose).
+      const time = params.get('time')
+      if (time !== null && Number.isFinite(Number(time))) stage.setMotionTime(Number(time))
     }
     const camera = params.get('camera')
     if (camera) stage.setCameraPreset(camera as CameraPreset)

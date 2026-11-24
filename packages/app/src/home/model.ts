@@ -6,6 +6,28 @@ export interface HomeAsset {
   name: string | null
   kind: HomeKind
   error: string | null
+  /** Code-modeled object (`mesh.kind: 'model'`): listed under Illustrations. */
+  illustration?: boolean
+}
+
+/** Home's kind filter chips. Categories are exclusive: an illustration is not also listed under Objects. */
+export type HomeFilter = 'all' | 'scene' | 'object' | 'character' | 'illustration'
+
+export const HOME_FILTERS: { value: HomeFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'scene', label: 'Scenes' },
+  { value: 'object', label: 'Objects' },
+  { value: 'character', label: 'Characters' },
+  { value: 'illustration', label: 'Illustrations' },
+]
+
+export function categoryOf(a: HomeAsset): Exclude<HomeFilter, 'all'> {
+  if (a.kind === 'scene' || a.kind === 'character') return a.kind
+  return a.illustration ? 'illustration' : 'object'
+}
+
+export function filterByCategory(items: HomeAsset[], filter: HomeFilter): HomeAsset[] {
+  return filter === 'all' ? items : items.filter((a) => categoryOf(a) === filter)
 }
 
 export type HomeSort = 'name' | 'modified'

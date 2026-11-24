@@ -77,6 +77,7 @@ test('the render dialog renders, previews and saves presets at their exact size'
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('render-start')).toBeHidden()
   await setTransformField(page, 'position-y', 0.8)
+  await page.getByTestId('view-menu').click()
   await page.getByTestId('camera-preset-front').click()
   await blurInputs(page)
   await page.getByTestId('render-open').click()

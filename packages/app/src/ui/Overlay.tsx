@@ -54,14 +54,17 @@ export interface ShortcutSheetProps {
   groups: readonly { heading: string; items: readonly Shortcut[] }[]
   /** Trigger text (default "Shortcuts"). */
   label?: string
+  /** Controlled open state (the app opens it with `?`); omit for an uncontrolled sheet. */
+  open?: boolean
+  onOpenChange?(open: boolean): void
 }
 
 /** "Shortcuts ?" canvas pill that opens a popover listing every shortcut with its keys. */
-export function ShortcutSheet({ groups, label = 'Shortcuts' }: ShortcutSheetProps) {
+export function ShortcutSheet({ groups, label = 'Shortcuts', open, onOpenChange }: ShortcutSheetProps) {
   const container = usePortalContainer()
   return (
-    <Popover.Root>
-      <Popover.Trigger className="pointer-events-auto inline-flex h-9 items-center gap-2 rounded-control border border-line bg-card/95 pr-1.5 pl-3 text-label font-medium text-fg-muted shadow-pill backdrop-blur-md select-none zee-focus zee-transition hover:text-fg data-popup-open:text-fg">
+    <Popover.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
+      <Popover.Trigger data-testid="shortcut-sheet-trigger" className="pointer-events-auto inline-flex h-9 items-center gap-2 rounded-control border border-line bg-card/95 pr-1.5 pl-3 text-label font-medium text-fg-muted shadow-pill backdrop-blur-md select-none zee-focus zee-transition hover:text-fg data-popup-open:text-fg">
         {label}
         <Kbd keys="?" />
       </Popover.Trigger>

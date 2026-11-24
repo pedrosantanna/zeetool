@@ -15,6 +15,7 @@ export type MenuEntry =
       danger?: boolean
       /** Makes the item a checkbox item (View menu: Grid, Perspective). */
       checked?: boolean
+      testId?: string
     }
   | { separator: true }
   | { heading: string }
@@ -57,11 +58,11 @@ export function Menu({ trigger, items, side = 'bottom', align = 'start' }: MenuP
               )
               const cls = cx(ITEM_CLASS, item.danger && 'text-danger [&>svg]:text-danger data-highlighted:bg-danger-soft')
               return item.checked !== undefined ? (
-                <BaseMenu.CheckboxItem key={i} checked={item.checked} onCheckedChange={() => item.onSelect?.()} disabled={item.disabled} className={cls}>
+                <BaseMenu.CheckboxItem key={i} data-testid={item.testId} checked={item.checked} onCheckedChange={() => item.onSelect?.()} disabled={item.disabled} className={cls}>
                   {body}
                 </BaseMenu.CheckboxItem>
               ) : (
-                <BaseMenu.Item key={i} onClick={() => item.onSelect?.()} disabled={item.disabled} className={cls}>
+                <BaseMenu.Item key={i} data-testid={item.testId} onClick={() => item.onSelect?.()} disabled={item.disabled} className={cls}>
                   {body}
                 </BaseMenu.Item>
               )

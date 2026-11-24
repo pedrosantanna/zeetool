@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Tooltip } from '@base-ui/react/tooltip'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   SCENE_FILE_SUFFIX,
   SchemaError,
@@ -38,10 +37,15 @@ import {
 import { HOME_PATH, TabsProvider, basenameOf, fileStateOf, useTabs, type FileState, type OpenTab } from './state/tabs'
 import { History, type HistoryResult } from './state/history'
 import { isTypingTarget } from './keyboard'
-import { Inventory, INVENTORY_WIDTH, type Connection } from './components/Inventory'
-import { TabStrip, type TabStripItem } from './components/TabStrip'
+import { Library, type Connection } from './components/Library'
+import type { TabStripItem } from './components/TabStrip'
+import { TopBar } from './components/TopBar'
 import { CAMERA_PRESET_ORDER, Viewport } from './components/Viewport'
-import { Drawer, type DrawerSection } from './components/Drawer'
+import { Inspector, type InspectorSection } from './components/Inspector'
+import { PanelResizer } from './components/PanelResizer'
+import { LayoutStore, PANEL_WIDTH, layoutShortcut, runLayoutShortcut, useLayout, type PanelId } from './state/layout'
+import { useThumbnails } from './home/useThumbnails'
+import { IconButton, IconMaximize, TooltipProvider, cx } from './ui'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
 import { CharacterPanel, newCharacterFile } from './components/CharacterPanel'
@@ -99,50 +103,6 @@ function isScenePath(path: string): boolean {
   return path.endsWith(SCENE_FILE_SUFFIX)
 }
 
-const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
-
-function HistoryButtons({ history, onUndo, onRedo }: { history: History; onUndo(): void; onRedo(): void }) {
-  useSyncExternalStore(history.subscribe, history.getVersion)
-  const undoLabel = `Undo${history.nextUndo ? ` ${history.nextUndo.label}` : ''} (${IS_MAC ? '⌘Z' : 'Ctrl+Z'})`
-  const redoLabel = `Redo${history.nextRedo ? ` ${history.nextRedo.label}` : ''} (${IS_MAC ? '⇧⌘Z' : 'Ctrl+Y'})`
-  const button =
-    'grid size-6 place-items-center rounded-sm text-foreground hover:bg-panel-raised disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-accent'
-  const icon = (d: string) => (
-    <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
-  )
-  return (
-    <Tooltip.Provider delay={500}>
-      <div className="flex shrink-0 items-center gap-0.5 border-b border-border px-2 py-1">
-        {[
-          { id: 'undo', label: undoLabel, enabled: history.canUndo, click: onUndo, d: 'M6 3 3 6l3 3M3 6h6a4 4 0 0 1 0 8H7' },
-          { id: 'redo', label: redoLabel, enabled: history.canRedo, click: onRedo, d: 'm10 3 3 3-3 3M13 6H7a4 4 0 0 0 0 8h2' },
-        ].map((b) => (
-          <Tooltip.Root key={b.id}>
-            <Tooltip.Trigger
-              data-testid={b.id}
-              aria-label={b.label}
-              disabled={!b.enabled}
-              onClick={b.click}
-              className={button}
-            >
-              {icon(b.d)}
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Positioner side="bottom" sideOffset={6}>
-                <Tooltip.Popup className="rounded-sm bg-panel-raised px-2 py-1 text-[11px] text-foreground shadow-lg ring-1 ring-border">
-                  {b.label}
-                </Tooltip.Popup>
-              </Tooltip.Positioner>
-            </Tooltip.Portal>
-          </Tooltip.Root>
-        ))}
-      </div>
-    </Tooltip.Provider>
-  )
-}
-
 function Shell() {
   const { state, dispatch } = useTabs()
   const stateRef = useRef(state)
@@ -151,7 +111,9 @@ function Shell() {
   const [connection, setConnection] = useState<Connection>('loading')
   const [entries, setEntries] = useState<ObjectIndexEntry[]>([])
   const [scenes, setScenes] = useState<SceneIndexEntry[]>([])
-  const [inventoryWidth, setInventoryWidth] = useState<number>(INVENTORY_WIDTH.initial)
+  const layoutStore = useRef<LayoutStore | null>(null)
+  layoutStore.current ??= new LayoutStore()
+  const layout = useLayout(layoutStore.current)
   const [workspaceEventCount, setWorkspaceEventCount] = useState(0)
   /** per path: bumped on every object-changed / scene-changed event (TransformSection's `externalChange`) */
   const [externalChange, setExternalChange] = useState<Record<string, number>>({})
@@ -414,6 +376,12 @@ function Shell() {
         void runHistory('redo')
         return
       }
+      const shortcut = layoutShortcut(e)
+      if (shortcut) {
+        e.preventDefault()
+        runLayoutShortcut(layoutStore.current!, shortcut)
+        return
+      }
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
       const presetIndex = e.key.length === 1 ? '1234567'.indexOf(e.key) : -1
       if (presetIndex >= 0) {
@@ -660,7 +628,7 @@ function Shell() {
     }
   })
 
-  const sections: DrawerSection[] = []
+  const sections: InspectorSection[] = []
   if (activeTab?.kind === 'scene' && scene.file) {
     const sectionProps: SceneSectionProps = {
       scenePath: activeTab.path,
@@ -783,116 +751,180 @@ function Shell() {
     )
   }
 
-  return (
-    <div className="flex h-full w-full overflow-hidden">
-      <Inventory
-        connection={connection}
-        entries={entries}
-        scenes={scenes}
-        selectedPath={state.activePath}
-        onOpen={openObject}
-        onOpenScene={openScene}
-        onNewScene={createScene}
-        onNewCharacter={createCharacter}
-        canAddToScene={scene.file !== null}
-        onAddToScene={(entry) => scene.addInstance(entry.path, entry.id ?? basenameOf(entry.path))}
-        width={inventoryWidth}
-        onWidthChange={setInventoryWidth}
+  const store = layoutStore.current
+  const isHome = state.activePath === HOME_PATH
+  const thumbnails = useThumbnails({ connection, entries, scenes })
+  const showLibrary = !layout.hidden && !layout.library.collapsed
+  const showInspector = !layout.hidden && !layout.inspector.collapsed && !isHome
+  const activeTitle = activeTab ? (tabItems.find((t) => t.id === activeTab.path)?.title ?? basenameOf(activeTab.path)) : undefined
+  const activeKind =
+    activeTab?.kind === 'scene'
+      ? 'Scene'
+      : activeTab?.object.status === 'ready' && activeTab.object.file.mesh.kind === 'character'
+        ? 'Character'
+        : activeTab?.object.status === 'ready' && activeTab.object.file.mesh.kind === 'model'
+          ? 'Illustration'
+          : activeTab
+            ? 'Object'
+            : undefined
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = layout.theme
+  }, [layout.theme])
+
+  const column = (panel: PanelId, label: string, edge: 'start' | 'end', body: ReactNode) => (
+    <div style={{ width: layout[panel].width }} className="relative flex h-full shrink-0 flex-col" data-testid={`${panel}-column`}>
+      {body}
+      <PanelResizer
+        label={label}
+        edge={edge}
+        width={layout[panel].width}
+        min={PANEL_WIDTH[panel].min}
+        max={PANEL_WIDTH[panel].max}
+        onWidthChange={(w) => store.setWidth(panel, w)}
+        onReset={() => store.resetWidth(panel)}
       />
-      <main className="relative flex min-w-0 flex-1 flex-col">
-        <ConfigBanner messages={configMessages} />
-        <TabStrip
+    </div>
+  )
+
+  return (
+    <TooltipProvider>
+    <div className="flex h-full w-full flex-col overflow-hidden bg-chrome font-sans text-body text-fg" data-ui-hidden={layout.hidden || undefined}>
+      {!layout.hidden && (
+        <TopBar
           pinned={{ id: HOME_PATH, title: 'Home' }}
           tabs={tabItems}
           activeId={state.activePath}
           onSelect={selectTab}
           onClose={closeTab}
-          actions={
-            <>
-              <button
-                type="button"
-                data-testid="export-open"
-                disabled={!renderable}
-                onClick={() => setExportOpen(true)}
-                className="h-6 rounded-sm px-2 text-foreground outline-none hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent"
-              >
-                Export…
-              </button>
-              <button
-                type="button"
-                data-testid="render-open"
-                disabled={!renderable}
-                onClick={() => setRenderOpen(true)}
-                className="h-6 rounded-sm px-2 text-foreground outline-none hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent"
-              >
-                Render…
-              </button>
-            </>
-          }
+          history={history.current}
+          onUndo={() => void runHistory('undo')}
+          onRedo={() => void runHistory('redo')}
+          canRender={renderable}
+          onRender={() => setRenderOpen(true)}
+          onExport={() => setExportOpen(true)}
+          libraryCollapsed={layout.library.collapsed}
+          inspectorCollapsed={layout.inspector.collapsed}
+          onToggleLibrary={() => store.toggleCollapsed('library')}
+          onToggleInspector={() => store.toggleCollapsed('inspector')}
+          theme={layout.theme}
+          onTheme={(t) => store.setTheme(t)}
         />
-        <Viewport
-          connection={connection}
-          tabs={viewTabs}
-          activePath={state.activePath}
-          workspaceEventCount={workspaceEventCount}
-          onStage={onStage}
-          onReport={onReport}
-          onCameraPreset={cameraPreset}
-          onToggleProjection={toggleProjection}
-          objectEventCount={objectEventCount}
-          modelEventCount={modelEventCount}
-          onSceneReport={onSceneReport}
-          scene={{ selected: scene.selected, gizmoMode: scene.gizmoMode, onGizmoMode: scene.setGizmoMode }}
-        />
-        <HomeView
-          connection={connection}
-          entries={entries}
-          scenes={scenes}
-          active={state.activePath === HOME_PATH}
-          onOpenObject={openObject}
-          onOpenScene={openScene}
-        />
-        {activeTab?.kind === 'scene' && scene.file && (
-          <TimelinePanel
-            file={scene.file}
-            stage={stageMap[activeTab.path] ?? null}
-            selected={scene.selected}
-            onCommit={scene.commit}
-          />
-        )}
-        <div ref={setNodeViewHost} className="contents" />
-      </main>
-      <Drawer
-        header={
-          <>
-            <HistoryButtons
-              history={history.current}
-              onUndo={() => void runHistory('undo')}
-              onRedo={() => void runHistory('redo')}
+      )}
+      <div className={cx('flex min-h-0 flex-1', layout.hidden ? 'p-2' : 'pr-2 pb-2', !layout.hidden && !showLibrary && 'pl-2')}>
+        {showLibrary &&
+          column(
+            'library',
+            'Resize library',
+            'end',
+            <Library
+              connection={connection}
+              entries={entries}
+              scenes={scenes}
+              selectedPath={state.activePath}
+              thumbs={thumbnails.thumbs}
+              onOpen={openObject}
+              onOpenScene={openScene}
+              onNewScene={createScene}
+              onNewCharacter={createCharacter}
+              canAddToScene={scene.file !== null}
+              onAddToScene={(entry) => scene.addInstance(entry.path, entry.id ?? basenameOf(entry.path))}
+            />,
+          )}
+        <main className="relative flex min-w-0 flex-1 flex-col gap-2">
+          <ConfigBanner messages={configMessages} />
+          <div
+            data-testid="canvas-card"
+            className="relative min-h-0 flex-1 overflow-hidden rounded-card bg-card shadow-card ring-1 ring-line"
+          >
+            <Viewport
+              connection={connection}
+              tabs={viewTabs}
+              activePath={state.activePath}
+              workspaceEventCount={workspaceEventCount}
+              onStage={onStage}
+              onReport={onReport}
+              onCameraPreset={cameraPreset}
+              onToggleProjection={toggleProjection}
+              objectEventCount={objectEventCount}
+              modelEventCount={modelEventCount}
+              onSceneReport={onSceneReport}
+              scene={{ selected: scene.selected, gizmoMode: scene.gizmoMode, onGizmoMode: scene.setGizmoMode }}
+              grid={layout.grid}
+              quality={layout.quality}
+              onQuality={(q) => store.setQuality(q)}
+              keyboard={!renderOpen && !exportOpen}
             />
-            {notice && (
-              <p role="status" data-testid="history-notice" className="border-b border-border px-3 py-1.5 text-[11px] text-muted">
-                {notice}
-              </p>
+            <HomeView
+              connection={connection}
+              entries={entries}
+              scenes={scenes}
+              active={isHome}
+              shared={thumbnails}
+              onOpenObject={openObject}
+              onOpenScene={openScene}
+              onNewScene={createScene}
+              onNewCharacter={createCharacter}
+            />
+            {layout.hidden && (
+              <IconButton
+                variant="secondary"
+                size="sm"
+                data-testid="show-interface"
+                label="Show interface"
+                shortcut={[navigator.platform.includes('Mac') ? '⌘' : 'Ctrl', '.']}
+                tooltipSide="left"
+                onClick={() => store.setHidden(false)}
+                icon={<IconMaximize size={14} />}
+                className="absolute top-3 right-24 z-20"
+              />
             )}
-            {activeTab?.kind === 'scene' && saveErrors[activeTab.path] && (
-              <p role="alert" data-testid="save-error" className="border-b border-border px-3 py-1.5 text-danger">
-                Could not save: {saveErrors[activeTab.path]}
-              </p>
-            )}
-          </>
-        }
-        sections={sections}
-        emptyMessage={
-          state.activePath === HOME_PATH
-            ? 'Select an asset to see its properties.'
-            : activeTab && fileStateOf(activeTab).status === 'error'
-            ? `This ${activeTab.kind} has errors. Fix the file to edit it.`
-            : activeTab
-              ? 'Loading…'
-              : undefined
-        }
-      />
+          </div>
+          {activeTab?.kind === 'scene' && scene.file && (
+            <div className="shrink-0 overflow-hidden rounded-card bg-card shadow-card ring-1 ring-line">
+              <TimelinePanel
+                file={scene.file}
+                stage={stageMap[activeTab.path] ?? null}
+                selected={scene.selected}
+                onCommit={scene.commit}
+              />
+            </div>
+          )}
+          <div ref={setNodeViewHost} className="contents" />
+        </main>
+        {showInspector &&
+          column(
+            'inspector',
+            'Resize inspector',
+            'start',
+            <Inspector
+              title={activeTitle}
+              subtitle={activeKind}
+              notices={
+                <>
+                  {notice && (
+                    <p role="status" data-testid="history-notice" className="mx-3 mb-2 rounded-control bg-warning-soft px-3 py-2 text-label text-warning">
+                      {notice}
+                    </p>
+                  )}
+                  {activeTab?.kind === 'scene' && saveErrors[activeTab.path] && (
+                    <p role="alert" data-testid="save-error" className="mx-3 mb-2 rounded-control bg-danger-soft px-3 py-2 text-label text-danger">
+                      Could not save: {saveErrors[activeTab.path]}
+                    </p>
+                  )}
+                </>
+              }
+              sections={sections}
+              emptyMessage={
+                activeTab && fileStateOf(activeTab).status === 'error'
+                  ? `This ${activeTab.kind} has errors. Fix the file to edit it.`
+                  : activeTab
+                    ? 'Loading…'
+                    : undefined
+              }
+            />,
+          )}
+      </div>
       <ExportDialog
         open={exportOpen && renderable}
         onOpenChange={setExportOpen}
@@ -916,5 +948,6 @@ function Shell() {
         }}
       />
     </div>
+    </TooltipProvider>
   )
 }

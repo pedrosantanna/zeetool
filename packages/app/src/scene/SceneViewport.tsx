@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Tooltip } from '@base-ui/react/tooltip'
 import { Stage, type SceneReport } from '@zee-tool/engine/stage'
 import type { SceneFile } from '@zee-tool/engine'
 import { fetchObject, objectBaseUrl } from '../workspace/client'
 import type { SceneTab } from '../state/tabs'
-import { StatusBadge } from '../components/StatusBadge'
-import { GIZMO_KEY, type GizmoMode } from './useSceneTab'
 
 /** How long an inactive tab keeps its Stage (stopped) before releasing GPU resources (same as object tabs). */
 const INACTIVE_DISPOSE_MS = 60_000
@@ -31,12 +28,14 @@ export interface SceneViewportProps {
   active: boolean
   /** Bumped on every object-changed / object-removed event: instances re-load their object files. */
   objectEventCount: number
+  /** Bumped on every model-changed event: instances built from a `*.model.js` module rebuild their mesh. */
+  modelEventCount?: number
   register(path: string, stage: Stage | null): void
   onReport(path: string, report: SceneReport): void
   /** The tab's selection (re-applied after each rebuild). */
   selected: string | null
-  gizmoMode: GizmoMode
-  onGizmoMode(mode: GizmoMode): void
+  /** Drawing-buffer scale (viewport quality: 1, or 0.5 for draft). */
+  renderScale?: number
 }
 
 /**
@@ -46,6 +45,7 @@ export interface SceneViewportProps {
  */
 export function SceneViewport(props: SceneViewportProps) {
   const { tab, active, objectEventCount, register } = props
+  const modelEventCount = props.modelEventCount ?? 0
   const { path, scene } = tab
   const hostRef = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Stage | null>(null)
@@ -56,6 +56,7 @@ export function SceneViewport(props: SceneViewportProps) {
   const request = useRef(0)
   const latest = useRef(props)
   latest.current = props
+  const renderScale = props.renderScale ?? 1
 
   useEffect(() => {
     const host = hostRef.current
@@ -75,8 +76,12 @@ export function SceneViewport(props: SceneViewportProps) {
           return
         }
         created = s
-        s.resize(host.clientWidth, host.clientHeight)
-        observer = new ResizeObserver(() => s.resize(host.clientWidth, host.clientHeight))
+        const fit = () => {
+          const k = latest.current.renderScale ?? 1
+          s.resize(host.clientWidth * k, host.clientHeight * k)
+        }
+        fit()
+        observer = new ResizeObserver(fit)
         observer.observe(host)
         setStage(s)
         register(path, s)
@@ -116,28 +121,38 @@ export function SceneViewport(props: SceneViewportProps) {
     return () => clearTimeout(timer)
   }, [active, stage])
 
+  useEffect(() => {
+    const host = hostRef.current
+    if (stage && host) stage.resize(host.clientWidth * renderScale, host.clientHeight * renderScale)
+  }, [stage, renderScale])
+
   // No setProjection here: the Stage applies the file camera's projection (the O key edits it).
 
   // Scene → stage.
   const file = scene.status === 'ready' ? scene.file : null
   const latestFile = useRef<SceneFile | null>(file)
   latestFile.current = file
-  const loaded = useRef<{ stage: Stage; key: string; objectEventCount: number } | null>(null)
+  const loaded = useRef<{ stage: Stage; key: string; objectEventCount: number; modelEventCount: number } | null>(null)
   useEffect(() => {
     if (!stage || !file) return
     const key = sceneStructureKey(file)
     const current = loaded.current
-    if (current?.stage === stage && current.key === key && current.objectEventCount === objectEventCount) {
+    if (
+      current?.stage === stage &&
+      current.key === key &&
+      current.objectEventCount === objectEventCount &&
+      current.modelEventCount === modelEventCount
+    ) {
       stage.updateScene(file)
       return
     }
     const id = ++request.current
     setLoadError(null)
     stage
-      .setScene(file, path, SCENE_DEPS)
+      .setScene(file, path, { ...SCENE_DEPS, modelVersion: modelEventCount })
       .then((report) => {
         if (id !== request.current) return
-        loaded.current = { stage, key, objectEventCount }
+        loaded.current = { stage, key, objectEventCount, modelEventCount }
         latest.current.onReport(path, report)
         const newest = latestFile.current
         if (newest && newest !== file) stage.updateScene(newest) // edits made while it was loading
@@ -148,7 +163,7 @@ export function SceneViewport(props: SceneViewportProps) {
         loaded.current = null
         setLoadError(err instanceof Error ? err.message : String(err))
       })
-  }, [stage, file, path, objectEventCount])
+  }, [stage, file, path, objectEventCount, modelEventCount])
 
   return (
     <div
@@ -187,10 +202,6 @@ export function SceneViewport(props: SceneViewportProps) {
               </ErrorText>
             </Centered>
           )}
-          {scene.status === 'ready' && (
-            <GizmoToolbar disabled={!stage} mode={props.gizmoMode} onMode={props.onGizmoMode} />
-          )}
-          {stage && <StatusBadge source={stage} />}
         </>
       )}
     </div>
@@ -209,51 +220,5 @@ function ErrorText({ testId, title, children }: { testId: string; title: string;
         {children}
       </p>
     </div>
-  )
-}
-
-const MODES: { mode: GizmoMode; label: string; d: string }[] = [
-  { mode: 'translate', label: 'Move', d: 'M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2' },
-  { mode: 'rotate', label: 'Rotate', d: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5' },
-  { mode: 'scale', label: 'Scale', d: 'M2.5 13.5h6v-6h-6zM8.5 7.5l5-5M10 2.5h3.5V6' },
-]
-
-const TOOL_BUTTON =
-  'grid size-6 place-items-center rounded-sm text-muted outline-none select-none hover:bg-panel-raised hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:bg-border disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-accent aria-pressed:text-accent-foreground'
-
-function GizmoToolbar({ disabled, mode, onMode }: { disabled: boolean; mode: GizmoMode; onMode(m: GizmoMode): void }) {
-  return (
-    <Tooltip.Provider delay={500}>
-      <div
-        role="toolbar"
-        aria-label="Gizmo"
-        className="absolute top-2 left-2 flex flex-col items-center gap-0.5 rounded-md bg-panel/90 p-0.5 shadow-md ring-1 ring-border"
-      >
-        {MODES.map((m) => (
-          <Tooltip.Root key={m.mode}>
-            <Tooltip.Trigger
-              data-testid={`gizmo-mode-${m.mode}`}
-              aria-label={m.label}
-              aria-pressed={mode === m.mode}
-              disabled={disabled}
-              onClick={() => onMode(m.mode)}
-              className={TOOL_BUTTON}
-            >
-              <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d={m.d} />
-              </svg>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Positioner side="right" sideOffset={6}>
-                <Tooltip.Popup className="flex items-center gap-2 rounded-sm bg-panel-raised px-2 py-1 text-[11px] text-foreground shadow-lg ring-1 ring-border">
-                  {m.label}
-                  <kbd className="font-mono text-muted">{GIZMO_KEY[m.mode]}</kbd>
-                </Tooltip.Popup>
-              </Tooltip.Positioner>
-            </Tooltip.Portal>
-          </Tooltip.Root>
-        ))}
-      </div>
-    </Tooltip.Provider>
   )
 }

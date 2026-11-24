@@ -446,3 +446,44 @@ describe('scene tabs', () => {
     expect(screen.getAllByTestId('tab').find((t) => t.dataset.active === 'true')!.textContent).toContain('Shot')
   })
 })
+
+// ---------------------------------------------------------------------------------------------
+describe('app shell layout', () => {
+  afterEach(() => localStorage.clear())
+
+  it('[ and ] collapse the side columns, ⌘. hides all chrome, and the layout is persisted', async () => {
+    localStorage.clear()
+    await openScene()
+    expect(screen.getByTestId('library-column')).toBeTruthy()
+    expect(screen.getByTestId('inspector-column')).toBeTruthy()
+
+    fireEvent.keyDown(document.body, { key: '[' })
+    expect(screen.queryByTestId('library-column')).toBeNull()
+    fireEvent.keyDown(document.body, { key: ']' })
+    expect(screen.queryByTestId('inspector-column')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('zee.layout.v1')!)).toMatchObject({ library: { collapsed: true }, inspector: { collapsed: true } })
+    fireEvent.keyDown(document.body, { key: '[' })
+    fireEvent.keyDown(document.body, { key: ']' })
+    expect(screen.getByTestId('library-column')).toBeTruthy()
+    expect(screen.getByTestId('inspector-column')).toBeTruthy()
+
+    fireEvent.keyDown(document.body, { key: '.', metaKey: true })
+    expect(screen.queryByTestId('top-bar')).toBeNull()
+    expect(screen.queryByTestId('library-column')).toBeNull()
+    expect(screen.queryByTestId('inspector-column')).toBeNull()
+    fireEvent.click(screen.getByTestId('show-interface'))
+    expect(screen.getByTestId('top-bar')).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: '.', ctrlKey: true })
+    expect(screen.queryByTestId('top-bar')).toBeNull()
+    fireEvent.keyDown(document.body, { key: '.', ctrlKey: true })
+    expect(screen.getByTestId('top-bar')).toBeTruthy()
+  })
+
+  it('ignores the layout keys while typing in a field', async () => {
+    localStorage.clear()
+    await openScene()
+    const search = screen.getByTestId('library-search')
+    fireEvent.keyDown(search, { key: '[' })
+    expect(screen.getByTestId('library-column')).toBeTruthy()
+  })
+})

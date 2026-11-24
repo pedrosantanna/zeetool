@@ -172,6 +172,26 @@ export const IconSettings = make(
 export const IconWarning = make('warning', <path d="M8 2.75 1.9 13.1a.6.6 0 0 0 .52.9h11.16a.6.6 0 0 0 .52-.9zM8 6.5v3M8 11.6v.05" />)
 export const IconCheck = make('check', <path d="m3.25 8.5 3 3 6.5-7" />)
 export const IconPipette = make('pipette', <path d="m9.5 4 2.5 2.5M3 13l.75-2.25L10.25 4.25a1.77 1.77 0 0 1 2.5 2.5L6.25 13.25z" />)
+export const IconSun = make(
+  'sun',
+  <>
+    <circle cx="8" cy="8" r="2.75" />
+    <path d="M8 1.75v1.25M8 13v1.25M1.75 8H3M13 8h1.25M3.58 3.58l.88.88M11.54 11.54l.88.88M3.58 12.42l.88-.88M11.54 4.46l.88-.88" />
+  </>,
+)
+export const IconMoon = make('moon', <path d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z" />)
+export const IconPan = make(
+  'pan',
+  <path d="M5.5 8.25V4a1 1 0 0 1 2 0v3.5M7.5 7V3a1 1 0 0 1 2 0v4M9.5 7.25V4a1 1 0 0 1 2 0v5.25c0 2.6-1.65 4.5-4.25 4.5-1.6 0-2.6-.7-3.45-2l-1.6-2.55a1 1 0 0 1 1.65-1.1L5.5 9.75" />,
+)
+export const IconZoom = make(
+  'zoom',
+  <>
+    <circle cx="7" cy="7" r="4.25" />
+    <path d="m10.25 10.25 3 3M5.25 7h3.5M7 5.25v3.5" />
+  </>,
+)
+export const IconReset = make('reset', <path d="M3 8a5 5 0 1 0 1.46-3.54M3 2.75v2.5h2.5" />)
 
 /** Every icon by name, for the gallery and for data-driven menus. */
 export const ICONS = {
@@ -213,6 +233,11 @@ export const ICONS = {
   warning: IconWarning,
   check: IconCheck,
   pipette: IconPipette,
+  sun: IconSun,
+  moon: IconMoon,
+  pan: IconPan,
+  zoom: IconZoom,
+  reset: IconReset,
 } as const
 
 export type IconName = keyof typeof ICONS

@@ -52,4 +52,28 @@ describe('HomeView', () => {
     view({ entries: [], scenes: [] })
     expect(screen.getByTestId('home-empty').textContent).toContain('npx zee-tool init')
   })
+
+  it('filters by kind with chips that count each kind', async () => {
+    const withIllustration = [...entries, { path: 'objects/illustrations/bench.object.json', id: 'bench', name: 'Bench', error: null, meshKind: 'model' as const }]
+    view({ entries: withIllustration })
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Characters/ }).textContent).toContain('1'))
+    expect(screen.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('radio', { name: /Illustrations/ }))
+    expect(screen.getAllByTestId('home-card').map((c) => c.getAttribute('data-path'))).toEqual(['objects/illustrations/bench.object.json'])
+    fireEvent.click(screen.getByRole('radio', { name: /Scenes/ }))
+    expect(screen.getAllByTestId('home-card').map((c) => c.getAttribute('data-path'))).toEqual(['scenes/shot.scene.json'])
+    fireEvent.click(screen.getByRole('radio', { name: /Objects/ }))
+    expect(screen.getAllByTestId('home-card').map((c) => c.getAttribute('data-path')).sort()).toEqual(['objects/broken.object.json', 'objects/crate.object.json'])
+  })
+
+  it('creates a scene from the New menu', async () => {
+    const onNewScene = vi.fn(async () => {})
+    view({ onNewScene })
+    fireEvent.click(screen.getByTestId('home-new'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Scene' }))
+    const field = await screen.findByTestId('home-new-scene-name')
+    fireEvent.change(field, { target: { value: 'Shot two' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(onNewScene).toHaveBeenCalledWith('Shot two'))
+  })
 })

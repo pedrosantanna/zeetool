@@ -28,7 +28,9 @@ test.afterEach(async () => {
 
 async function examplePaths(ws: Workspace): Promise<string[]> {
   const list = async (dir: string, suffix: string) =>
-    (await fs.readdir(path.join(ws.root, dir))).filter((f) => f.endsWith(suffix)).map((f) => `${dir}/${f}`)
+    (await fs.readdir(path.join(ws.root, dir), { recursive: true }))
+      .filter((f) => f.endsWith(suffix))
+      .map((f) => `${dir}/${f.split(path.sep).join('/')}`)
   return [...(await list('objects', '.object.json')), ...(await list('scenes', '.scene.json'))].sort()
 }
 
