@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Switch } from '@base-ui/react/switch'
 import { LOOP_IDS, type AnimationSpec, type LoopId, type ObjectFile } from '@zee-tool/engine'
-import { LOOP_DURATIONS } from '@zee-tool/engine/rig'
+import { LOOP_DURATIONS, MOTION_DURATIONS } from '@zee-tool/engine/rig'
 import { ParamField } from './ParamField'
 import { useObjectSlice, type ObjectSectionProps } from './objectSections'
 import { toKebabId, uniqueId } from '../scene/useSceneTab'
@@ -30,14 +30,18 @@ const ICON_BUTTON =
 const fmt = (s: number) => `${Math.round(s * 100) / 100} s`
 
 function sourceLabel(a: AnimationSpec): string {
-  return a.source.kind === 'loop' ? `${a.source.loop} loop` : `GLB: ${a.source.clip}`
+  if (a.source.kind === 'loop') return `${a.source.loop} loop`
+  if (a.source.kind === 'motion') return `${a.source.motion} motion`
+  return `GLB: ${a.source.clip}`
 }
 
 /** Clock duration of `a` (clip length ÷ speed): the Stage's when it has the clip, else the loop's. */
 function durationOf(a: AnimationSpec, stage: AnimationStage | null): number | null {
   const fromStage = stage?.animations.find((x) => x.id === a.id)?.duration
   if (fromStage !== undefined && fromStage > 0) return fromStage
-  return a.source.kind === 'loop' ? LOOP_DURATIONS[a.source.loop] / a.speed : null
+  if (a.source.kind === 'loop') return LOOP_DURATIONS[a.source.loop] / a.speed
+  if (a.source.kind === 'motion') return MOTION_DURATIONS[a.source.motion] / a.speed
+  return null
 }
 
 /**

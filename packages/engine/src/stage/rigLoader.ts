@@ -2,6 +2,7 @@
 // Imports three core only, so it also runs in Node tests.
 import { type AnimationClip, type Bone, type Object3D, Quaternion, type SkinnedMesh } from 'three'
 import { buildLoopClip } from '../rig/loops.js'
+import { buildMotionClip } from '../rig/motions.js'
 import { detectHumanoid } from '../rig/humanoid.js'
 import { retargetClip } from '../rig/retarget.js'
 import { HUMANOID_BONES, type HumanoidBone } from '../rig/types.js'
@@ -65,7 +66,11 @@ export async function loadRig(object: ObjectFile, loaded: Object3D, glbClips: An
 
   const clips = new Map<string, AnimationClip>()
   for (const anim of object.animations) {
-    if (anim.source.kind === 'loop') {
+    if (anim.source.kind === 'motion') {
+      const clip = buildMotionClip(anim.source.motion)
+      clip.name = anim.id
+      clips.set(anim.id, clip)
+    } else if (anim.source.kind === 'loop') {
       if (!loopsEnabled) continue
       const base = buildLoopClip(anim.source.loop, { style, ...(hips ? { restHipsY: hips.position.y } : {}) })
       const clip = retargetClip(base, map, { restPoseDelta })

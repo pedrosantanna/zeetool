@@ -209,6 +209,13 @@ Node graph compiled to a standard node material.
 | `kind` | "glb" | yes |  | A clip stored in the GLB. |
 | `clip` | string | yes |  | Clip name in the GLB. (min length 1) |
 
+## animations[].source (kind `motion`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `kind` | "motion" | yes |  | A whole-object motion preset that moves the object root; works for any object, rigged or not. |
+| `motion` | "spin" \| "float" \| "bounce" \| "sway" \| "pulse" | yes |  | Motion name: spin, float, bounce, sway or pulse. |
+
 ## materials[].graph.nodes[]
 
 | Field | Type | Required | Default | Description |

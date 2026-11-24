@@ -8,16 +8,18 @@ import {
   CHARACTER_STYLES,
   HUMANOID_BONES,
   LOOP_IDS,
+  MOTION_IDS,
   type CharacterParams,
   type CharacterStyle,
   type DeformerSpec,
   type HumanoidBone,
   type LoopId,
+  type MotionId,
 } from '../rig/types.js'
 
 // The shared rig constants live in rig/types.ts (three-free); re-exported so the engine root exposes them.
-export { CHARACTER_STYLES, HUMANOID_BONES, LOOP_IDS }
-export type { CharacterParams, CharacterStyle, DeformerSpec, HumanoidBone, LoopId }
+export { CHARACTER_STYLES, HUMANOID_BONES, LOOP_IDS, MOTION_IDS }
+export type { CharacterParams, CharacterStyle, DeformerSpec, HumanoidBone, LoopId, MotionId }
 
 export const OBJECT_FILE_SUFFIX = '.object.json'
 
@@ -37,7 +39,7 @@ export type RigSpec =
 
 export interface AnimationSpec {
   id: string
-  source: { kind: 'loop'; loop: LoopId } | { kind: 'glb'; clip: string }
+  source: { kind: 'loop'; loop: LoopId } | { kind: 'glb'; clip: string } | { kind: 'motion'; motion: MotionId }
   /** 0.1 to 4 */
   speed: number
   loop: boolean
@@ -147,6 +149,12 @@ const animationSchema = z
       .discriminatedUnion('kind', [
         z.object({ kind: z.literal('loop').describe('A built-in procedural loop.'), loop: z.enum(LOOP_IDS).describe('Loop name.') }).strict(),
         z.object({ kind: z.literal('glb').describe('A clip stored in the GLB.'), clip: z.string().min(1).describe('Clip name in the GLB.') }).strict(),
+        z
+          .object({
+            kind: z.literal('motion').describe('A whole-object motion preset that moves the object root; works for any object, rigged or not.'),
+            motion: z.enum(MOTION_IDS).describe('Motion name: spin, float, bounce, sway or pulse.'),
+          })
+          .strict(),
       ])
       .describe('Where the animation comes from.'),
     speed: z.number().min(0.1).max(4).default(1).describe('Playback speed multiplier, 0.1 to 4.'),

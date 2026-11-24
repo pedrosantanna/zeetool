@@ -1,0 +1,48 @@
+{
+  "version": 3,
+  "id": "spinning-gem",
+  "name": "Spinning Gem",
+  "mesh": {
+    "kind": "primitive",
+    "primitive": "sphere",
+    "segments": 6
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [
+    {
+      "id": "glass",
+      "preset": "glass",
+      "params": {}
+    }
+  ],
+  "rig": null,
+  "deformers": [],
+  "animations": [
+    {
+      "id": "spin",
+      "source": {
+        "kind": "motion",
+        "motion": "spin"
+      },
+      "speed": 1,
+      "loop": true
+    }
+  ],
+  "activeAnimation": "spin"
+}

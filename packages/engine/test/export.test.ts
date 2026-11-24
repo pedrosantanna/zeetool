@@ -351,3 +351,26 @@ describe('collectExportClips (animation export, F.1)', () => {
     expect(counts(doc).skins).toBe(1)
   })
 })
+
+describe('motion clips export (Phase 6)', () => {
+  it('a GLB export keeps the zeeRoot node and its motion animation', async () => {
+    const { collectExportClips, RigPlayer } = await import('../src/stage/animationTime.js')
+    const { loadRig } = await import('../src/stage/rigLoader.js')
+    const { wrapInZeeRoot } = await import('../src/stage/zeeRoot.js')
+    const { defaultObjectFile } = await import('../src/schema/object.js')
+    const file = {
+      ...defaultObjectFile('gem', 'Gem', { kind: 'primitive', primitive: 'sphere' }),
+      animations: [{ id: 'spin', source: { kind: 'motion' as const, motion: 'spin' as const }, speed: 1, loop: true }],
+      activeAnimation: 'spin',
+    }
+    const root = wrapInZeeRoot(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()))
+    const rig = await loadRig(file, root, [])
+    const clips = collectExportClips([{ player: new RigPlayer(rig.root, rig.clips, file.animations) }])
+    expect(clips.map((c) => c.name)).toEqual(['spin'])
+    const doc = await readGlb((await exportRoot(root, 'glb', { optimize: 'none', animations: clips })).blob)
+    expect(doc.getRoot().listNodes().map((n) => n.getName())).toContain('zeeRoot')
+    const anim = doc.getRoot().listAnimations()
+    expect(anim.map((a) => a.getName())).toEqual(['spin'])
+    expect(anim[0]!.listChannels()[0]!.getTargetNode()!.getName()).toBe('zeeRoot')
+  })
+})

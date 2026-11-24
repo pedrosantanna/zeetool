@@ -48,6 +48,7 @@ import { type Backend, createRenderer } from './createRenderer.js'
 import { FrameStats } from './FrameStats.js'
 import { type AnimationInfo, collectExportClips, deformMeshes, disposeOriginals, instanceAnimation, RigPlayer } from './animationTime.js'
 import { loadMesh } from './loadMesh.js'
+import { wrapInZeeRoot } from './zeeRoot.js'
 import { loadRig } from './rigLoader.js'
 import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
 import {
@@ -412,7 +413,7 @@ export class Stage {
     if (this.modeValue === 'object' && this.object && rt && file.mesh.kind !== 'glb' && rt.meshKey === meshKey && rt.baseUrl === baseUrl) {
       return this.updateObject(file, this.object, rt, token)
     }
-    const next = await loadMesh(file.mesh, baseUrl)
+    const next = wrapInZeeRoot(await loadMesh(file.mesh, baseUrl))
     if (token !== this.loadToken || this.disposed) {
       disposeObject(next)
       return { warnings: [], error: null }
@@ -997,7 +998,7 @@ export class Stage {
       const baseUrl = deps.objectBaseUrl(path)
       let content: Object3D | null = null
       try {
-        content = await loadMesh(objectFile.mesh, baseUrl)
+        content = wrapInZeeRoot(await loadMesh(objectFile.mesh, baseUrl))
       } catch (err) {
         error = err instanceof Error ? err.message : String(err)
       }

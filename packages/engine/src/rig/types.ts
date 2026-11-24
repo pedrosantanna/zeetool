@@ -12,6 +12,10 @@ export type HumanoidBone = (typeof HUMANOID_BONES)[number]
 export const LOOP_IDS = ['idle', 'walk', 'run', 'jump', 'wave', 'dance'] as const
 export type LoopId = (typeof LOOP_IDS)[number]
 
+/** Whole-object motion presets (clips live in motions.ts; the ids are here so the schema stays three-free). */
+export const MOTION_IDS = ['spin', 'float', 'bounce', 'sway', 'pulse'] as const
+export type MotionId = (typeof MOTION_IDS)[number]
+
 export const CHARACTER_STYLES = ['stylized', 'realistic', 'videogame'] as const
 export type CharacterStyle = (typeof CHARACTER_STYLES)[number]
 

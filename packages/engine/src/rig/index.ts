@@ -3,6 +3,7 @@
 export * from './humanoid.js'
 export * from './mannequin.js'
 export * from './loops.js'
+export * from './motions.js'
 export * from './deformers.js'
 export * from './retarget.js'
 export {}

@@ -1,6 +1,6 @@
 ---
 name: zee-animate
-description: Animate Zee Tool objects with procedural humanoid loops or GLB clips, bend, twist, taper or lattice the mesh with deformers, and play animations in scenes.
+description: Animate Zee Tool objects with procedural humanoid loops, GLB clips or whole-object motion presets, bend, twist, taper or lattice the mesh with deformers, and play animations in scenes.
 ---
 
 # zee-animate
@@ -17,7 +17,7 @@ To build the skeleton first, use `zee-rig` or `zee-character`. For camera and ob
 
 ## Workflow
 
-1. Open `zee/objects/<id>.object.json`. The object needs a rig (`zee-rig`) for animations.
+1. Open `zee/objects/<id>.object.json`. Loops and character animations need a rig (`zee-rig`); GLB clips need the GLB; motion presets (below) work on any object.
 2. Add entries to `animations`: `{ "id": "walk", "source": { "kind": "loop", "loop": "walk" }, "speed": 1, "loop": true }`. For a GLB clip: `"source": { "kind": "glb", "clip": "<clip name>" }`.
 3. Set `activeAnimation` to one of the ids (or `null` for none).
 4. For shape changes, add `deformers` (see below). They apply in array order.
@@ -25,6 +25,22 @@ To build the skeleton first, use `zee-rig` or `zee-character`. For camera and ob
 6. Run `npx zee-tool validate`, then look at the result in the app (`npx zee-tool dev`): the Animation and Deformer sections of the object panel edit the same fields.
 
 Loop ids, durations and every deformer field: `references/loops-and-deformers.md`.
+
+## Motion presets
+
+A motion moves the whole object, so it works on any object: primitive, GLB, procedural or character, with or without a rig. Use it for a spinning product, a floating logo or a bouncing prop.
+
+`{ "id": "spin", "source": { "kind": "motion", "motion": "spin" }, "speed": 1, "loop": true }`
+
+| Motion | What it does | Loop at speed 1 |
+| --- | --- | --- |
+| `spin` | full turn about Y | 4 s |
+| `float` | up and down, 0.08 m each way | 3 s |
+| `bounce` | squash-and-stretch hop, 0.25 m high | 1 s |
+| `sway` | rocks 8 degrees each way about Z | 2.5 s |
+| `pulse` | uniform scale 1 to 1.06 | 1.5 s |
+
+Motions are offsets on top of the object's own `transform`, and they export in GLB files. Only one animation is active at a time: a character can walk or spin, not both. Scene instances reference a motion like any animation id.
 
 ## Rules
 
@@ -51,6 +67,17 @@ Loop ids, durations and every deformer field: `references/loops-and-deformers.md
 ```
 
 `examples/zee/objects/hero-stylized.object.json` is the full file.
+
+## Example: spinning gem
+
+`examples/zee/objects/spinning-gem.object.json`:
+
+```json
+"animations": [
+  { "id": "spin", "source": { "kind": "motion", "motion": "spin" }, "speed": 1, "loop": true }
+],
+"activeAnimation": "spin"
+```
 
 ## Example: two instances, out of step
 
