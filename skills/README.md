@@ -8,9 +8,8 @@ Skills teach an AI agent how to work with Zee Tool. Each skill is a folder with 
 | --- | --- |
 | `zee-object` | Create or edit `*.object.json` files and their GLB meshes. |
 | `zee-mesh` | Build procedural meshes from primitives, boolean operations, transforms and extrusions. |
+| `zee-shader` | Give objects a look with shader presets or custom TSL modules (`materials`). |
 | `zee-render` | Render an object to PNG, WebP or JPG with a named preset (`zee-tool render`). |
-
-`zee-shader` (shader presets and custom TSL modules) is coming in this phase.
 
 Planned skills (see section 8 of `docs/superpowers/specs/2026-11-24-zee-tool-design.md`): `zee-rig`, `zee-animate`, `zee-scene`, `zee-export`, `zee-character`, `zee-ui`.
 
@@ -21,5 +20,5 @@ Planned skills (see section 8 of `docs/superpowers/specs/2026-11-24-zee-tool-des
 ## Maintaining
 
 - Edit skills here, in `skills/`. `packages/cli/template/skills/` is a copy refreshed by `pnpm --filter zee-tool build`.
-- `references/object-schema.md` (zee-object), `references/mesh-ops.md` (zee-mesh) and `references/render-presets.md` (zee-render) are generated: run `pnpm docs:schema` after any change to those schemas or presets. To add a generated file, add a `{ out, render }` job to `buildDocJobs` in `scripts/gen-schema-docs.mjs` and a line to `packages/engine/test/schema-docs.test.ts`.
+- `references/object-schema.md` (zee-object), `references/mesh-ops.md` (zee-mesh), `references/render-presets.md` (zee-render) and `references/presets.md` (zee-shader) are generated: run `pnpm docs:schema` after any change to those schemas or presets. To add a generated file, add a `{ out, render }` job to `buildDocJobs` in `scripts/gen-schema-docs.mjs` and a line to `packages/engine/test/schema-docs.test.ts`.
 - `examples/zee/skills/zee-*` must stay a copy of `skills/zee-*` (`packages/cli/test/template-skills.test.ts` checks it): `for d in skills/zee-*; do rm -rf examples/zee/skills/$(basename $d); cp -R $d examples/zee/skills/; done`.

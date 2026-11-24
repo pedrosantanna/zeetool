@@ -158,6 +158,33 @@ export function renderRenderPresetsDoc(presets, effectiveSupersample, maxDimensi
   return lines.join('\n') + '\n'
 }
 
+export function renderPresetsDoc(presetParams, presetLabels, builtinTextures) {
+  const lines = [
+    '# Shader presets',
+    '',
+    HEADER_NOTE,
+    '',
+    'Use a preset in an object file as `{ "id": "<kebab-id>", "preset": "<preset>", "params": { ... } }`. Missing params use the defaults below. Numbers outside their range are clamped (integers are rounded), and unknown keys are ignored, each with a warning.',
+    '',
+    'Texture params take a path relative to the object file (`./wood.png`) or a built-in ref:',
+    '',
+    ...builtinTextures.map((t) => `- \`${t.ref}\` (${t.label})`),
+    '',
+  ]
+  for (const [preset, defs] of Object.entries(presetParams)) {
+    lines.push(`## ${presetLabels[preset]} (\`${preset}\`)`, '')
+    lines.push('| Param | Label | Type | Default | Range | Step |', '| --- | --- | --- | --- | --- | --- |')
+    for (const d of defs) {
+      const range = d.min !== undefined || d.max !== undefined ? `${d.min ?? ''} to ${d.max ?? ''}${d.integer ? ' (integer)' : ''}` : ''
+      lines.push(
+        `| \`${d.key}\` | ${cell(d.label)} | ${d.type} | \`${JSON.stringify(d.default)}\` | ${range} | ${d.step ?? ''} |`,
+      )
+    }
+    lines.push('')
+  }
+  return lines.join('\n').replace(/\n+$/, '') + '\n'
+}
+
 /**
  * Every generated reference file as `{ out, render }`, `out` relative to the repo root.
  * To add one (for example `skills/zee-shader/references/presets.md`), push another job here.
@@ -177,6 +204,10 @@ export function buildDocJobs(api) {
     {
       out: 'skills/zee-render/references/render-presets.md',
       render: () => renderRenderPresetsDoc(api.RENDER_PRESETS, api.effectiveSupersample, api.MAX_RENDER_DIMENSION),
+    },
+    {
+      out: 'skills/zee-shader/references/presets.md',
+      render: () => renderPresetsDoc(api.PRESET_PARAMS, api.PRESET_LABELS, api.BUILTIN_TEXTURES),
     },
   ]
 }

@@ -60,11 +60,17 @@ npx zee-tool render zee/objects/robot.object.json --preset sticker --camera fron
 
 ## Troubleshooting
 
-- Chromium not found or fails to launch: run `npx playwright install chromium`, or set `ZEE_CHROMIUM_PATH` to a Chrome or Chromium binary and run the command again.
-- The command reports no GPU or a WebGL failure: run it again with `--software`.
-- Unknown preset id: copy the id exactly from `references/render-presets.md` (for example `appstore-6.9`, with the dot).
-- Unknown object id: the id is the file name without `.object.json`. Look in `zee/objects/` for the file name, or pass its path.
-- Unsupported `--camera` value: use one of `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`.
-- The image is empty or the object is cut off: check the object's `transform` and mesh size with `npx zee-tool validate`, then try `--camera iso`.
-- The background is not transparent: the preset must say `transparent: yes` in the table, and the output format must be PNG or WebP (JPG cannot be transparent).
-- A material renders flat grey: the preset or module in `materials` may be misspelled; see the `zee-shader` skill when it is installed.
+The CLI prints these texts and exits non-zero (exit code 2 for usage errors, 1 for the rest):
+
+- `Chromium not found. Run \`npx playwright install chromium\` or set ZEE_CHROMIUM_PATH.`: do what it says, then run the command again.
+- `Missing <id|path>. Usage: zee-tool render <id|path> --preset <id>`: pass an object id or a path as the first argument.
+- `Missing --preset. Valid presets: <list>`: add `--preset <id>` with an id from the list (same as `references/render-presets.md`).
+- `Unknown preset "<id>". Valid presets: <list>`: copy the id exactly from the list (for example `appstore-6.9`, with the dot).
+- `Unknown camera "<name>". Valid cameras: front, back, left, right, top, bottom, iso`: use one of those names.
+- `No object "<target>" in the workspace`: the id is the file name without `.object.json`. Look in `zee/objects/`, or pass the file path.
+- `<path>: <message>`: the object file has a problem (for example a JSON or schema error). Run `npx zee-tool validate`, fix it and render again.
+- `Render did not finish`, or a message from the page (such as a WebGL or GPU failure): run again with `--software`. If it still fails, check that the object looks right in `npx zee-tool dev`.
+- Rendering waits at most 60 seconds for the page; a timeout error means the render hung. Try `--software`.
+- The image is empty or the object is cut off: check the object's `transform` and mesh size, then try `--camera iso`.
+- The background is not transparent: the preset must say `transparent: yes` in the table, and the format must be PNG or WebP (JPG cannot be transparent).
+- A material renders default grey: the material failed (`Shader module failed: ...` or `Material failed: ...` in the app). See the `zee-shader` skill.

@@ -1,0 +1,91 @@
+---
+name: zee-shader
+description: Give a Zee Tool object a look with a built-in shader preset (pbr, toon, pixel, matcap, clay, glass) or a custom TSL module, by editing the object's materials.
+---
+
+# zee-shader
+
+Materials live in the `materials` array of an `*.object.json` file. Use a preset for common looks, or a small `*.tsl.js` module when no preset fits.
+
+## When to use
+
+- The user asks for a color, finish or style: metal, cartoon, glass, pixel art, clay, matcap.
+- The user wants a procedural pattern (stripes, gradient, noise) that no preset has.
+- A material looks wrong and its params or module need fixing.
+
+## Workflow
+
+1. Pick a look. Presets and every param (defaults, ranges): `references/presets.md`.
+   - `pbr`: metal/rough physical material with optional emissive glow.
+   - `toon`: cel-shaded bands, a rim light and an outline.
+   - `pixel`: faceted, posterized, optionally dithered look.
+   - `matcap`: lighting baked into a texture; ignores scene lights.
+   - `clay`: matte, non-metal, soft rim.
+   - `glass`: transmissive glass with refraction.
+2. If no preset fits, write `zee/shaders/<name>.tsl.js` following `references/module-contract.md`.
+3. Edit `materials` in the object file: `{ "id", "preset", "params" }` or `{ "id", "module", "params" }`. Use `"materials": []` for the mesh's own materials.
+4. Run `npx zee-tool validate` and fix every problem it prints.
+5. Look at the object in the app tab (`npx zee-tool dev`; module edits hot-reload), or render it: `npx zee-tool render <id> --preset hd` (see the `zee-render` skill).
+
+## Rules
+
+- Shaders are TSL (three.js Shading Language) only. Never write `ShaderMaterial`, raw GLSL or raw WGSL.
+- Modules have no `import` statements: they receive `{ tsl, uniforms }` in the default export.
+- The module path must end in `.tsl.js` and is relative to the object file (`../shaders/stripes.tsl.js`).
+- Colors are `#rrggbb` strings. Booleans are `true`/`false`. Numbers are clamped to the range in `references/presets.md`.
+- Textures are a path relative to the object file or a built-in ref: `builtin:matcaps/clay.png`, `builtin:matcaps/studio.png`, `builtin:matcaps/chrome.png`.
+- Only `materials[0]` is applied, and it covers the whole object. Extra entries are ignored.
+- Material ids are kebab-case and unique within the object.
+- Do not edit `references/presets.md`: it is generated.
+
+## Example: preset material
+
+```json
+"materials": [
+  { "id": "toon", "preset": "toon", "params": { "bands": 4, "outlineWidth": 0.02 } }
+]
+```
+
+See `examples/zee/objects/toon-torus.object.json`. Params you leave out use the defaults.
+
+## Example: module material
+
+`zee/objects/stripes-sphere.object.json`:
+
+```json
+"materials": [
+  { "id": "stripes", "module": "../shaders/stripes.tsl.js", "params": { "count": 12 } }
+]
+```
+
+`zee/shaders/stripes.tsl.js`:
+
+```js
+export const base = 'standard'
+export const params = [
+  { key: 'colorA', label: 'Color A', type: 'color', default: '#ff5a36' },
+  { key: 'colorB', label: 'Color B', type: 'color', default: '#1d3557' },
+  { key: 'count', label: 'Count', type: 'number', default: 8, min: 1, max: 64, integer: true },
+]
+export default function create({ tsl, uniforms }) {
+  const { mix, step, fract, uv } = tsl
+  return { colorNode: mix(uniforms.colorA, uniforms.colorB, step(0.5, fract(uv().x.mul(uniforms.count)))) }
+}
+```
+
+## Troubleshooting
+
+Warnings (the material still applies):
+
+- `only the first material is applied in this version`: `materials` has more than one entry. Keep one.
+- `<key>: <value> is outside <min>–<max>, clamped to <clamped>`: set the value inside the range.
+- `<key>: "<value>" is not a #rrggbb color, using default`: write colors as `#rrggbb`.
+- `<key>: expected number, using default` (also `expected color`, `expected boolean`, `expected texture`): the value has the wrong type.
+- `<key>: unknown parameter, ignored`: the key is not a param of that preset or module. Check `references/presets.md`.
+- `<key>: could not load "<ref>" (<reason>)`: the texture path is wrong. Use a path relative to the object file or a `builtin:` ref.
+
+Errors (the object shows the default grey `pbr` material):
+
+- `Shader module failed: <message>`: the module is broken. The messages and their fixes are in `references/module-contract.md`, for example `default export must be a function`, `returned key "<key>" is not one of colorNode, normalNode, roughnessNode, metalnessNode, emissiveNode, opacityNode, positionNode`, `<key>: expected a TSL node`, `params.<index>.<field>: <problem>`.
+- `Material failed: <message>`: a preset or the base material could not be built. Check the params against `references/presets.md`.
+- `materials.0: Invalid input` or `materials.0.module: must end with .tsl.js` from `validate`: use one of the six preset names (and only `id`, `preset`, `params`), or a path ending in `.tsl.js`.

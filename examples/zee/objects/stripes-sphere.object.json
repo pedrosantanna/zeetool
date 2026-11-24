@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "id": "stripes-sphere",
+  "name": "Stripes Sphere",
+  "mesh": {
+    "kind": "primitive",
+    "primitive": "sphere"
+  },
+  "transform": {
+    "position": [0, 0, 0],
+    "rotation": [0, 0, 0],
+    "scale": [1, 1, 1]
+  },
+  "materials": [
+    { "id": "stripes", "module": "../shaders/stripes.tsl.js", "params": {} }
+  ],
+  "rig": null,
+  "deformers": [],
+  "animations": []
+}
