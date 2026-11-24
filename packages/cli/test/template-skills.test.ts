@@ -21,7 +21,7 @@ const skills = fs.readdirSync(skillsRoot).filter((n) => n.startsWith('zee-') && 
 
 describe('skill copies', () => {
   it('finds the skills', () => {
-    expect(skills).toEqual(expect.arrayContaining(['zee-object', 'zee-mesh', 'zee-render']))
+    expect(skills).toEqual(expect.arrayContaining(['zee-object', 'zee-mesh', 'zee-render', 'zee-rig', 'zee-animate', 'zee-character']))
   })
   for (const [label, target] of Object.entries(targets)) {
     it(`${label} has exactly the skills folders`, () => {

@@ -1,0 +1,71 @@
+{
+  "version": 3,
+  "id": "hero-stylized",
+  "name": "Hero (stylized)",
+  "mesh": {
+    "kind": "character",
+    "style": "stylized",
+    "params": {
+      "height": 0.55,
+      "build": 0.45,
+      "genderPresentation": 0,
+      "headScale": 0.6,
+      "legLength": 0.5,
+      "shoulderWidth": 0.55
+    },
+    "skin": "#e8b996",
+    "outfit": "#3b5bdb"
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": {
+    "kind": "procedural"
+  },
+  "deformers": [],
+  "animations": [
+    {
+      "id": "idle",
+      "source": {
+        "kind": "loop",
+        "loop": "idle"
+      },
+      "speed": 1,
+      "loop": true
+    },
+    {
+      "id": "walk",
+      "source": {
+        "kind": "loop",
+        "loop": "walk"
+      },
+      "speed": 1,
+      "loop": true
+    },
+    {
+      "id": "wave",
+      "source": {
+        "kind": "loop",
+        "loop": "wave"
+      },
+      "speed": 1,
+      "loop": true
+    }
+  ],
+  "activeAnimation": "idle"
+}

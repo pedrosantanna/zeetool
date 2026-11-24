@@ -11,8 +11,11 @@ Skills teach an AI agent how to work with Zee Tool. Each skill is a folder with 
 | `zee-shader` | Give objects a look with shader presets or custom TSL modules (`materials`). |
 | `zee-render` | Render an object to PNG, WebP or JPG with a named preset (`zee-tool render`). |
 | `zee-scene` | Compose scenes of object instances with camera, lighting, post effects and keyframed animation; render stills and videos. |
+| `zee-rig` | Rig objects with a humanoid skeleton: GLB bone detection or a hand-written bone map. |
+| `zee-animate` | Animate with procedural humanoid loops or GLB clips, deform meshes (bend, twist, taper, lattice) and play animations in scenes. |
+| `zee-character` | Generate rigged humanoid characters from a style, proportions and colors. |
 
-Planned skills (see section 8 of `docs/superpowers/specs/2026-11-24-zee-tool-design.md`): `zee-rig`, `zee-animate`, `zee-export`, `zee-character`, `zee-ui`.
+Planned skills (see section 8 of `docs/superpowers/specs/2026-11-24-zee-tool-design.md`): `zee-export`, `zee-ui`.
 
 ## Installing into a workspace
 
@@ -21,5 +24,5 @@ Planned skills (see section 8 of `docs/superpowers/specs/2026-11-24-zee-tool-des
 ## Maintaining
 
 - Edit skills here, in `skills/`. `packages/cli/template/skills/` is a copy refreshed by `pnpm --filter zee-tool build`.
-- `references/object-schema.md` (zee-object), `references/mesh-ops.md` (zee-mesh), `references/render-presets.md` (zee-render), `references/scene-schema.md` and `references/lighting-and-video.md` (zee-scene) and `references/presets.md` (zee-shader) are generated: run `pnpm docs:schema` after any change to those schemas or presets. To add a generated file, add a `{ out, render }` job to `buildDocJobs` in `scripts/gen-schema-docs.mjs` and a line to `packages/engine/test/schema-docs.test.ts`.
+- `references/object-schema.md` (zee-object), `references/mesh-ops.md` (zee-mesh), `references/render-presets.md` (zee-render), `references/scene-schema.md` and `references/lighting-and-video.md` (zee-scene), `references/presets.md` (zee-shader), `references/humanoid-bones.md` (zee-rig), `references/loops-and-deformers.md` (zee-animate) and `references/character-params.md` (zee-character) are generated: run `pnpm docs:schema` after any change to those schemas or presets. To add a generated file, add a `{ out, render }` job to `buildDocJobs` in `scripts/gen-schema-docs.mjs` and a line to `packages/engine/test/schema-docs.test.ts`.
 - `examples/zee/skills/zee-*` must stay a copy of `skills/zee-*` (`packages/cli/test/template-skills.test.ts` checks it): `for d in skills/zee-*; do rm -rf examples/zee/skills/$(basename $d); cp -R $d examples/zee/skills/; done`.

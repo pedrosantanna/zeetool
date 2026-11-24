@@ -12,7 +12,7 @@ const sceneFiles = fs.readdirSync(sceneDir).filter((f) => f.endsWith('.scene.jso
 
 describe('example objects', () => {
   it('finds the examples', () => {
-    expect(files).toContain('csg-bracket.object.json')
+    expect(files).toEqual(expect.arrayContaining(['csg-bracket.object.json', 'hero-stylized.object.json', 'runner-videogame.object.json', 'twisted-column.object.json']))
   })
   for (const file of files) {
     it(`${file} passes parseObjectFile`, () => {
@@ -24,7 +24,7 @@ describe('example objects', () => {
 
 describe('example scenes', () => {
   it('finds the examples', () => {
-    expect(sceneFiles).toEqual(expect.arrayContaining(['showcase.scene.json', 'product-shot.scene.json']))
+    expect(sceneFiles).toEqual(expect.arrayContaining(['showcase.scene.json', 'product-shot.scene.json', 'walk-cycle.scene.json']))
   })
   for (const file of sceneFiles) {
     it(`${file} passes parseSceneFile and references existing objects`, () => {

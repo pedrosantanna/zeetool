@@ -238,6 +238,160 @@ export function renderSceneSchemaDoc(jsonSchema, trackPattern, eases) {
   )
 }
 
+export function renderHumanoidBonesDoc(bones, parents, requiredBones) {
+  const required = new Set(requiredBones)
+  const lines = [
+    '# Humanoid bones',
+    '',
+    HEADER_NOTE,
+    '',
+    `Zee Tool uses the ${bones.length} VRM 1.0 humanoid bone names below. Parents are listed root-first (\`hips\` is the root). A rig is usable when every required bone is mapped; the others are optional.`,
+    '',
+    '| Bone | Parent | Required |',
+    '| --- | --- | --- |',
+  ]
+  for (const b of bones) {
+    lines.push(`| \`${b}\` | ${parents[b] ? '`' + parents[b] + '`' : 'none (root)'} | ${required.has(b) ? 'yes' : 'no'} |`)
+  }
+  lines.push(
+    '',
+    '## Bone detection (`humanoid: "auto"`)',
+    '',
+    '- Names are parsed into a side and a core name. Namespaces (`mixamorig:`), `DEF-` and VRoid `J_Bip_C_` / `J_Bip_L_` / `J_Bip_R_` prefixes are stripped. The side comes from a prefix or suffix: `LeftArm`, `upper_arm.L`, `UpperArmL`, `leg_left`.',
+    '- Case, dots, dashes and underscores are ignored. Common aliases map to VRM names: `Pelvis` to `hips`, `Arm` to `UpperArm`, `Forearm` to `LowerArm`, `Thigh` to `UpperLeg`, `Shin` or `Calf` to `LowerLeg`, `Clavicle` to `Shoulder`, `Wrist` to `Hand`, `Ankle` to `Foot`, `Ball` or `Toe` to `Toes`.',
+    '- Spine ordinals map root-first: `Spine` or `Spine0` is `spine`, `Spine1` is `chest`, `Spine2` is `upperChest`; higher ordinals are ignored. A rig with `Spine1` but no `Spine` leaves `spine` unmapped.',
+    '- When several source bones match one target: the exact name beats an alias, then the shorter name wins, then the earlier bone in the file.',
+    '- Sided bones need a side; central bones (hips, spine, chest, upperChest, neck, head) must have none.',
+    '',
+    '## Problem texts',
+    '',
+    '- `No humanoid bone map: <n> bones, none matched`: no bone name was recognized. Write the map by hand in `rig.humanoid`.',
+    '- `Missing required humanoid bones: <list>`: the listed required bones were not found. Map them by hand.',
+    '- `Humanoid map: bone "<name>" for <bone> not found`: a hand-written map names a bone that is not in the GLB.',
+  )
+  return lines.join('\n') + '\n'
+}
+
+const LOOP_DESCRIPTIONS = {
+  idle: 'Standing breath and weight shift; arms relaxed.',
+  walk: 'Walk cycle with opposite arm and leg swing and a small hip bob.',
+  run: 'Run cycle with a faster, wider swing, bent elbows and a forward torso lean.',
+  jump: 'One jump: crouch, take-off, air time with arms up, landing.',
+  wave: 'Right arm raised and waving three times while standing.',
+  dance: 'Rhythmic hip sway with bounce and alternating arm pumps.',
+}
+
+const DEFORMER_DESCRIPTIONS = {
+  bend: 'Bends the part of the mesh from `center` to `center + extent` along `axis` through `angle` degrees; the mesh beyond that continues straight along the bend tangent.',
+  twist: 'Rotates each slice around `axis` by `angle` times its position along the axis divided by `extent` (clamped 0 to 1), so the twist grows from 0 at the origin to the full angle at `extent`.',
+  taper: 'Scales the two other axes by `1 + amount * t`, where `t` runs from 0 to 1 over `extent` along `axis`. A negative amount narrows the mesh toward the far end.',
+  lattice: 'Free-form deformation: a grid of `resolution` points over the mesh bounding box, each moved by its `[x, y, z]` offset in `offsets` (x varies fastest, then y, then z); the mesh follows by trilinear interpolation.',
+}
+
+export function renderLoopsAndDeformersDoc(loopIds, durations, objectJsonSchema) {
+  const lines = [
+    '# Loops and deformers',
+    '',
+    HEADER_NOTE,
+    '',
+    '## Procedural loops',
+    '',
+    'Use a loop id in `animations[].source` as `{ "kind": "loop", "loop": "<id>" }`. Loops are authored against the humanoid bone names, so they work on generated characters and on GLB rigs with a bone map. Each loop returns exactly to its first pose at the end of its duration, so it repeats without a jump. `speed` divides the duration.',
+    '',
+    '| Loop | Duration (s) | What it does |',
+    '| --- | --- | --- |',
+  ]
+  for (const id of loopIds) lines.push(`| \`${id}\` | ${durations[id]} | ${cell(LOOP_DESCRIPTIONS[id] ?? '')} |`)
+  lines.push(
+    '',
+    '`style: "stylized"` characters exaggerate every motion by 30 percent.',
+    '',
+    '## Deformers',
+    '',
+    'Deformers are the `deformers` array of an object file. They reshape the mesh in array order, before any animation. Angles are in degrees. `axis` is `x`, `y` or `z` of the mesh before the object transform.',
+    '',
+  )
+  const items = objectJsonSchema.properties?.deformers?.items ?? {}
+  const variants = items.anyOf ?? items.oneOf ?? [items]
+  for (const v of variants) {
+    const kind = v.properties?.kind?.const
+    if (kind && DEFORMER_DESCRIPTIONS[kind]) lines.push(`\`${kind}\`: ${DEFORMER_DESCRIPTIONS[kind]}`, '')
+    table(`Deformer (${variantLabel(v, variants)})`, v, lines, {})
+  }
+  return lines.join('\n').replace(/\n+$/, '') + '\n'
+}
+
+const PARAM_NOTES = {
+  height: 'Total height from 1.45 m (0) to 1.95 m (1); widths and limb thickness scale with it.',
+  build: 'Slim to heavy: limb thickness (0.7x to 1.4x), neck thickness and hip width.',
+  genderPresentation: 'Continuous body-shape axis, never a switch: negative values widen the shoulders and thin the hips; positive values narrow the shoulders and widen the hips and thighs.',
+  headScale: 'Head height, up or down by 25 percent around the style default.',
+  legLength: 'Where the hip joint sits: 45 percent (0) to 55 percent (1) of the height.',
+  shoulderWidth: 'Distance between the shoulder joints; arms follow.',
+}
+
+export function renderCharacterParamsDoc(objectJsonSchema, styles, proportions) {
+  const meshes = objectJsonSchema.properties?.mesh?.anyOf ?? objectJsonSchema.properties?.mesh?.oneOf ?? []
+  const char = meshes.find((m) => m.properties?.kind?.const === 'character')
+  const paramsSchema = char?.properties?.params ?? {}
+  const defaults = Object.fromEntries(Object.entries(paramsSchema.properties ?? {}).map(([k, p]) => [k, p.default]))
+  const r = (n) => Math.round(n * 1000) / 1000
+  const metrics = {
+    height: 'height',
+    headHeight: 'head height',
+    hipJointY: 'hip joint height',
+    shoulderWidth: 'shoulder width',
+    hipsWidth: 'hip width',
+    limbScale: 'limb scale',
+  }
+  const lines = [
+    '# Character parameters',
+    '',
+    HEADER_NOTE,
+    '',
+    'A character object has `mesh: { "kind": "character", "style", "params", "skin", "outfit" }` and `rig: { "kind": "procedural" }`. `skin` and `outfit` are `#rrggbb` colors. Omitted `params` use the defaults below. Values outside the range are rejected.',
+    '',
+    '## Params',
+    '',
+    '| Param | Range | Default | What it changes | Effect from min to max (meters, style stylized) |',
+    '| --- | --- | --- | --- | --- |',
+  ]
+  for (const [key, p] of Object.entries(paramsSchema.properties ?? {})) {
+    const lo = proportions('stylized', { ...defaults, [key]: p.minimum })
+    const hi = proportions('stylized', { ...defaults, [key]: p.maximum })
+    const effects = Object.entries(metrics)
+      .filter(([m]) => r(lo[m]) !== r(hi[m]))
+      .map(([m, label]) => `${label} ${r(lo[m])} to ${r(hi[m])}`)
+      .join('; ')
+    lines.push(
+      `| \`${key}\` | ${p.minimum} to ${p.maximum} | \`${JSON.stringify(p.default)}\` | ${cell(PARAM_NOTES[key] ?? p.description ?? '')} | ${cell(effects)} |`,
+    )
+  }
+  lines.push(
+    '',
+    '## Styles',
+    '',
+    'Heads tall is the body height divided by the head height at the default params. It is the main difference between styles.',
+    '',
+    '| Style | Heads tall | Height at defaults (m) | Look |',
+    '| --- | --- | --- | --- |',
+  )
+  const looks = {
+    stylized: 'Big head, thick limbs, large hands and feet, smooth 16-segment shapes, exaggerated animation.',
+    realistic: 'Natural proportions and smooth 24-segment shapes.',
+    videogame: 'Low-poly 6-segment shapes with flat shading.',
+  }
+  for (const s of styles) {
+    const p = proportions(s, defaults)
+    lines.push(`| \`${s}\` | ${r(p.height / p.headHeight)} | ${r(p.height)} | ${looks[s] ?? ''} |`)
+  }
+  lines.push(
+    '',
+    'The character faces +Z, stands on y = 0, and is built in a T-pose. The skin and outfit colors become two materials; `materials` on the object overrides them.',
+  )
+  return lines.join('\n') + '\n'
+}
+
 /**
  * Every generated reference file as `{ out, render }`, `out` relative to the repo root.
  * To add one (for example `skills/zee-shader/references/presets.md`), push another job here.
@@ -271,6 +425,20 @@ export function buildDocJobs(api) {
       out: 'skills/zee-scene/references/lighting-and-video.md',
       render: () => renderLightingAndVideoDoc(api.LIGHTING_PRESETS, api.VIDEO_PRESETS),
     },
+    {
+      out: 'skills/zee-rig/references/humanoid-bones.md',
+      render: () => renderHumanoidBonesDoc(api.HUMANOID_BONES, api.HUMANOID_PARENT, api.requiredBonesMissing({})),
+    },
+    {
+      out: 'skills/zee-animate/references/loops-and-deformers.md',
+      render: () =>
+        renderLoopsAndDeformersDoc(api.LOOP_IDS, api.LOOP_DURATIONS, z.toJSONSchema(api.objectFileSchema)),
+    },
+    {
+      out: 'skills/zee-character/references/character-params.md',
+      render: () =>
+        renderCharacterParamsDoc(z.toJSONSchema(api.objectFileSchema), api.CHARACTER_STYLES, api.mannequinProportions),
+    },
   ]
 }
 
@@ -281,7 +449,8 @@ if (isMain) {
   // zod is a dependency of the engine, not of the repo root: resolve it from there.
   const requireFromEngine = createRequire(path.join(root, 'packages/engine/package.json'))
   const { z } = await import(pathToFileURL(requireFromEngine.resolve('zod')).href)
-  for (const job of buildDocJobs({ ...engine, z })) {
+  const rig = await import('../packages/engine/dist/rig/index.js')
+  for (const job of buildDocJobs({ ...engine, ...rig, z })) {
     const out = path.join(root, job.out)
     fs.mkdirSync(path.dirname(out), { recursive: true })
     fs.writeFileSync(out, job.render())

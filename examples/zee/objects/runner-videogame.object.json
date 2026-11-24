@@ -1,0 +1,53 @@
+{
+  "version": 3,
+  "id": "runner-videogame",
+  "name": "Runner (videogame)",
+  "mesh": {
+    "kind": "character",
+    "style": "videogame",
+    "params": {
+      "height": 0.6,
+      "build": 0.35,
+      "genderPresentation": -0.3,
+      "headScale": 0.4,
+      "legLength": 0.6,
+      "shoulderWidth": 0.5
+    },
+    "skin": "#c68642",
+    "outfit": "#e03131"
+  },
+  "transform": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "materials": [],
+  "rig": {
+    "kind": "procedural"
+  },
+  "deformers": [],
+  "animations": [
+    {
+      "id": "run",
+      "source": {
+        "kind": "loop",
+        "loop": "run"
+      },
+      "speed": 1.2,
+      "loop": true
+    }
+  ],
+  "activeAnimation": "run"
+}

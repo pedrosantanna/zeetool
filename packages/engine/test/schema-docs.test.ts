@@ -10,6 +10,10 @@ import { VIDEO_PRESETS } from '../src/render/videoPresets.js'
 import { MAX_MESH_OP_DEPTH, MAX_MESH_OP_NODES, meshOpSchema } from '../src/schema/meshOps.js'
 import { BUILTIN_TEXTURES, PRESET_LABELS, PRESET_PARAMS } from '../src/shaders/params.js'
 import { MAX_RENDER_DIMENSION, RENDER_PRESETS, effectiveSupersample } from '../src/render/presets.js'
+import { HUMANOID_PARENT, requiredBonesMissing } from '../src/rig/humanoid.js'
+import { LOOP_DURATIONS } from '../src/rig/loops.js'
+import { mannequinProportions } from '../src/rig/mannequin.js'
+import { CHARACTER_STYLES, HUMANOID_BONES, LOOP_IDS } from '../src/schema/object.js'
 // @ts-expect-error plain .mjs script without type declarations
 import { buildDocJobs } from '../../../scripts/gen-schema-docs.mjs'
 
@@ -33,6 +37,13 @@ const jobs: { out: string; render: () => string }[] = buildDocJobs({
   PRESET_PARAMS,
   PRESET_LABELS,
   BUILTIN_TEXTURES,
+  HUMANOID_BONES,
+  HUMANOID_PARENT,
+  requiredBonesMissing,
+  LOOP_IDS,
+  LOOP_DURATIONS,
+  CHARACTER_STYLES,
+  mannequinProportions,
 })
 
 describe('generated skill references', () => {
@@ -43,6 +54,9 @@ describe('generated skill references', () => {
     'skills/zee-shader/references/presets.md',
     'skills/zee-scene/references/scene-schema.md',
     'skills/zee-scene/references/lighting-and-video.md',
+    'skills/zee-rig/references/humanoid-bones.md',
+    'skills/zee-animate/references/loops-and-deformers.md',
+    'skills/zee-character/references/character-params.md',
   ]) {
     it(`${out} is up to date`, () => {
       const job = jobs.find((j) => j.out === out)
