@@ -30,6 +30,8 @@
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",
+    "gifenc": "1.0.3",
+    "mediabunny": "1.66.4",
     "three": "0.187.0",
     "three-bvh-csg": "0.0.19",
     "three-mesh-bvh": "^0.9.18",
