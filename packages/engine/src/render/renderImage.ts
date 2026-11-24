@@ -18,6 +18,11 @@ export interface RenderHooks {
   pause(): () => void
   /** Applies `aspect` to the active camera (perspective aspect or ortho frustum) and returns a restore function. */
   setAspect(aspect: number): () => void
+  /**
+   * Optional: draws one frame into `renderer.domElement` synchronously (e.g. through the post pipeline).
+   * When absent, `renderer.render(scene, camera)` is used.
+   */
+  render?(): void
 }
 
 /** Size of the GPU render target for a preset, before the downscale to the final image. */
@@ -64,7 +69,8 @@ export async function renderImage(hooks: RenderHooks, preset: RenderPreset): Pro
 
     // renderAsync is deprecated in three 0.187; the renderer is already initialised, so a synchronous render
     // also keeps the draw and the drawImage below in the same task.
-    renderer.render(scene, camera)
+    if (hooks.render) hooks.render()
+    else renderer.render(scene, camera)
 
     // Same task as the render: the drawing buffer is still valid for drawImage.
     const out = document.createElement('canvas')

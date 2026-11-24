@@ -80,10 +80,10 @@ Conventions:
 | three-gltf-extensions (takahirox) | https://github.com/takahirox/three-gltf-extensions | MIT | candidate | yes | KHR_materials_variants and other extension plugins. |
 | three-js-fbx-exporter | https://www.pkgstats.com/pkg:three-js-fbx-exporter | MIT | candidate | no | ASCII FBX, no bind poses or animation curves. |
 | @comfyorg/fbx-exporter-three | https://www.pkgstats.com/pkg:@comfyorg/fbx-exporter-three | unknown | candidate | no | Binary FBX, claims skinning and animation. Test in Blender and Unity before trusting. |
-| mediabunny | https://github.com/Vanilagy/mediabunny | MPL-2.0 | candidate (video) | yes | WebCodecs muxing to MP4/WebM/MKV/MOV, `CanvasSource`, Node server package. |
+| mediabunny | https://github.com/Vanilagy/mediabunny | MPL-2.0 | dependency | yes | 1.66.4. MP4 (H.264) / WebM (VP9) export from a canvas via WebCodecs: `Output`, `Mp4OutputFormat`, `WebMOutputFormat`, `BufferTarget`, `CanvasSource`, `canEncodeVideo`. Used unmodified (MPL-2.0 file-level copyleft applies only to changes to its own files). |
 | CCapture.js v2 | https://github.com/spite/ccapture.js | MIT | candidate (video) | yes | Fixed-framerate capture, WebCodecs MP4/WebM, GIF via gifenc. |
 | canvas-record | https://github.com/dmnsgn/canvas-record | MIT | candidate | no | Encoder abstraction (WebCodecs, mp4-wasm, ffmpeg.wasm, GIF). |
-| gifenc | https://github.com/mattdesl/gifenc | MIT | candidate (GIF) | no | Fast GIF encoder used by CCapture v2. |
+| gifenc | https://github.com/mattdesl/gifenc | MIT | dependency | yes | 1.0.3. Animated GIF export: `GIFEncoder`, `quantize`, `applyPalette`. No types shipped; local declaration in `packages/engine/src/render/gifenc.d.ts`. |
 | gif.js | https://github.com/jnordberg/gif.js | MIT | reference | no | Classic worker-based encoder; low maintenance. |
 | ffmpeg.wasm | https://github.com/ffmpegwasm/ffmpeg.wasm | LGPL/GPL | reference | yes | Widest codec coverage but 20 MB+ and slow; license requires care. Not a default. |
 | headless-gl | https://github.com/stackgl/headless-gl | MIT | reference | yes | WebGL 1 conformant, WebGL2 untested. Unit tests only. |
