@@ -4,6 +4,7 @@ import {
   PRESET_LABELS,
   PRESET_PARAMS,
   SHADER_PRESETS,
+  isGraphMaterial,
   isModuleMaterial,
   resolveParams,
   type MaterialSpec,
@@ -43,7 +44,14 @@ const PRESET_OPTIONS: { mode: Mode; label: string }[] = [
 function modeOf(materials: MaterialSpec[]): Mode {
   const spec = materials[0]
   if (!spec) return 'source'
-  return isModuleMaterial(spec) ? 'custom' : spec.preset
+  return isModuleMaterial(spec) || isGraphMaterial(spec) ? 'custom' : spec.preset
+}
+
+/** Stable identity of a material's shader source: preset name, module path or graph JSON. */
+function sourceKey(spec: MaterialSpec): string {
+  if (isModuleMaterial(spec)) return `module:${spec.module}`
+  if (isGraphMaterial(spec)) return `graph:${JSON.stringify(spec.graph)}`
+  return `preset:${spec.preset}`
 }
 
 function sameParams(a: Record<string, ParamValue>, b: Record<string, ParamValue>): boolean {
@@ -58,9 +66,8 @@ export function sameMaterials(a: MaterialSpec[], b: MaterialSpec[]): boolean {
     a.every((x, i) => {
       const y = b[i]!
       if (x.id !== y.id) return false
-      if (isModuleMaterial(x) !== isModuleMaterial(y)) return false
-      if (isModuleMaterial(x) ? x.module !== (y as typeof x).module : x.preset !== (y as typeof x).preset) return false
-      return sameParams(x.params, y.params)
+      if (sourceKey(x) !== sourceKey(y)) return false
+      return sameParams(x.params ?? {}, y.params ?? {})
     })
   )
 }
@@ -73,6 +80,8 @@ function normalizeParam(def: ParamDef, v: ParamValue): ParamValue {
 
 /** `spec` with `def.key` set to `v`; a value equal to the default is dropped, so only differences are written. */
 export function withParam(spec: MaterialSpec, def: ParamDef, v: ParamValue): MaterialSpec {
+  // Graph materials keep their values on nodes; they are edited in the node view, not here.
+  if (isGraphMaterial(spec)) return spec
   const { [def.key]: _, ...params } = spec.params
   const value = normalizeParam(def, v)
   if (value !== normalizeParam(def, def.default)) params[def.key] = value
@@ -100,8 +109,14 @@ export function MaterialSection(props: MaterialSectionProps) {
   const shown = gesture.live ?? value
   const mode = modeOf(value)
   const spec = shown[0]
-  const defs: ParamDef[] = !spec ? [] : isModuleMaterial(spec) ? (moduleParams ?? []) : PRESET_PARAMS[spec.preset]
-  const values = spec ? resolveParams(defs, spec.params).values : {}
+  const defs: ParamDef[] = !spec
+    ? []
+    : isModuleMaterial(spec)
+      ? (moduleParams ?? [])
+      : isGraphMaterial(spec)
+        ? []
+        : PRESET_PARAMS[spec.preset]
+  const values = spec ? resolveParams(defs, spec.params ?? {}).values : {}
 
   const pick = (next: Mode) => {
     if (next === mode || next === 'custom') return

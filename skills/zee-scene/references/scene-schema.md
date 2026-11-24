@@ -105,6 +105,13 @@ Instance transform, applied on top of the object transform.
 | `module` | string | yes |  | Path to a custom shader module (*.tsl.js), relative to the object file. |
 | `params` | object | no | `{}` | Parameter values by key; missing keys use the preset or module defaults. |
 
+## instances[].materials[] (has `graph`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `graph` | object | yes |  | Node graph compiled to a standard node material. |
+
 ## post.effects[] (kind `bloom`)
 
 | Field | Type | Required | Default | Description |
@@ -152,6 +159,16 @@ Instance transform, applied on top of the object transform.
 | `target` | string | yes |  | Animated property: instance:<id>.position\|rotation\|scale, camera.position\|target\|fov, lighting.rotation\|intensity or environment.intensity. (pattern `^(instance:[a-z0-9][a-z0-9-]*\.(position\|rotation\|scale)\|camera\.(position\|target\|fov)\|lighting\.(rotation\|intensity)\|environment\.intensity)$`) |
 | `keys` | object[] | yes |  | Keyframes; sorted by time on evaluation. |
 
+## instances[].materials[].graph
+
+Node graph compiled to a standard node material.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `nodes` | object[] | yes |  | Graph nodes (at most 128, exactly one of type output). |
+| `edges` | object[] | no | `[]` | Connections from an output port to an input port. |
+| `output` | string | yes |  | Id of the output node. |
+
 ## timeline.tracks[].keys[]
 
 | Field | Type | Required | Default | Description |
@@ -159,6 +176,22 @@ Instance transform, applied on top of the object transform.
 | `t` | number | yes |  | Time in seconds, within [0, timeline.duration]. (min 0) |
 | `value` | number \| [number, number, number] | yes |  | Number for fov, lighting and environment targets; [x, y, z] for position, rotation, scale and camera.target. |
 | `ease` | "linear" \| "ease-in" \| "ease-out" \| "ease-in-out" \| "step" | no | `"linear"` | Easing from this key to the next: linear, ease-in, ease-out, ease-in-out or step. |
+
+## instances[].materials[].graph.nodes[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case node id, unique in the graph. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `type` | "uv" \| "time" \| "position" \| "normal" \| "color" \| "float" \| "vec3" \| "texture" \| "noise" \| "fresnel" \| "mix" \| "add" \| "multiply" \| "subtract" \| "step" \| "smoothstep" \| "sin" \| "remap" \| "output" | yes |  | Node type; its ports and params are declared by GRAPH_NODES in the engine. |
+| `params` | object | no | `{}` | Param values and the values of unconnected inputs, by key. |
+| `position` | [number, number] | yes |  | Editor position [x, y]; ignored by the compiler. |
+
+## instances[].materials[].graph.edges[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `from` | string | yes |  | Source `<nodeId>.<output port>`. |
+| `to` | string | yes |  | Target `<nodeId>.<input port>`; an input takes at most one edge. |
 
 ## Track targets and eases
 

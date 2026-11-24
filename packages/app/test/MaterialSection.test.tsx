@@ -134,7 +134,7 @@ describe('MaterialSection', () => {
     fireEvent.pointerMove(handle, { clientX: 3, pointerId: 1, shiftKey: true })
     expect(onCommit).not.toHaveBeenCalled()
     fireEvent.pointerUp(handle, { clientX: 3, pointerId: 1, shiftKey: true })
-    const params = onChange.mock.lastCall![0][0]!.params
+    const params = onChange.mock.lastCall![0][0]!.params!
     expect(params.emissiveIntensity).toBeCloseTo(3) // 3 px * 0.1 * 10
     expect(onCommit).toHaveBeenCalledTimes(1)
   })
@@ -148,7 +148,7 @@ describe('MaterialSection', () => {
     fireEvent.pointerUp(handle, { clientX: 10, pointerId: 1 })
     expect(onCommit).not.toHaveBeenCalled()
     expect(onReload).toHaveBeenCalledTimes(1)
-    expect(onReload.mock.lastCall![0][0]!.params.rimAmount).toBeCloseTo(0.35)
+    expect(onReload.mock.lastCall![0][0]!.params!.rimAmount).toBeCloseTo(0.35)
   })
 
   it('renders warnings and the error, and hides both when empty', () => {

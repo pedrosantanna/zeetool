@@ -1,6 +1,14 @@
 import type { Texture } from 'three'
 import type { Node, NodeMaterial } from 'three/webgpu'
-import { BUILTIN_PREFIX, type MaterialSpec, type ParamValue, type ShaderPreset } from '../schema/material.js'
+import {
+  BUILTIN_PREFIX,
+  isGraphMaterial,
+  type MaterialSpec,
+  type ParamValue,
+  type ShaderGraph,
+  type ShaderPreset,
+} from '../schema/material.js'
+import { compileGraph, GraphError, graphTopologyHash } from './graph/compile.js'
 import { PRESET_PARAMS, type ParamDef, resolveParams } from './params.js'
 import { createModuleMaterial, ShaderModuleError } from './moduleMaterial.js'
 import { buildClay } from './presets/clay.js'
@@ -10,7 +18,7 @@ import { buildPbr } from './presets/pbr.js'
 import { buildPixel } from './presets/pixel.js'
 import { buildToon } from './presets/toon.js'
 
-export { ShaderModuleError }
+export { GraphError, ShaderModuleError }
 export { defaultLoadTexture } from './textures.js'
 
 export interface MaterialContext {
@@ -25,7 +33,7 @@ export interface MaterialContext {
 }
 
 export interface MaterialBuild {
-  /** `preset:<name>` or `module:<resolved url>` (without the version). */
+  /** `preset:<name>`, `module:<resolved url>` (without the version) or `graph:<topology hash>`. */
   key: string
   material: NodeMaterial
   /** Extra hull passes rendered with the same geometry (toon outline). */
@@ -38,12 +46,19 @@ export interface MaterialBuild {
   uniforms: Record<string, Node & { value: unknown }>
   /** Applies new param values in place through the uniforms; returns resolveParams/texture warnings. */
   update(params: Record<string, ParamValue>): Promise<string[]>
+  /**
+   * Graph builds only: writes the param values of a graph with the same topology (same key) into the
+   * uniforms; returns warnings. `update` is a no-op for graph builds.
+   */
+  updateGraph?(graph: ShaderGraph): Promise<string[]>
   dispose(): void
 }
 
 export interface MaterialReport {
   warnings: string[]
   error: string | null
+  /** Graph materials: the node the error belongs to, when there is one. */
+  errorNodeId?: string
 }
 
 /** What a preset builder returns; `createMaterial` adds param resolution around it. */
@@ -89,16 +104,40 @@ export function createMaterialContext(opts: MaterialContextOptions): MaterialCon
   }
 }
 
+/** Same key → the binder updates the build in place. Graph keys change only with the graph topology. */
 export function materialKey(spec: MaterialSpec, ctx: MaterialContext): string {
-  return 'module' in spec ? `module:${ctx.resolveModule(spec.module)}` : `preset:${spec.preset}`
+  if ('module' in spec) return `module:${ctx.resolveModule(spec.module)}`
+  if (isGraphMaterial(spec)) return `graph:${graphTopologyHash(spec.graph)}`
+  return `preset:${spec.preset}`
+}
+
+async function createGraphMaterial(graph: ShaderGraph, ctx: MaterialContext): Promise<MaterialBuild> {
+  const compiled = await compileGraph(graph, ctx)
+  return {
+    key: `graph:${graphTopologyHash(graph)}`,
+    material: compiled.material,
+    shells: [],
+    warnings: compiled.warnings,
+    params: [],
+    uniforms: compiled.uniforms,
+    update: async () => [],
+    async updateGraph(next) {
+      const r = await compiled.update(next)
+      // Only reachable on a key collision: the binder rebuilds when the topology hash differs.
+      return r === false ? ['graph topology changed; reload the material to rebuild it'] : r
+    },
+    dispose: () => compiled.dispose(),
+  }
 }
 
 /**
- * Builds a TSL node material for a preset or a custom module. Preset builds never throw (bad params and
- * texture failures become warnings); module failures reject with `ShaderModuleError`.
+ * Builds a TSL node material for a preset, a custom module or a node graph. Preset builds never throw
+ * (bad params and texture failures become warnings); module failures reject with `ShaderModuleError`
+ * and graph failures (cycles, type mismatches) with `GraphError`.
  */
 export async function createMaterial(spec: MaterialSpec, ctx: MaterialContext): Promise<MaterialBuild> {
   if ('module' in spec) return createModuleMaterial(spec, ctx)
+  if (isGraphMaterial(spec)) return createGraphMaterial(spec.graph, ctx)
   const defs = PRESET_PARAMS[spec.preset]
   const resolved = resolveParams(defs, spec.params)
   const parts = await PRESET_BUILDERS[spec.preset](resolved.values, ctx)

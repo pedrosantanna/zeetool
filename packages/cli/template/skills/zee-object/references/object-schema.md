@@ -65,6 +65,13 @@ Object transform.
 | `module` | string | yes |  | Path to a custom shader module (*.tsl.js), relative to the object file. |
 | `params` | object | no | `{}` | Parameter values by key; missing keys use the preset or module defaults. |
 
+## materials[] (has `graph`)
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case material id, unique in the object. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `graph` | object | yes |  | Node graph compiled to a standard node material. |
+
 ## mesh.root (op `primitive`)
 
 A primitive leaf.
@@ -108,3 +115,29 @@ Extrudes a 2D profile.
 | `profile` | [number, number][] | yes |  | Closed 2D outline [[x, y], ...] in the XY plane, at least 3 points. |
 | `depth` | number | yes |  | Extrusion depth along z, centered on the origin. |
 | `bevel` | number | no |  | Bevel size; 0 or absent means no bevel. (min 0) |
+
+## materials[].graph
+
+Node graph compiled to a standard node material.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `nodes` | object[] | yes |  | Graph nodes (at most 128, exactly one of type output). |
+| `edges` | object[] | no | `[]` | Connections from an output port to an input port. |
+| `output` | string | yes |  | Id of the output node. |
+
+## materials[].graph.nodes[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `id` | string | yes |  | Kebab-case node id, unique in the graph. (pattern `^[a-z0-9][a-z0-9-]*$`) |
+| `type` | "uv" \| "time" \| "position" \| "normal" \| "color" \| "float" \| "vec3" \| "texture" \| "noise" \| "fresnel" \| "mix" \| "add" \| "multiply" \| "subtract" \| "step" \| "smoothstep" \| "sin" \| "remap" \| "output" | yes |  | Node type; its ports and params are declared by GRAPH_NODES in the engine. |
+| `params` | object | no | `{}` | Param values and the values of unconnected inputs, by key. |
+| `position` | [number, number] | yes |  | Editor position [x, y]; ignored by the compiler. |
+
+## materials[].graph.edges[]
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `from` | string | yes |  | Source `<nodeId>.<output port>`. |
+| `to` | string | yes |  | Target `<nodeId>.<input port>`; an input takes at most one edge. |

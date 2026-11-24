@@ -86,7 +86,7 @@ export async function runValidate(opts: ValidateOptions): Promise<ValidateResult
           addProblem(`module ${material.module} must not import other modules`)
         }
       }
-      for (const value of Object.values(material.params)) {
+      for (const value of Object.values(material.params ?? {})) {
         if (!isTextureParam(value)) continue
         const tex = path.resolve(dir, value)
         if (!fs.existsSync(tex)) addProblem(`missing file: ${value}`)

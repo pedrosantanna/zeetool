@@ -1,8 +1,9 @@
 import { type Material, Mesh, type Object3D, type Texture } from 'three'
-import type { MaterialSpec } from '../schema/material.js'
+import { isGraphMaterial, type MaterialSpec } from '../schema/material.js'
 import {
   createMaterial,
   createMaterialContext,
+  GraphError,
   type MaterialBuild,
   type MaterialContext,
   type MaterialReport,
@@ -31,6 +32,8 @@ interface Current {
   build: MaterialBuild
   /** Set when `build` is the grey fallback shown because `id` failed. */
   error: string | null
+  /** Graph node the error belongs to. */
+  errorNodeId?: string
 }
 
 interface Pending {
@@ -108,8 +111,8 @@ export class MaterialBinder {
     const cur = this.current
     if (cur && cur.id === id) {
       if (this.assignedTo !== this.root) this.assign(cur.build)
-      if (cur.error !== null) return { warnings, error: cur.error }
-      const updateWarnings = await cur.build.update(spec.params)
+      if (cur.error !== null) return failed(warnings, cur.error, cur.errorNodeId)
+      const updateWarnings = await updateBuild(cur.build, spec)
       return { warnings: [...warnings, ...updateWarnings], error: null }
     }
 
@@ -138,29 +141,32 @@ export class MaterialBinder {
       }
       if (entry.adopted) {
         // An earlier waiter already adopted this build; only the params of this call remain to apply.
-        const updateWarnings = await build.update(spec.params)
+        const updateWarnings = await updateBuild(build, spec)
         return { warnings: [...warnings, ...updateWarnings], error: null }
       }
       entry.adopted = true
       this.swap({ id, build, error: null })
       if (entry.startedBy === token) return { warnings: [...warnings, ...build.warnings], error: null }
       // The build was started by an earlier (superseded) call with its params; apply this call's.
-      const updateWarnings = await build.update(spec.params)
+      const updateWarnings = await updateBuild(build, spec)
       return { warnings: [...warnings, ...updateWarnings], error: null }
     }
 
     const error =
       failure instanceof ShaderModuleError
         ? `Shader module failed: ${failure.message}`
-        : `Material failed: ${failure instanceof Error ? failure.message : String(failure)}`
-    if (!latest) return { warnings, error }
+        : failure instanceof GraphError
+          ? `Graph failed: ${failure.message}`
+          : `Material failed: ${failure instanceof Error ? failure.message : String(failure)}`
+    const errorNodeId = failure instanceof GraphError && failure.nodeId !== null ? failure.nodeId : undefined
+    if (!latest) return failed(warnings, error, errorNodeId)
     const fallback = await this.create(DEFAULT_SPEC, ctx)
     if (token !== this.token || this.disposed) {
       fallback.dispose()
-      return { warnings, error }
+      return failed(warnings, error, errorNodeId)
     }
-    this.swap({ id, build: fallback, error })
-    return { warnings, error }
+    this.swap({ id, build: fallback, error, ...(errorNodeId === undefined ? {} : { errorNodeId }) })
+    return failed(warnings, error, errorNodeId)
   }
 
   dispose(): void {
@@ -216,6 +222,16 @@ export class MaterialBinder {
     this.current?.build.dispose()
     this.current = null
   }
+}
+
+function failed(warnings: string[], error: string, errorNodeId: string | undefined): MaterialReport {
+  return errorNodeId === undefined ? { warnings, error } : { warnings, error, errorNodeId }
+}
+
+/** Graph specs carry their values in the graph; the others in `params`. */
+function updateBuild(build: MaterialBuild, spec: MaterialSpec): Promise<string[]> {
+  if (isGraphMaterial(spec)) return build.updateGraph ? build.updateGraph(spec.graph) : Promise.resolve([])
+  return build.update(spec.params)
 }
 
 function meshesOf(root: Object3D): Mesh[] {
