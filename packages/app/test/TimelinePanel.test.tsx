@@ -71,7 +71,8 @@ function fakeStage(): FakeStage {
   return s
 }
 
-function setup(opts: { file?: SceneFile; selected?: string | null; stage?: FakeStage | null } = {}) {
+function setup(opts: { file?: SceneFile; selected?: string | null; stage?: FakeStage | null; expanded?: boolean } = {}) {
+  localStorage.setItem('zee.timeline.expanded', opts.expanded === false ? '0' : '1')
   const stage = opts.stage === undefined ? fakeStage() : opts.stage
   const onCommit = vi.fn<(next: SceneFile, label: string) => void>()
   const file = opts.file ?? sceneFile()
@@ -92,6 +93,12 @@ function mockLane(el: HTMLElement, width = 400) {
     ({ left: 0, top: 0, right: width, bottom: 20, width, height: 20, x: 0, y: 0, toJSON() {} }) as DOMRect
 }
 
+/** Opens the Key menu and picks an entry. */
+async function pickKey(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await user.click(screen.getByTestId('timeline-key'))
+  await user.click(await screen.findByTestId(id))
+}
+
 const lastCommit = (fn: ReturnType<typeof vi.fn>) => fn.mock.lastCall as [SceneFile, string]
 
 afterEach(() => {
@@ -106,10 +113,10 @@ afterEach(() => {
 describe('TimelinePanel', () => {
   it('shows the time and frame readouts at the scene fps', () => {
     const { stage } = setup({ file: sceneFile([], { duration: 4, fps: 24 }) })
-    expect(screen.getByTestId('timeline-time').textContent).toBe('0.00 / 4.00 s')
+    expect(screen.getByTestId('timeline-time').textContent).toBe('00:00.00 / 00:04.00')
     expect(screen.getByTestId('timeline-frame').textContent).toContain('0 / 96')
     act(() => stage.emit(1.5))
-    expect(screen.getByTestId('timeline-time').textContent).toBe('1.50 / 4.00 s')
+    expect(screen.getByTestId('timeline-time').textContent).toBe('00:01.12 / 00:04.00')
     expect(screen.getByTestId('timeline-frame').textContent).toContain('36 / 96')
   })
 
@@ -161,7 +168,7 @@ describe('TimelinePanel', () => {
     fireEvent.pointerUp(scrubber, { clientX: 201, pointerId: 1 })
     fireEvent.pointerMove(scrubber, { clientX: 300, pointerId: 1 })
     expect(stage.setTime).toHaveBeenCalledTimes(2)
-    expect(screen.getByTestId('timeline-time').textContent).toBe('2.00 / 4.00 s')
+    expect(screen.getByTestId('timeline-time').textContent).toBe('00:02.00 / 00:04.00')
   })
 
   it('arrow keys on the scrubber step one frame', async () => {
@@ -185,7 +192,7 @@ describe('TimelinePanel', () => {
     const user = userEvent.setup()
     const { stage, onCommit } = setup()
     act(() => stage.emit(1.5))
-    await user.click(screen.getByTestId('timeline-key-position'))
+    await pickKey(user, 'timeline-key-position')
     expect(stage.instanceTransform).toHaveBeenCalledWith('hero')
     const [next, label] = lastCommit(onCommit)
     expect(label).toBe('Keyframe')
@@ -198,11 +205,11 @@ describe('TimelinePanel', () => {
     const user = userEvent.setup()
     const { stage, onCommit } = setup()
     act(() => stage.emit(1))
-    await user.click(screen.getByTestId('timeline-key-rotation'))
+    await pickKey(user, 'timeline-key-rotation')
     expect(lastCommit(onCommit)[0].timeline.tracks).toEqual([
       { target: 'instance:hero.rotation', keys: [{ t: 1, value: [0, 45, 0], ease: 'ease-in-out' }] },
     ])
-    await user.click(screen.getByTestId('timeline-key-scale'))
+    await pickKey(user, 'timeline-key-scale')
     expect(lastCommit(onCommit)[0].timeline.tracks).toEqual([
       { target: 'instance:hero.scale', keys: [{ t: 1, value: [2, 2, 2], ease: 'ease-in-out' }] },
     ])
@@ -215,24 +222,26 @@ describe('TimelinePanel', () => {
     ])
     const { stage, onCommit } = setup({ file })
     act(() => stage.emit(2))
-    await user.click(screen.getByTestId('timeline-key-position'))
+    await pickKey(user, 'timeline-key-position')
     expect(lastCommit(onCommit)[0].timeline.tracks[0].keys).toEqual([
       { t: 0, value: [0, 0, 0], ease: 'linear' },
       { t: 2, value: [1, 2, 3], ease: 'step' },
     ])
   })
 
-  it('instance key buttons are disabled without a selection; camera is not', () => {
+  it('instance key entries are disabled without a selection; camera is not', async () => {
+    const user = userEvent.setup()
     setup({ selected: null })
-    expect((screen.getByTestId('timeline-key-position') as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByTestId('timeline-key-rotation') as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByTestId('timeline-key-scale') as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByTestId('timeline-key-camera') as HTMLButtonElement).disabled).toBe(false)
+    await user.click(screen.getByTestId('timeline-key'))
+    for (const id of ['timeline-key-position', 'timeline-key-rotation', 'timeline-key-scale']) {
+      expect((await screen.findByTestId(id)).getAttribute('aria-disabled')).toBe('true')
+    }
+    expect((await screen.findByTestId('timeline-key-camera')).getAttribute('aria-disabled')).toBeNull()
   })
 
   it('everything that needs the stage is disabled without one', () => {
     setup({ stage: null })
-    for (const id of ['timeline-play', 'timeline-start', 'timeline-key-position', 'timeline-key-camera']) {
+    for (const id of ['timeline-play', 'timeline-start', 'timeline-key']) {
       expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true)
     }
   })
@@ -241,7 +250,7 @@ describe('TimelinePanel', () => {
     const user = userEvent.setup()
     const { stage, onCommit } = setup({ selected: null })
     act(() => stage.emit(0.5))
-    await user.click(screen.getByTestId('timeline-key-camera'))
+    await pickKey(user, 'timeline-key-camera')
     const [next, label] = lastCommit(onCommit)
     expect(label).toBe('Keyframe')
     expect(next.timeline.tracks).toEqual([
@@ -382,7 +391,7 @@ describe('TimelinePanel', () => {
   it('fps and loop commit as Timeline', async () => {
     const user = userEvent.setup()
     const { onCommit } = setup()
-    await user.click(screen.getByTestId('timeline-fps-60'))
+    await user.click(screen.getByRole('radio', { name: '60' }))
     expect(lastCommit(onCommit)[0].timeline.fps).toBe(60)
     expect(lastCommit(onCommit)[1]).toBe('Timeline')
     const loop = screen.getByTestId('timeline-loop')
@@ -392,15 +401,29 @@ describe('TimelinePanel', () => {
     expect(lastCommit(onCommit)[1]).toBe('Timeline')
   })
 
-  it('collapses to the toolbar', async () => {
+  it('is compact by default and expands to the track view', async () => {
     const user = userEvent.setup()
-    setup({ file: sceneFile([{ target: 'camera.fov', keys: [{ t: 1, value: 50, ease: 'linear' }] }]) })
+    setup({ expanded: false, file: sceneFile([{ target: 'camera.fov', keys: [{ t: 1, value: 50, ease: 'linear' }] }]) })
     const toggle = screen.getByTestId('timeline-collapse')
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    await user.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByTestId('timeline-marker')).toBeNull()
+    expect(screen.queryByTestId('timeline-duration')).toBeNull()
     expect(screen.getByTestId('timeline-play')).toBeTruthy()
+    expect(screen.getByTestId('timeline-time').textContent).toBe('00:00.00 / 00:04.00')
+    expect(screen.getAllByTestId('timeline-key-tick')).toHaveLength(1)
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getAllByTestId('timeline-marker')).toHaveLength(1)
+    expect(screen.getByTestId('timeline-duration')).toBeTruthy()
+    expect(screen.getAllByTestId('timeline-scrubber')).toHaveLength(1)
+  })
+
+  it('the compact scrubber seeks the stage', () => {
+    const { stage } = setup({ expanded: false })
+    const scrubber = screen.getByTestId('timeline-scrubber')
+    mockLane(scrubber.querySelector<HTMLElement>('[data-lane]')!)
+    fireEvent.pointerDown(scrubber, { clientX: 200, button: 0, pointerId: 1 })
+    expect(stage.setTime).toHaveBeenLastCalledWith(2)
   })
 })
 
@@ -437,9 +460,8 @@ describe('timeline model', () => {
 })
 
 describe('focus request', () => {
-  it('expands a collapsed timeline and focuses the play button', async () => {
-    setup()
-    await userEvent.setup().click(screen.getByTestId('timeline-collapse'))
+  it('expands a compact timeline and focuses the play button', async () => {
+    setup({ expanded: false })
     expect(screen.getByTestId('timeline-collapse').getAttribute('aria-expanded')).toBe('false')
     act(() => {
       window.dispatchEvent(new Event('zee:focus-timeline'))

@@ -64,18 +64,24 @@ test('Phase 2 acceptance: build a looping two-object scene → export GIF and We
   await expectViewportRenderedSoon(page)
 
   // A one-second loop: key the ball's position at 0 s, then drag it at 1 s (auto-key).
+  const collapse = page.getByTestId('timeline-collapse')
+  await collapse.click() // expand: duration and loop live in the track view
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
   const duration = page.getByTestId('timeline-duration')
   await duration.fill('1')
   await duration.press('Enter')
   await blurInputs(page)
   await expect(page.getByTestId('timeline-loop')).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => (await readScene(ws, SCENE)).timeline.duration).toBe(1)
+  await collapse.click() // back to the compact bar, so the viewport keeps its size
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false')
+  await page.getByTestId('timeline-key').click()
   await page.getByTestId('timeline-key-position').click()
   await expect.poll(async () => (await readScene(ws, SCENE)).timeline.tracks[0]?.keys.length).toBe(1)
   const scrubber = page.getByTestId('timeline-scrubber')
   await scrubber.focus()
   await scrubber.press('End')
-  await expect(page.getByTestId('timeline-time')).toHaveText('1.00 / 1.00 s')
+  await expect(page.getByTestId('timeline-time')).toHaveText('00:01.00 / 00:01.00')
   await blurInputs(page)
   await page.waitForTimeout(300)
   const { camera } = await readScene(ws, SCENE)

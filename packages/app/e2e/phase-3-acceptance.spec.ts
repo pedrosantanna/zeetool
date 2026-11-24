@@ -85,11 +85,16 @@ test('Phase 3 acceptance: new character → shape → walk loop → scene → de
   // The instance keeps the object default, which is the walk made active above. (Picking it explicitly in
   // `instance-animation` is blocked by an app bug: see the fixme test in animation.spec.ts.)
   expect((await readScene(ws, SCENE)).instances[0]?.animation).toBeUndefined()
+  const collapse = page.getByTestId('timeline-collapse')
+  await collapse.click() // expand: duration and loop live in the track view
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true')
   const duration = page.getByTestId('timeline-duration')
   await duration.fill('1')
   await duration.press('Enter')
   await blurInputs(page)
   await expect.poll(async () => (await readScene(ws, SCENE)).timeline.duration).toBe(1)
+  await collapse.click() // back to the compact bar, so the viewport keeps its size
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false')
   await expectViewportRenderedSoon(page)
 
   // GIF twice: same bytes; the frames show the walk (the scene has no tracks).

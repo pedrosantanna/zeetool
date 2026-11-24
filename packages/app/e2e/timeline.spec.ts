@@ -70,20 +70,21 @@ test('keys at 0 s and 2 s interpolate when scrubbing, and playback moves the ima
   )
   await page.goto(server.url)
   await openSceneFromInventory(page, 'Slide')
-  await expect(page.getByTestId('timeline-time')).toHaveText('0.00 / 4.00 s')
+  await expect(page.getByTestId('timeline-time')).toHaveText('00:00.00 / 00:04.00')
 
   // Select the crate in the viewport and key its position at 0 s.
   const crate = await projectToPage(page, FRONT_CAMERA, [-1.5, 0, 0])
   await page.mouse.click(crate.x, crate.y)
   await expect(page.getByTestId('instance-name')).toHaveText('crate')
+  await page.getByTestId('timeline-key').click()
   await page.getByTestId('timeline-key-position').click()
   await expect
     .poll(async () => (await readScene(ws, rel)).timeline.tracks.map((t) => [t.target, t.keys.map((k) => [k.t, k.value])]))
     .toEqual([['instance:crate.position', [[0, [-1.5, 0, 0]]]]])
-  await expect(page.getByTestId('timeline-marker')).toHaveCount(1)
+  await expect(page.getByTestId('timeline-key-tick')).toHaveCount(1) // compact bar: a tick per key
 
   // At 2 s a gizmo drag on the animated property records a second key (auto-key), not a rest transform.
-  await seek(page, ['Shift+ArrowRight', 'Shift+ArrowRight'], '2.00 / 4.00 s')
+  await seek(page, ['Shift+ArrowRight', 'Shift+ArrowRight'], '00:02.00 / 00:04.00')
   await page.waitForTimeout(300)
   await dragGizmoX(page, FRONT_CAMERA, [-1.5, 0, 0], 160)
   await expect.poll(async () => (await readScene(ws, rel)).timeline.tracks[0]?.keys.length).toBe(2)
@@ -94,7 +95,7 @@ test('keys at 0 s and 2 s interpolate when scrubbing, and playback moves the ima
   const x2 = (k2!.value as number[])[0]!
   expect(x2).toBeGreaterThan(-1.5 + 0.5)
   expect(file.instances[0]!.transform.position).toEqual([-1.5, 0, 0])
-  await expect(page.getByTestId('timeline-marker')).toHaveCount(2)
+  await expect(page.getByTestId('timeline-key-tick')).toHaveCount(2)
 
   // Deselect (no gizmo in the shots) and move the pointer off the canvas.
   await page.mouse.move(5, 5)
@@ -103,16 +104,16 @@ test('keys at 0 s and 2 s interpolate when scrubbing, and playback moves the ima
   await expect(page.getByTestId('instance-name')).toBeHidden()
 
   const at2 = await settledShot(page)
-  await seek(page, ['Home'], '0.00 / 4.00 s')
+  await seek(page, ['Home'], '00:00.00 / 00:04.00')
   const at0 = await settledShot(page)
   expect(diffRatio(at0, at2)).toBeGreaterThan(0.005)
-  await seek(page, ['Shift+ArrowRight'], '1.00 / 4.00 s')
+  await seek(page, ['Shift+ArrowRight'], '00:01.00 / 00:04.00')
   const at1 = await settledShot(page)
   expect(diffRatio(at1, at0)).toBeGreaterThan(0.005)
   expect(diffRatio(at1, at2)).toBeGreaterThan(0.005)
 
   // Play for 0.5 s from the start: the image changes.
-  await seek(page, ['Home'], '0.00 / 4.00 s')
+  await seek(page, ['Home'], '00:00.00 / 00:04.00')
   const start = await settledShot(page)
   expect(diffRatio(start, at0)).toBeLessThan(0.005)
   await page.getByTestId('timeline-play').click()
@@ -120,7 +121,7 @@ test('keys at 0 s and 2 s interpolate when scrubbing, and playback moves the ima
   await page.waitForTimeout(500)
   await page.getByTestId('timeline-play').click()
   await expect(page.getByTestId('timeline-play')).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.getByTestId('timeline-time')).not.toHaveText('0.00 / 4.00 s')
+  await expect(page.getByTestId('timeline-time')).not.toHaveText('00:00.00 / 00:04.00')
   const played = await settledShot(page)
   expect(diffRatio(played, start)).toBeGreaterThan(0.002)
 })

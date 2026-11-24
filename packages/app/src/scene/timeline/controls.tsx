@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { FIELD_CLASS, FIELD_INPUT_CLASS } from '../../components/ParamField'
+import { Segmented } from '../../ui'
 import { parseNumber, roundTo } from '../../state/gesture'
 import { DURATION_MAX, DURATION_MIN, FPS_OPTIONS } from './model'
 
@@ -37,9 +37,9 @@ export function DurationField({ value, onCommit }: { value: number; onCommit(sec
     <label
       data-invalid={invalid || undefined}
       title={`Duration in seconds (${DURATION_MIN} to ${DURATION_MAX})`}
-      className={`${FIELD_CLASS} w-[84px] shrink-0 gap-1 pl-1.5`}
+      className="flex h-7 w-24 shrink-0 items-center gap-1 rounded-control border border-transparent bg-field pl-2 hover:border-line focus-within:border-line-strong focus-within:bg-card data-[invalid]:border-danger"
     >
-      <span aria-hidden className="text-[10px] font-semibold text-muted uppercase select-none">Dur</span>
+      <span aria-hidden className="text-caption font-medium text-fg-subtle select-none">Dur</span>
       <input
         data-testid="timeline-duration"
         aria-label="Duration"
@@ -54,9 +54,9 @@ export function DurationField({ value, onCommit }: { value: number; onCommit(sec
         onBlur={() => {
           if (cancelling.current || !commit()) setDraft(null)
         }}
-        className={`${FIELD_INPUT_CLASS} text-right`}
+        className="h-full w-full min-w-0 bg-transparent text-right text-label text-fg tabular-nums outline-none"
       />
-      <span aria-hidden className="pr-1.5 text-muted select-none">s</span>
+      <span aria-hidden className="pr-2 text-label text-fg-muted select-none">s</span>
     </label>
   )
 }
@@ -64,21 +64,12 @@ export function DurationField({ value, onCommit }: { value: number; onCommit(sec
 /** 24 / 30 / 60 segmented control. */
 export function FpsToggle({ value, onChange }: { value: number; onChange(fps: (typeof FPS_OPTIONS)[number]): void }) {
   return (
-    <div role="group" aria-label="Frames per second" title="Frames per second" className="flex h-6 shrink-0 items-center gap-px rounded-sm bg-panel-raised p-px">
-      {FPS_OPTIONS.map((fps) => (
-        <button
-          key={fps}
-          type="button"
-          data-testid={`timeline-fps-${fps}`}
-          aria-pressed={value === fps}
-          aria-label={`${fps} fps`}
-          onClick={() => value !== fps && onChange(fps)}
-          className="h-full rounded-[3px] px-1.5 text-muted tabular-nums outline-none hover:bg-border/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent active:bg-border aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-[inset_0_0_0_1px_var(--color-border)]"
-        >
-          {fps}
-        </button>
-      ))}
-      <span aria-hidden className="pr-1 pl-0.5 text-[10px] text-muted select-none">fps</span>
-    </div>
+    <Segmented
+      label="Frames per second"
+      size="sm"
+      options={FPS_OPTIONS.map((fps) => ({ value: String(fps), label: String(fps) }))}
+      value={String(value)}
+      onChange={(v) => onChange(Number(v) as (typeof FPS_OPTIONS)[number])}
+    />
   )
 }

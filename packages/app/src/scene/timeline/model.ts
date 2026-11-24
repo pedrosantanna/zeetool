@@ -35,9 +35,17 @@ export function snapToFrame(t: number, fps: number, duration: number): number {
 /** Index of the frame shown at `t`. */
 export const frameAt = (t: number, fps: number): number => Math.round(t * fps)
 
-/** `1.50 / 4.00 s` */
-export function formatTime(t: number, duration: number): string {
-  return `${clampTime(t, duration).toFixed(2)} / ${duration.toFixed(2)} s`
+/** `mm:ss.ff` where `ff` is the frame inside the second at `fps`. */
+export function formatTimecode(t: number, fps: number): string {
+  const frames = Math.max(0, Math.round(t * fps))
+  const seconds = Math.floor(frames / fps)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}.${pad(frames % fps)}`
+}
+
+/** `00:01.15 / 00:04.00` (clamped to the duration). */
+export function formatTime(t: number, duration: number, fps: number): string {
+  return `${formatTimecode(clampTime(t, duration), fps)} / ${formatTimecode(duration, fps)}`
 }
 
 /** `1.5 s`, `0.0333 s` (for the key popover). */

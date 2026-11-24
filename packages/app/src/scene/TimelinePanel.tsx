@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Tooltip } from '@base-ui/react/tooltip'
 import { frameCount, type Ease, type SceneFile, type SceneTimeline, type Vec3 } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
 import { isTypingTarget } from '../keyboard'
@@ -20,8 +19,22 @@ import { LANE_INSET_CLASS, pct, Ruler } from './timeline/Ruler'
 import { LABEL_WIDTH_PX, sameKey, TrackLanes, type KeyRef } from './timeline/TrackLanes'
 import { DurationField, FpsToggle } from './timeline/controls'
 import { useElementWidth, usePlayback } from './timeline/usePlayback'
-import { ICON_BUTTON, TEXT_BUTTON, Tip } from './timeline/Tip'
-import { ChevronIcon, CloseIcon, DiamondIcon, LoopIcon, PauseIcon, PlayIcon, StartIcon, WarningIcon } from './timeline/icons'
+import { DiamondIcon, LoopIcon } from './timeline/icons'
+import {
+  Button,
+  IconButton,
+  IconChevronDown,
+  IconChevronUp,
+  IconClose,
+  IconPause,
+  IconPlay,
+  IconStepBack,
+  IconWarning,
+  Menu,
+  TooltipProvider,
+  cx,
+  type MenuEntry,
+} from '../ui'
 
 export interface TimelinePanelProps {
   file: SceneFile
@@ -31,12 +44,12 @@ export interface TimelinePanelProps {
   onCommit(next: SceneFile, label: string): void
 }
 
-/** Expanded height of the panel (toolbar + ruler + rows). */
-export const TIMELINE_HEIGHT_PX = 160
+/** Expanded height of the bar (control row + ruler + rows). */
+export const TIMELINE_HEIGHT_PX = 196
 /** Window event that expands the timeline and focuses its play button (the Render dialog's "Edit in timeline"). */
 export const FOCUS_TIMELINE_EVENT = 'zee:focus-timeline'
 
-const COLLAPSED_KEY = 'zee.timeline.collapsed'
+const EXPANDED_KEY = 'zee.timeline.expanded'
 const WARNING_MS = 6000
 
 type InstanceProperty = 'position' | 'rotation' | 'scale'
@@ -46,17 +59,17 @@ const INSTANCE_KEYS: { property: InstanceProperty; label: string }[] = [
   { property: 'scale', label: 'Scale' },
 ]
 
-function readCollapsed(): boolean {
+function readExpanded(): boolean {
   try {
-    return localStorage.getItem(COLLAPSED_KEY) === '1'
+    return localStorage.getItem(EXPANDED_KEY) === '1'
   } catch {
     return false
   }
 }
 
-function writeCollapsed(v: boolean) {
+function writeExpanded(v: boolean) {
   try {
-    localStorage.setItem(COLLAPSED_KEY, v ? '1' : '0')
+    localStorage.setItem(EXPANDED_KEY, v ? '1' : '0')
   } catch {
     /* storage unavailable */
   }
@@ -68,17 +81,18 @@ const keyExists = (file: SceneFile, key: KeyRef): boolean =>
 const copy3 = (v: Vec3): Vec3 => [v[0], v[1], v[2]]
 
 /**
- * Timeline under a scene tab's viewport: playback (Space), go to start, time and frame readouts,
- * a ruler that scrubs the Stage live, duration / fps / loop (undo label `Timeline`), one row per
- * track grouped by instance with a diamond per key, and Key buttons that record the current value
- * at the playhead (undo label `Keyframe`). A key's popover edits its ease or deletes it; a
- * selected key also goes with Delete / Backspace.
+ * Timeline bar under a scene tab's viewport. Compact by default: play (Space), the time as
+ * `mm:ss.ff / duration`, a scrubber with a tick per key that seeks the Stage live, a Key menu that
+ * records the current value at the playhead (undo label `Keyframe`) and an expand button.
+ * Expanded it adds go to start, the frame readout, duration / fps / loop (undo label `Timeline`),
+ * the ruler and one row per track grouped by instance with a diamond per key. A key's popover
+ * edits its ease or deletes it; a selected key also goes with Delete / Backspace.
  */
 export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanelProps) {
   const { timeline } = file
   const { duration, fps } = timeline
   const { time, playing } = usePlayback(stage)
-  const [collapsed, setCollapsedState] = useState(readCollapsed)
+  const [expanded, setExpandedState] = useState(readExpanded)
   const [selectedKeyRaw, setSelectedKey] = useState<KeyRef | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [lane, setLane] = useState<HTMLDivElement | null>(null)
@@ -88,17 +102,17 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
   const latest = useRef({ file, stage, selected, onCommit, selectedKey, time })
   latest.current = { file, stage, selected, onCommit, selectedKey, time }
 
-  const setCollapsed = (v: boolean) => {
-    setCollapsedState(v)
-    writeCollapsed(v)
+  const setExpanded = (v: boolean) => {
+    setExpandedState(v)
+    writeExpanded(v)
   }
 
   const playRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const onFocusRequest = () => {
-      setCollapsedState(false)
-      writeCollapsed(false)
+      setExpandedState(true)
+      writeExpanded(true)
       // After the closing dialog has handed focus back to its trigger.
       clearTimeout(timer)
       timer = setTimeout(() => playRef.current?.focus(), 60)
@@ -230,157 +244,172 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
   // ------------------------------------------------------------------ render
   const groups = useMemo(() => trackGroups(file), [file])
   const ticks = useMemo(() => rulerTicks(duration, fps, laneWidth), [duration, fps, laneWidth])
+  const keyTimes = useMemo(() => [...new Set(file.timeline.tracks.flatMap((tr) => tr.keys.map((k) => k.t)))].sort((a, b) => a - b), [file.timeline.tracks])
   const shownTime = Math.min(Math.max(time, 0), duration)
   const frames = frameCount(duration, fps)
   const noStage = stage === null
   const keyHint = `at ${shownTime.toFixed(2)} s`
 
+  const keyItems: MenuEntry[] = [
+    { heading: selected ? `${selected}, ${keyHint}` : 'No instance selected' },
+    ...INSTANCE_KEYS.map(({ property, label }): MenuEntry => ({
+      label,
+      icon: <DiamondIcon className="size-2.5 text-canvas-accent" />,
+      disabled: selected === null,
+      testId: `timeline-key-${property}`,
+      onSelect: () => keyInstance(property),
+    })),
+    { separator: true },
+    {
+      label: 'Camera view',
+      icon: <DiamondIcon className="size-2.5 text-axis-y" />,
+      testId: 'timeline-key-camera',
+      onSelect: keyCamera,
+    },
+  ]
+
+  const scrubber = (compact: boolean) => (
+    <Ruler
+      duration={duration}
+      fps={fps}
+      time={shownTime}
+      ticks={ticks}
+      compact={compact}
+      keyTimes={keyTimes}
+      disabled={noStage}
+      laneRef={setLane}
+      onScrubStart={scrubStart}
+      onSeek={seek}
+    />
+  )
+
   return (
-    <Tooltip.Provider delay={500}>
+    <TooltipProvider>
       <section
         data-testid="timeline"
         aria-label="Timeline"
-        style={collapsed ? undefined : { height: TIMELINE_HEIGHT_PX }}
-        className="flex shrink-0 flex-col border-t border-border bg-panel"
+        data-expanded={expanded || undefined}
+        style={expanded ? { height: TIMELINE_HEIGHT_PX } : undefined}
+        className="flex shrink-0 flex-col bg-card"
       >
-        <div role="toolbar" aria-label="Timeline controls" className="@container flex h-8 shrink-0 items-center gap-1 border-b border-border px-1.5">
-          <Tip label={collapsed ? 'Show timeline' : 'Hide timeline'}>
-            <button
-              type="button"
-              data-testid="timeline-collapse"
-              aria-label={collapsed ? 'Show timeline' : 'Hide timeline'}
-              aria-expanded={!collapsed}
-              onClick={() => setCollapsed(!collapsed)}
-              className={ICON_BUTTON}
-            >
-              <ChevronIcon className={`size-3 transition-transform ${collapsed ? 'rotate-180' : ''}`} />
-            </button>
-          </Tip>
-          <Separator />
-          <Tip label="Go to start">
-            <button type="button" data-testid="timeline-start" aria-label="Go to start" disabled={noStage} onClick={() => goTo(0)} className={ICON_BUTTON}>
-              <StartIcon />
-            </button>
-          </Tip>
-          <Tip label={playing ? 'Pause' : 'Play'} kbd="Space">
-            <button
-              type="button"
-              ref={playRef}
-              data-testid="timeline-play"
-              aria-label={playing ? 'Pause' : 'Play'}
-              aria-pressed={playing}
+        <div role="toolbar" aria-label="Timeline controls" className="flex h-11 shrink-0 items-center gap-2 px-2.5">
+          {expanded && (
+            <IconButton
+              data-testid="timeline-start"
+              label="Go to start"
+              size="sm"
               disabled={noStage}
-              onClick={togglePlay}
-              className={`${ICON_BUTTON} aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:hover:bg-accent/85`}
-            >
-              {playing ? <PauseIcon /> : <PlayIcon />}
-            </button>
-          </Tip>
-          <span data-testid="timeline-time" className="ml-1 min-w-[88px] font-mono text-[11px] text-foreground tabular-nums">
-            {formatTime(shownTime, duration)}
+              icon={<IconStepBack size={14} />}
+              onClick={() => goTo(0)}
+            />
+          )}
+          <IconButton
+            ref={playRef}
+            data-testid="timeline-play"
+            label={playing ? 'Pause' : 'Play'}
+            variant="primary"
+            size="sm"
+            pressed={playing}
+            shortcut="Space"
+            disabled={noStage}
+            icon={playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+            onClick={togglePlay}
+            className="rounded-pill"
+          />
+          <span data-testid="timeline-time" className="min-w-[8.5rem] font-mono text-label text-fg tabular-nums">
+            {formatTime(shownTime, duration, fps)}
           </span>
-          <span data-testid="timeline-frame" title={`Frame at ${fps} fps`} className="hidden min-w-[64px] font-mono text-[11px] text-muted tabular-nums @[40rem]:inline">
-            <span aria-hidden className="mr-1 text-[10px] font-sans font-semibold uppercase">F</span>
-            {frameAt(shownTime, fps)} / {frames}
-          </span>
-
-          <div className="flex min-w-0 flex-1 justify-center px-1">
-            {warning && (
-              <div
-                role="status"
-                data-testid="timeline-warning"
-                className="flex h-6 min-w-0 items-center gap-1.5 rounded-sm bg-[#3a2f17] pr-0.5 pl-2 text-[11px] text-[#f5c46b] ring-1 ring-[#f5c46b]/30"
-              >
-                <WarningIcon className="size-3.5 shrink-0" />
-                <span className="truncate">{warning}</span>
-                <button
-                  type="button"
-                  aria-label="Dismiss"
-                  onClick={() => setWarning(null)}
-                  className="grid size-5 shrink-0 place-items-center rounded-xs outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-accent active:bg-white/15"
-                >
-                  <CloseIcon />
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div role="group" aria-label="Keyframes" className="flex shrink-0 items-center gap-0.5">
-            <span className="mr-1 hidden max-w-24 truncate text-muted @[52rem]:inline" title={selected ?? undefined}>
-              {selected ?? 'No selection'}
+          {expanded && (
+            <span data-testid="timeline-frame" title={`Frame at ${fps} fps`} className="min-w-14 font-mono text-label text-fg-muted tabular-nums">
+              <span aria-hidden className="mr-1 font-sans text-caption font-medium text-fg-subtle">F</span>
+              {frameAt(shownTime, fps)} / {frames}
             </span>
-            {INSTANCE_KEYS.map(({ property, label }) => (
-              <Tip key={property} label={selected ? `Key ${selected} ${property} ${keyHint}` : `Select an instance to key its ${property}`}>
-                <button
-                  type="button"
-                  data-testid={`timeline-key-${property}`}
-                  aria-label={`Key ${property}`}
-                  disabled={noStage || selected === null}
-                  onClick={() => keyInstance(property)}
-                  className={TEXT_BUTTON}
+          )}
+
+          {expanded ? (
+            <div className="flex min-w-0 flex-1 justify-center px-1">
+              {warning && (
+                <div
+                  role="status"
+                  data-testid="timeline-warning"
+                  className="flex h-6 min-w-0 items-center gap-1.5 rounded-inner bg-warning-soft pr-0.5 pl-2 text-label text-warning"
                 >
-                  <DiamondIcon className="size-2.5 text-accent" />
-                  <span className="hidden @[46rem]:inline">{label}</span>
-                </button>
-              </Tip>
-            ))}
-            <Tip label={`Key the camera view (position and target) ${keyHint}`}>
-              <button type="button" data-testid="timeline-key-camera" aria-label="Key camera" disabled={noStage} onClick={keyCamera} className={TEXT_BUTTON}>
-                <DiamondIcon className="size-2.5 text-axis-y" />
-                <span className="hidden @[46rem]:inline">Camera</span>
-              </button>
-            </Tip>
-          </div>
-          <Separator />
-          <DurationField value={duration} onCommit={setDuration} />
-          <FpsToggle value={fps} onChange={(v: SceneTimeline['fps']) => commitTimeline(withFps(file, v))} />
-          <Tip label={timeline.loop ? 'Looping' : 'Play once'}>
-            <button
-              type="button"
-              data-testid="timeline-loop"
-              aria-label="Loop"
-              aria-pressed={timeline.loop}
-              onClick={() => commitTimeline(withLoop(file, !timeline.loop))}
-              className={ICON_BUTTON}
-            >
-              <LoopIcon />
-            </button>
-          </Tip>
+                  <IconWarning size={14} className="shrink-0" />
+                  <span className="truncate">{warning}</span>
+                  <IconButton label="Dismiss" size="sm" tooltip={false} icon={<IconClose size={12} />} onClick={() => setWarning(null)} className="size-5 text-warning hover:text-warning" />
+                </div>
+              )}
+            </div>
+          ) : (
+            scrubber(true)
+          )}
+
+          {expanded && (
+            <>
+              <DurationField value={duration} onCommit={setDuration} />
+              <FpsToggle value={fps} onChange={(v: SceneTimeline['fps']) => commitTimeline(withFps(file, v))} />
+              <IconButton
+                data-testid="timeline-loop"
+                label="Loop"
+                size="sm"
+                pressed={timeline.loop}
+                icon={<LoopIcon className="size-3.5" />}
+                onClick={() => commitTimeline(withLoop(file, !timeline.loop))}
+              />
+              <Separator />
+            </>
+          )}
+          <Menu
+            side="top"
+            align="end"
+            items={keyItems}
+            trigger={
+              <Button
+                data-testid="timeline-key"
+                aria-label="Key"
+                size="sm"
+                disabled={noStage}
+                icon={<DiamondIcon className="size-2.5 text-canvas-accent" />}
+                trailing={<IconChevronDown size={12} />}
+              >
+                Key
+              </Button>
+            }
+          />
+          <IconButton
+            data-testid="timeline-collapse"
+            label={expanded ? 'Collapse timeline' : 'Expand timeline'}
+            aria-expanded={expanded}
+            size="sm"
+            icon={expanded ? <IconChevronDown size={14} /> : <IconChevronUp size={14} />}
+            onClick={() => setExpanded(!expanded)}
+          />
         </div>
 
-        {!collapsed && (
-          <div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
+        {expanded && (
+          <div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t border-line [scrollbar-gutter:stable]">
             <div className="relative min-h-full">
-              <div className="sticky top-0 z-20 flex h-5 border-b border-border bg-panel">
-                <div className="flex shrink-0 items-center px-2 text-[10px] text-muted uppercase" style={{ width: LABEL_WIDTH_PX }}>
+              <div className="sticky top-0 z-20 flex h-6 border-b border-line bg-card">
+                <div className="flex shrink-0 items-center px-3 text-caption font-medium text-fg-subtle" style={{ width: LABEL_WIDTH_PX }}>
                   {groups.length === 0 ? 'Tracks' : `${groups.reduce((n, g) => n + g.rows.length, 0)} tracks`}
                 </div>
-                <Ruler
-                  duration={duration}
-                  fps={fps}
-                  time={shownTime}
-                  ticks={ticks}
-                  disabled={noStage}
-                  laneRef={setLane}
-                  onScrubStart={scrubStart}
-                  onSeek={seek}
-                />
+                {scrubber(false)}
               </div>
 
               {/* second gridlines behind the rows */}
               <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-0" style={{ left: LABEL_WIDTH_PX }}>
                 <div className={LANE_INSET_CLASS}>
                   {ticks.labels.map((l) => (
-                    <span key={l.t} className="absolute inset-y-0 w-px bg-border/35" style={{ left: pct(l.t, duration) }} />
+                    <span key={l.t} className="absolute inset-y-0 w-px bg-line/60" style={{ left: pct(l.t, duration) }} />
                   ))}
                 </div>
               </div>
 
               {groups.length === 0 ? (
-                <p className="relative m-0 px-3 py-3 text-muted">
-                  No keyframes yet. Select an instance, move the playhead and press <b className="font-medium text-foreground">Position</b>,{' '}
-                  <b className="font-medium text-foreground">Rotation</b> or <b className="font-medium text-foreground">Scale</b>, or key the{' '}
-                  <b className="font-medium text-foreground">Camera</b> view.
+                <p className="relative m-0 px-3 py-3 text-label text-fg-muted">
+                  No keyframes yet. Select an instance, move the playhead and open <b className="font-medium text-fg">Key</b> to record its{' '}
+                  <b className="font-medium text-fg">Position</b>, <b className="font-medium text-fg">Rotation</b> or{' '}
+                  <b className="font-medium text-fg">Scale</b>, or the <b className="font-medium text-fg">Camera view</b>.
                 </p>
               ) : (
                 <div className="relative">
@@ -402,7 +431,7 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
               <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-30" style={{ left: LABEL_WIDTH_PX }}>
                 <div className={LANE_INSET_CLASS}>
                   <span
-                    className={`absolute inset-y-0 w-px -translate-x-1/2 ${noStage ? 'bg-muted/60' : 'bg-accent'}`}
+                    className={cx('absolute inset-y-0 w-px -translate-x-1/2', noStage ? 'bg-fg-subtle' : 'bg-canvas-accent')}
                     style={{ left: pct(shownTime, duration) }}
                   />
                 </div>
@@ -411,10 +440,10 @@ export function TimelinePanel({ file, stage, selected, onCommit }: TimelinePanel
           </div>
         )}
       </section>
-    </Tooltip.Provider>
+    </TooltipProvider>
   )
 }
 
 function Separator() {
-  return <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+  return <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
 }

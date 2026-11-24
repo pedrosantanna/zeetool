@@ -1,4 +1,5 @@
 import { memo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { cx } from '../../ui'
 import { clampTime, frameAt, snapToFrame, type RulerTicks } from './model'
 
 /** Horizontal inset of every lane (ruler, track rows, playhead) so keys at 0 and at the end stay whole. */
@@ -11,7 +12,12 @@ export interface RulerProps {
   duration: number
   fps: number
   time: number
+  /** Seconds labels and frame ticks (the expanded ruler). */
   ticks: RulerTicks
+  /** Compact scrubber: a slim track with a tick per key instead of labels. */
+  compact?: boolean
+  /** Times of every key, drawn as ticks on the compact track. */
+  keyTimes?: number[]
   disabled: boolean
   /** The lane box, measured by the panel for tick density. */
   laneRef(el: HTMLDivElement | null): void
@@ -22,11 +28,12 @@ export interface RulerProps {
 }
 
 /**
- * Seconds labels, frame ticks and the playhead handle. The whole ruler is the scrubber: press and
- * drag to seek live (pointer capture keeps the drag when the pointer leaves it); arrow keys step a
- * frame (Shift: a second), Home/End jump to the ends.
+ * The scrubber. Press and drag to seek live (pointer capture keeps the drag when the pointer
+ * leaves it); arrow keys step a frame (Shift: a second), Home/End jump to the ends. Expanded it is
+ * the ruler (seconds labels, frame ticks, playhead handle); compact it is a slim track with a tick
+ * per key.
  */
-export function Ruler({ duration, fps, time, ticks, disabled, laneRef, onScrubStart, onSeek }: RulerProps) {
+export function Ruler({ duration, fps, time, ticks, compact = false, keyTimes = [], disabled, laneRef, onScrubStart, onSeek }: RulerProps) {
   const lane = useRef<HTMLDivElement | null>(null)
   const [scrubbing, setScrubbing] = useState<number | null>(null)
 
@@ -98,12 +105,16 @@ export function Ruler({ duration, fps, time, ticks, disabled, laneRef, onScrubSt
       aria-valuetext={`${shown.toFixed(2)} s, frame ${frameAt(shown, fps)}`}
       aria-disabled={disabled || undefined}
       data-scrubbing={scrubbing !== null || undefined}
+      data-compact={compact || undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endScrub}
       onPointerCancel={endScrub}
       onKeyDown={onKeyDown}
-      className="group/ruler relative h-full min-w-0 flex-1 cursor-ew-resize touch-none overflow-hidden outline-none select-none hover:bg-panel-raised/40 focus-visible:bg-accent/10 aria-disabled:cursor-default aria-disabled:hover:bg-transparent data-[scrubbing]:bg-accent/10"
+      className={cx(
+        'group/ruler relative min-w-0 flex-1 cursor-ew-resize touch-none overflow-hidden zee-focus select-none aria-disabled:cursor-default',
+        compact ? 'h-7 rounded-control hover:bg-hover aria-disabled:hover:bg-transparent' : 'h-full hover:bg-hover/60 aria-disabled:hover:bg-transparent',
+      )}
     >
       <div
         data-lane
@@ -113,12 +124,39 @@ export function Ruler({ duration, fps, time, ticks, disabled, laneRef, onScrubSt
         }}
         className={LANE_INSET_CLASS}
       >
-        <TickLayer ticks={ticks} duration={duration} />
-        <span
-          aria-hidden
-          style={{ left: pct(shown, duration) }}
-          className="pointer-events-none absolute top-0 h-[9px] w-[11px] -translate-x-1/2 rounded-b-[3px] bg-accent shadow-[0_1px_2px_rgba(0,0,0,0.5)] group-data-[scrubbing]/ruler:scale-110 group-aria-disabled/ruler:bg-muted"
-        />
+        {compact ? (
+          <>
+            <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-pill bg-field" />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-0 h-1 -translate-y-1/2 rounded-pill bg-fill-strong"
+              style={{ width: pct(shown, duration) }}
+            />
+            {keyTimes.map((t) => (
+              <span
+                key={t}
+                aria-hidden
+                data-testid="timeline-key-tick"
+                style={{ left: pct(t, duration) }}
+                className="pointer-events-none absolute top-1/2 size-[7px] -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1.5px] border border-card bg-fg-muted"
+              />
+            ))}
+            <span
+              aria-hidden
+              style={{ left: pct(shown, duration) }}
+              className="pointer-events-none absolute top-1/2 h-4 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-pill bg-canvas-accent shadow-xs group-data-[scrubbing]/ruler:h-[18px] group-aria-disabled/ruler:bg-fg-subtle"
+            />
+          </>
+        ) : (
+          <>
+            <TickLayer ticks={ticks} duration={duration} />
+            <span
+              aria-hidden
+              style={{ left: pct(shown, duration) }}
+              className="pointer-events-none absolute top-0 h-[9px] w-[11px] -translate-x-1/2 rounded-b-[3px] bg-canvas-accent shadow-xs group-data-[scrubbing]/ruler:scale-110 group-aria-disabled/ruler:bg-fg-subtle"
+            />
+          </>
+        )}
       </div>
     </div>
   )
@@ -134,7 +172,7 @@ const TickLayer = memo(function TickLayer({ ticks, duration }: { ticks: RulerTic
           key={t}
           aria-hidden
           style={{ left: pct(t, duration) }}
-          className={`pointer-events-none absolute bottom-0 w-px ${isMajor(t) ? 'h-2 bg-muted/70' : 'h-1 bg-border'}`}
+          className={`pointer-events-none absolute bottom-0 w-px ${isMajor(t) ? 'h-2 bg-fg-subtle' : 'h-1 bg-line'}`}
         />
       ))}
       {ticks.labels.map((l, i) => {
@@ -144,7 +182,7 @@ const TickLayer = memo(function TickLayer({ ticks, duration }: { ticks: RulerTic
             key={l.t}
             data-testid="timeline-ruler-label"
             style={{ left: pct(l.t, duration) }}
-            className={`pointer-events-none absolute top-[3px] text-[10px] leading-none text-muted tabular-nums ${atEnd ? '-translate-x-full pr-[3px]' : 'pl-[3px]'}`}
+            className={`pointer-events-none absolute top-[3px] text-caption leading-none text-fg-muted tabular-nums ${atEnd ? '-translate-x-full pr-[3px]' : 'pl-[3px]'}`}
           >
             {l.label}
           </span>
