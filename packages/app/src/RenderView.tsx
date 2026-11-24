@@ -1,12 +1,19 @@
 import { useEffect } from 'react'
 import { Stage, type CameraPreset } from '@zee-tool/engine/stage'
-import { SCENE_FILE_SUFFIX, ZEE_HTTP_PREFIX, getRenderPreset, getVideoPreset, parseSceneFile } from '@zee-tool/engine'
+import {
+  SCENE_FILE_SUFFIX,
+  ZEE_HTTP_PREFIX,
+  getRenderPreset,
+  getVideoPreset,
+  isExportFormat,
+  parseSceneFile,
+} from '@zee-tool/engine'
 import { fetchObject } from './workspace/client'
 import { objectBaseUrl } from './components/Viewport'
 
 export type ZeeRenderState =
   | { status: 'pending' }
-  | { status: 'done'; chunks: number; mime: string; width: number; height: number; frames?: number }
+  | { status: 'done'; chunks: number; mime: string; width: number; height: number; frames?: number; warnings?: string[] }
   | { status: 'error'; message: string }
 
 declare global {
@@ -44,9 +51,44 @@ async function fetchSceneText(path: string): Promise<string> {
   return res.text()
 }
 
-function publish(blob: Blob, chunks: string[], width: number, height: number, frames?: number): void {
+function publish(blob: Blob, chunks: string[], width: number, height: number, frames?: number, warnings?: string[]): void {
   window.__zeeRenderChunks = chunks
-  window.__zeeRender = { status: 'done', chunks: chunks.length, mime: blob.type, width, height, frames }
+  window.__zeeRender = { status: 'done', chunks: chunks.length, mime: blob.type, width, height, frames, warnings }
+}
+
+/**
+ * Export mode: `?render=<path>&export=<format>&optimize=<none|web|max>` (the `render` key is what
+ * selects this view). Exports the object or scene and publishes the file through the render transfer.
+ */
+async function exportOnce(canvas: HTMLCanvasElement, params: URLSearchParams): Promise<void> {
+  const targetPath = params.get('render') ?? ''
+  const format = params.get('export') ?? ''
+  const optimize = params.get('optimize') ?? 'none'
+  if (!targetPath) throw new Error('Missing export target')
+  if (!isExportFormat(format)) throw new Error(`Unknown export format "${format}"`)
+  if (optimize !== 'none' && optimize !== 'web' && optimize !== 'max') throw new Error(`Unknown optimize level "${optimize}"`)
+  canvas.style.width = '64px'
+  canvas.style.height = '64px'
+  const stage = await Stage.create({
+    canvas,
+    builtinBaseUrl: new URL('/__zee/builtin/', location.origin).href,
+  })
+  try {
+    stage.resize(64, 64)
+    if (targetPath.endsWith(SCENE_FILE_SUFFIX)) {
+      const file = parseSceneFile(JSON.parse(await fetchSceneText(targetPath)), targetPath)
+      await stage.setScene(file, targetPath, { loadObject: fetchObject, objectBaseUrl })
+    } else {
+      const file = await fetchObject(targetPath)
+      const { error } = await stage.setObject(file, objectBaseUrl(targetPath))
+      if (error) throw new Error(error)
+    }
+    await nextFrame()
+    const { blob, warnings } = await stage.exportCurrent(format, { optimize })
+    publish(blob, await blobToBase64Chunks(blob), 0, 0, undefined, warnings)
+  } finally {
+    stage.dispose()
+  }
 }
 
 async function renderOnce(canvas: HTMLCanvasElement, params: URLSearchParams): Promise<void> {
@@ -114,7 +156,8 @@ export function RenderView() {
       window.__zeeRender = { status: 'error', message: 'Render canvas missing' }
       return
     }
-    renderOnce(canvas, new URLSearchParams(location.search)).catch((err: unknown) => {
+    const params = new URLSearchParams(location.search)
+    ;(params.has('export') ? exportOnce : renderOnce)(canvas, params).catch((err: unknown) => {
       window.__zeeRender = { status: 'error', message: err instanceof Error ? err.message : String(err) }
     })
   }, [])

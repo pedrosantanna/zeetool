@@ -1,7 +1,9 @@
 import { parseArgs as nodeParseArgs } from 'node:util'
 import { runDev } from './commands/dev.js'
 import { runInit } from './commands/init.js'
+import { EjectExistsError, runEject } from './commands/eject.js'
 import { runValidate } from './commands/validate.js'
+import { formatIdList, parseExportFormat, parseOptimize, runExport } from './commands/export.js'
 import {
   BROWSER_NAMES,
   CAMERA_NAMES,
@@ -17,10 +19,10 @@ import { getRenderPreset, getVideoPreset } from '@zee-tool/engine'
 import { WorkspaceNotFoundError } from './workspace/paths.js'
 
 export const CLI_VERSION = '0.0.0'
-export { runInit, runDev, runValidate, runRender }
+export { runInit, runDev, runEject, runValidate, runRender, runExport }
 
 export interface ParsedArgs {
-  command: 'init' | 'dev' | 'validate' | 'render' | 'help'
+  command: 'init' | 'eject' | 'dev' | 'validate' | 'render' | 'export' | 'help'
   /** Positionals after the command. */
   args: string[]
   options: Record<string, string | boolean>
@@ -46,10 +48,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
       'max-tris': { type: 'string' },
       'max-texture': { type: 'string' },
       json: { type: 'boolean' },
+      format: { type: 'string' },
+      optimize: { type: 'string' },
     },
   })
   const cmd = positionals[0]
-  const command = cmd === 'init' || cmd === 'dev' || cmd === 'validate' || cmd === 'render' ? cmd : 'help'
+  const command = cmd === 'init' || cmd === 'eject' || cmd === 'dev' || cmd === 'validate' || cmd === 'render' || cmd === 'export' ? cmd : 'help'
   const options: Record<string, string | boolean> = {}
   for (const [k, v] of Object.entries(values)) if (v !== undefined) options[k] = v
   return { command, args: command === 'help' ? [] : positionals.slice(1), options }
@@ -60,25 +64,29 @@ const USAGE = `Usage: zee-tool <command> [options]
 Commands:
   init   Create a zee/ workspace in the current directory
   dev    Start the Zee Tool app for a workspace
+  eject  Copy the app into zee/app/ so you can edit it; dev then serves it
   validate  Check every object file in the workspace
   render <id|path>  Render an object or scene to an image, video or GIF headlessly (needs Chromium)
+  export <id|path>  Export an object or scene to glb, gltf, obj, stl, ply or usdz headlessly (needs Chromium)
 
 Options:
   --workspace <path>  Workspace folder (dev, validate, render)
   --port <n>          Port, 1-65535 (dev, default 3002)
   --preset <id>       Render preset, e.g. instagram-post, hd; video/GIF presets (hd-30, gif-square) need a scene (render, required)
-  --out <file>        Output file (render, default zee/renders/<id>-<preset>.<ext>)
+  --out <file>        Output file (render, default zee/renders/<id>-<preset>.<ext>; export, default zee/exports/<id>.<ext>)
   --scene             Look the target up as a scene only (render)
   --time <seconds>    Time on the scene timeline for an image render, default 0 (render)
   --browser <name>    chromium|chrome, default chromium; chrome uses Google Chrome (render)
   --camera <name>     front|back|left|right|top|bottom|iso (render)
   --software          Use software (SwiftShader) rendering (render)
+  --format <id>       Export format: glb|gltf|obj|stl|ply|usdz (export, required)
+  --optimize <level>  none|web|max, default none (export)
   --max-tris <n>      Triangle budget per object, default 500000 (validate)
   --max-texture <n>   Maximum texture side in px, default 4096 (validate)
   --json              Print {ok, problems, objects, scenes} as JSON (validate)
   --open              Open the browser (dev)
-  --force             Overwrite an existing zee/ (init)
-  --eject             Reserved for a later phase (init)
+  --force             Overwrite an existing zee/ (init) or zee/app/ (eject)
+  --eject             Also eject the app into zee/app/ (init)
 `
 
 export async function main(argv: string[]): Promise<number> {
@@ -110,6 +118,15 @@ export async function main(argv: string[]): Promise<number> {
         eject: options.eject === true,
       })
       console.log(`Created workspace at ${ws.root}`)
+      return 0
+    }
+    if (command === 'eject') {
+      const r = await runEject({
+        cwd: process.cwd(),
+        workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
+        force: options.force === true,
+      })
+      console.log(`Ejected the app to ${r.root}`)
       return 0
     }
     if (command === 'validate') {
@@ -179,6 +196,28 @@ export async function main(argv: string[]): Promise<number> {
       console.log(`Rendered ${r.file} (${r.width}×${r.height}${r.frames !== undefined ? `, ${r.frames} frames` : ''})`)
       return 0
     }
+    if (command === 'export') {
+      const target = parsed.args[0]
+      if (target === undefined) {
+        console.error(`Missing <id|path>. Usage: zee-tool export <id|path> --format <${formatIdList().split(', ').join('|')}>`)
+        return 2
+      }
+      const format = parseExportFormat(typeof options.format === 'string' ? options.format : undefined)
+      const optimize = parseOptimize(typeof options.optimize === 'string' ? options.optimize : undefined)
+      const r = await runExport({
+        cwd: process.cwd(),
+        workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
+        target,
+        format,
+        optimize,
+        out: typeof options.out === 'string' ? options.out : undefined,
+        scene: options.scene === true,
+        software: options.software === true,
+      })
+      for (const w of r.warnings) console.error(`warning: ${w}`)
+      console.log(`Exported ${r.file} (${r.bytes} bytes)`)
+      return 0
+    }
     const { url } = await runDev({
       cwd: process.cwd(),
       workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
@@ -188,7 +227,7 @@ export async function main(argv: string[]): Promise<number> {
     console.log(`Zee Tool running at ${url}`)
     return 0 // the dev server keeps the process alive until interrupted
   } catch (err) {
-    if (err instanceof WorkspaceNotFoundError || err instanceof RenderUsageError || err instanceof ChromiumNotFoundError) {
+    if (err instanceof WorkspaceNotFoundError || err instanceof EjectExistsError || err instanceof RenderUsageError || err instanceof ChromiumNotFoundError) {
       console.error(err.message)
       return 2
     }

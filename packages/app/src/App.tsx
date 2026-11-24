@@ -9,6 +9,7 @@ import {
   parseSceneFile,
   serializeObjectFile,
   serializeSceneFile,
+  type ExportFormat,
   type MaterialSpec,
   type ObjectFile,
   type ObjectIndexEntry,
@@ -42,6 +43,7 @@ import { Drawer, type DrawerSection } from './components/Drawer'
 import { TransformSection, type Transform } from './components/TransformSection'
 import { MaterialSection, sameMaterials } from './components/MaterialSection'
 import { RenderDialog } from './components/RenderDialog'
+import { ExportDialog, type ExportRequestOptions } from './components/ExportDialog'
 import { sameScene, toKebabId, uniqueId, useSceneTab, type SceneTabApi } from './scene/useSceneTab'
 import { sceneSections, type SceneSectionProps } from './scene/sections'
 import { TimelinePanel } from './scene/TimelinePanel'
@@ -167,8 +169,11 @@ function Shell() {
   const history = useRef<History | null>(null)
   history.current ??= new History({ read: fetchText, write: saveText })
   const [renderOpen, setRenderOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const renderOpenRef = useRef(false)
   renderOpenRef.current = renderOpen
+  const exportOpenRef = useRef(false)
+  exportOpenRef.current = exportOpen
   const [notice, setNotice] = useState<string | null>(null)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -363,7 +368,7 @@ function Shell() {
   // Document-level shortcuts (Cmd/Ctrl+W lives in TabStrip).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTypingTarget(e.target) || renderOpenRef.current) return
+      if (e.defaultPrevented || isTypingTarget(e.target) || renderOpenRef.current || exportOpenRef.current) return
       const key = e.key.toLowerCase()
       if ((e.metaKey || e.ctrlKey) && key === 'z') {
         e.preventDefault()
@@ -511,7 +516,7 @@ function Shell() {
     commit: commitScene,
     reload: (path, pending, label) => void reloadScene(path, pending, label),
     onGestureChange: onSceneGesture,
-    keyboard: !renderOpen,
+    keyboard: !renderOpen && !exportOpen,
   })
   sceneRef.current = scene
 
@@ -544,6 +549,18 @@ function Shell() {
     },
     [],
   )
+
+  const exportActive = useCallback(async (format: ExportFormat, opts: ExportRequestOptions) => {
+    const stage = stateRef.current.activePath ? stages.current.get(stateRef.current.activePath) : undefined
+    if (!stage) throw new Error('The viewport for this object is not ready yet')
+    return stage.exportCurrent(format, { optimize: opts.optimize })
+  }, [])
+
+  const saveExport = useCallback(async (fileName: string, blob: Blob) => {
+    const path = `exports/${fileName}`
+    await saveBinary(path, blob)
+    return path
+  }, [])
 
   const saveRender = useCallback(async (fileName: string, blob: Blob) => {
     const path = `renders/${fileName}`
@@ -700,15 +717,26 @@ function Shell() {
           onSelect={selectTab}
           onClose={closeTab}
           actions={
-            <button
-              type="button"
-              data-testid="render-open"
-              disabled={!renderable}
-              onClick={() => setRenderOpen(true)}
-              className="h-6 rounded-sm px-2 text-foreground outline-none hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent"
-            >
-              Render…
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="export-open"
+                disabled={!renderable}
+                onClick={() => setExportOpen(true)}
+                className="h-6 rounded-sm px-2 text-foreground outline-none hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent"
+              >
+                Export…
+              </button>
+              <button
+                type="button"
+                data-testid="render-open"
+                disabled={!renderable}
+                onClick={() => setRenderOpen(true)}
+                className="h-6 rounded-sm px-2 text-foreground outline-none hover:bg-panel-raised focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent"
+              >
+                Render…
+              </button>
+            </>
           }
         />
         <Viewport
@@ -761,6 +789,13 @@ function Shell() {
               ? 'Loading…'
               : undefined
         }
+      />
+      <ExportDialog
+        open={exportOpen && renderable}
+        onOpenChange={setExportOpen}
+        objectId={activeFile?.file.id ?? ''}
+        exportObject={exportActive}
+        save={saveExport}
       />
       <RenderDialog
         open={renderOpen && renderable}

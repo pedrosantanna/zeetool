@@ -9,6 +9,13 @@
       "import": "./dist-node/vite/workspacePlugin.js"
     }
   },
+  "files": [
+    "src",
+    "index.html",
+    "vite.config.ts",
+    "tsconfig.json",
+    "dist-node"
+  ],
   "scripts": {
     "dev": "vite",
     "build:node": "tsc -p tsconfig.node.json",

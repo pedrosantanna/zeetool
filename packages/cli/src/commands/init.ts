@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { WorkspacePaths } from '@zee-tool/engine'
+import { runEject } from './eject.js'
 import { resolveWorkspace } from '../workspace/paths.js'
 
 export interface InitOptions {
   cwd: string
-  eject?: boolean // Phase 5
+  eject?: boolean
   force?: boolean
 }
 
@@ -15,8 +16,9 @@ export async function runInit(opts: InitOptions): Promise<WorkspacePaths> {
   if (exists && !opts.force) {
     throw new Error(`zee/ already exists at ${target}. Use --force to overwrite.`)
   }
-  // Phase 5: opts.eject copies the app source into the workspace.
   const template = new URL('../../template/', import.meta.url)
   await fs.cp(template, target, { recursive: true })
-  return resolveWorkspace(opts.cwd)
+  const ws = resolveWorkspace(opts.cwd)
+  if (opts.eject) await runEject({ cwd: opts.cwd, workspace: ws.root, force: opts.force })
+  return ws
 }
