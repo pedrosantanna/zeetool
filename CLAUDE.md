@@ -17,7 +17,7 @@ pnpm docs:schema                          # regenerate skills/zee-object/referen
 pnpm typecheck                            # tsc -b across packages
 pnpm test                                 # vitest run, all packages
 pnpm --filter @zee-tool/engine test -- <file>   # single engine test file
-pnpm test:e2e                             # Playwright, packages/app
+pnpm test:e2e                             # Playwright, packages/app (ZEE_CHROMIUM_PATH=<chrome binary> reuses a local Chromium)
 pnpm build                                # engine, cli (tsc), app (vite)
 pnpm dev                                  # app on http://localhost:3002; needs examples/zee
 npx zee-tool init [--eject]               # create zee/ workspace in a user repo
