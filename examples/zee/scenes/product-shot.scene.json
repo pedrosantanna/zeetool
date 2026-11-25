@@ -9,7 +9,7 @@
       "transform": {
         "position": [
           0,
-          0,
+          0.4345,
           0
         ],
         "rotation": [
@@ -27,7 +27,7 @@
     }
   ],
   "camera": {
-    "projection": "perspective",
+    "projection": "orthographic",
     "fov": 35,
     "position": [
       3,

@@ -29,11 +29,8 @@
   "animations": [],
   "activeAnimation": null,
   "look": {
-    "style": "illustration",
-    "background": {
-      "color": "#F4F1ED",
-      "dark": "#1a1714"
-    },
+    "style": "pixel",
+    "background": "auto",
     "light": {
       "azimuth": -30,
       "elevation": 62,
@@ -45,7 +42,13 @@
       "crease": 35,
       "color": "#1a1714"
     },
-    "shadow": "flat"
+    "shadow": "flat",
+    "params": {
+      "post:pixel.size": 3,
+      "post:pixel.normalEdge": 0.556,
+      "post:pixel.depthEdge": 0.686,
+      "light:key.intensity": 0.944
+    }
   },
   "motion": {
     "entry": true,

@@ -29,11 +29,8 @@
   "animations": [],
   "activeAnimation": null,
   "look": {
-    "style": "illustration",
-    "background": {
-      "color": "#F4F1ED",
-      "dark": "#1a1714"
-    },
+    "style": "felt",
+    "background": "auto",
     "light": {
       "azimuth": -30,
       "elevation": 62,
@@ -45,7 +42,11 @@
       "crease": 35,
       "color": "#1a1714"
     },
-    "shadow": "flat"
+    "shadow": "flat",
+    "params": {
+      "background.color": "#96a2ff",
+      "background.dark": "#222169"
+    }
   },
   "motion": {
     "entry": true,

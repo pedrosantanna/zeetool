@@ -26,14 +26,21 @@
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": [],
-  "activeAnimation": null,
+  "animations": [
+    {
+      "id": "run",
+      "source": {
+        "kind": "loop",
+        "loop": "run"
+      },
+      "speed": 1,
+      "loop": false
+    }
+  ],
+  "activeAnimation": "run",
   "look": {
-    "style": "illustration",
-    "background": {
-      "color": "#F4F1ED",
-      "dark": "#1a1714"
-    },
+    "style": "dither",
+    "background": "auto",
     "light": {
       "azimuth": -30,
       "elevation": 62,
@@ -45,7 +52,12 @@
       "crease": 35,
       "color": "#1a1714"
     },
-    "shadow": "flat"
+    "shadow": "flat",
+    "params": {
+      "post:dither.spread": 0.078,
+      "material.bands": 2,
+      "post:palette.palette": "sakura"
+    }
   },
   "motion": {
     "entry": true,

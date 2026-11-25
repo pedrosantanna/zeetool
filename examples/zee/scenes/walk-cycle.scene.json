@@ -78,14 +78,20 @@
     "rotation": 0
   },
   "environment": {
-    "kind": "studio",
+    "kind": "sky",
     "intensity": 1,
     "background": "environment",
     "color": "#1e1e1e",
     "blur": 0.3
   },
   "post": {
-    "effects": []
+    "effects": [
+      {
+        "kind": "vignette",
+        "amount": 0.35,
+        "softness": 0.5
+      }
+    ]
   },
   "timeline": {
     "duration": 4,

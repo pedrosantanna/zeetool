@@ -26,6 +26,25 @@
   "materials": [],
   "rig": null,
   "deformers": [],
-  "animations": [],
-  "activeAnimation": null
+  "animations": [
+    {
+      "id": "idle",
+      "source": {
+        "kind": "loop",
+        "loop": "idle"
+      },
+      "speed": 1,
+      "loop": true
+    },
+    {
+      "id": "walk",
+      "source": {
+        "kind": "loop",
+        "loop": "walk"
+      },
+      "speed": 1,
+      "loop": true
+    }
+  ],
+  "activeAnimation": "idle"
 }

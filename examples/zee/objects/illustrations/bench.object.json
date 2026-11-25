@@ -29,11 +29,8 @@
   "animations": [],
   "activeAnimation": null,
   "look": {
-    "style": "illustration",
-    "background": {
-      "color": "#F4F1ED",
-      "dark": "#1a1714"
-    },
+    "style": "subsurface",
+    "background": "auto",
     "light": {
       "azimuth": -30,
       "elevation": 62,

@@ -23,13 +23,19 @@
       1
     ]
   },
-  "materials": [],
+  "materials": [
+    {
+      "id": "main",
+      "preset": "matcap",
+      "params": {}
+    }
+  ],
   "rig": null,
   "deformers": [],
   "animations": [],
   "activeAnimation": null,
   "look": {
-    "style": "illustration",
+    "style": "source",
     "background": {
       "color": "#F4F1ED",
       "dark": "#1a1714"
@@ -40,7 +46,7 @@
       "followCamera": false
     },
     "outline": {
-      "enabled": true,
+      "enabled": false,
       "width": 1.25,
       "crease": 35,
       "color": "#1a1714"
