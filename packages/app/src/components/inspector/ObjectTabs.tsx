@@ -1,15 +1,15 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import type { Look, MaterialSpec, ObjectFile } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
 import { PanelSection } from '../../ui'
 import type { ObjectSectionProps } from '../objectSections'
 import { AdvancedSection } from './AdvancedSection'
 import { CharacterSection } from './CharacterSection'
-import { useEdit } from './controls'
-import { BackgroundSection, LightSection, ShadowSection } from './LightSection'
-import { LookSection, OutlineSection } from './LookSection'
+import { Note, useEdit } from './controls'
 import { MotionSection } from './MotionSection'
-import { withOptional, type Appearance } from './lookModel'
+import { withOptional } from './lookModel'
+import type { StyleThumbSource } from './PresetPreview'
+import { StylePanel } from './StylePanel'
 
 /** What the object tabs need from the app: the file, its Stage, and the commit/reload/live plumbing of App.tsx. */
 export interface ObjectTabProps extends ObjectSectionProps {
@@ -120,37 +120,25 @@ export function ObjectModelTab(props: ObjectModelTabProps) {
   )
 }
 
-/** Visual tab of an object: style and colour, outline, light, background, shadow; material parameters and node graph under Advanced. */
-export function ObjectVisualTab(props: ObjectTabProps & { material: ReactNode }) {
-  const { file, stage, externalChange, onCommit, onReload, onGestureChange, onMaterialsLive } = props
-  const toFile = (v: Appearance) => withOptional({ ...file, materials: v.materials }, { look: v.look })
-  const appearance = useEdit<Appearance>({
-    value: { materials: file.materials, look: file.look },
-    externalChange,
-    live: (v) => {
-      stage?.setLook(v.look ?? null)
-      onMaterialsLive(v.materials)
-    },
-    commit: (v) => onCommit(toFile(v), 'Style'),
-    reload: (v) => onReload(toFile(v), 'Style'),
-    onGestureChange,
-  })
+/** Visual tab of an object: the style with all its parameters; material presets and the node graph under Advanced. */
+export function ObjectVisualTab(props: ObjectTabProps & { material: ReactNode; previewBase?: string }) {
+  const { file, stage, externalChange, onCommit, onReload, onGestureChange } = props
   const look = useEdit<Look | undefined>({
     value: file.look,
     externalChange,
     live: (l) => stage?.setLook(l ?? null),
-    commit: (l) => onCommit(withOptional(file, { look: l }), 'Look'),
-    reload: (l) => onReload(withOptional(file, { look: l }), 'Look'),
+    commit: (l) => onCommit(withOptional(file, { look: l }), 'Style'),
+    reload: (l) => onReload(withOptional(file, { look: l }), 'Style'),
     onGestureChange,
   })
-  const lookStyle = look.shown?.style
+  const thumbs = useMemo<StyleThumbSource>(() => ({ file, baseUrl: props.previewBase ?? '/' }), [file.id, file.mesh, file.rig, file.deformers, props.previewBase]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <LookSection edit={appearance} />
-      {(lookStyle === 'illustration' || lookStyle === 'plush') && <OutlineSection edit={look} />}
-      <LightSection look={look} />
-      <BackgroundSection edit={look} />
-      <ShadowSection edit={look} />
+      <StylePanel
+        edit={look}
+        thumbs={thumbs}
+        note={file.materials.length > 0 ? <Note>A material under Advanced replaces the style's own shading.</Note> : undefined}
+      />
       <AdvancedSection id="visual" groups={[{ id: 'material', title: 'Material', content: props.material }]} />
     </>
   )

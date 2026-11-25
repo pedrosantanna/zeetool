@@ -87,7 +87,7 @@ export function Viewport(props: ViewportProps) {
   const scale = QUALITY_SCALE[props.quality]
   // Styles scale their heavier settings (shadow maps, shell counts, AO samples) with the quality chip.
   useEffect(() => {
-    for (const stage of Object.values(stages)) stage?.setStyleQuality(props.quality === 'draft' ? 'low' : 'high')
+    for (const stage of Object.values(stages)) stage?.setStyleQuality?.(props.quality === 'draft' ? 'low' : 'high')
   }, [stages, props.quality])
   const activeFile = active ? fileStateOf(active) : null
 

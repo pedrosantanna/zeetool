@@ -1,5 +1,6 @@
 import type { Look, SceneEnvironment, SceneFile, SceneInstance, SceneLighting } from '@zee-tool/engine'
-import { PanelSection, Segmented } from '../../ui'
+import { useMemo } from 'react'
+import { PanelSection } from '../../ui'
 import { CameraSection } from '../../scene/sections/CameraSection'
 import { EnvironmentSection } from '../../scene/sections/EnvironmentSection'
 import { InstanceSection } from '../../scene/sections/InstanceSection'
@@ -7,10 +8,12 @@ import { LightingSection } from '../../scene/sections/LightingSection'
 import { PostSection } from '../../scene/sections/PostSection'
 import type { SceneSectionProps } from '../../scene/sections'
 import { AdvancedSection } from './AdvancedSection'
-import { Note, useEdit, type Edit } from './controls'
-import { LightSection, SceneBackgroundSection, ShadowSection } from './LightSection'
-import { LookSection, OutlineSection } from './LookSection'
-import { baseLook, type Appearance } from './lookModel'
+import { useEdit, type Edit } from './controls'
+import { SceneBackgroundSection, SceneRigSection } from './LightSection'
+import { LookSection } from './LookSection'
+import type { Appearance } from './lookModel'
+import type { StyleThumbSource } from './PresetPreview'
+import { StylePanel } from './StylePanel'
 
 /** One field of the scene file with the scene tab's live/commit/reload plumbing. */
 function useSceneEdit<T>(props: SceneSectionProps, value: T, apply: (file: SceneFile, v: T) => SceneFile, label: string): Edit<T> {
@@ -59,13 +62,7 @@ export function SceneModelTab(props: SceneSectionProps) {
   )
 }
 
-const SCENE_STYLES = [
-  { value: 'source', label: 'Source' },
-  { value: 'illustration', label: 'Illustration' },
-  { value: 'plush', label: 'Plush' },
-] as const
-
-/** Visual tab of a scene: the scene's look style, the selected instance's material, light, background and shadow. */
+/** Visual tab of a scene: the scene's style with all its parameters, scene light and background; instance material under Advanced. */
 export function SceneVisualTab(props: SceneSectionProps) {
   const { file, selected } = props
   const instance = selected === null ? undefined : file.instances.find((i) => i.id === selected)
@@ -85,38 +82,22 @@ export function SceneVisualTab(props: SceneSectionProps) {
     }),
     'Instance material',
   )
-  const style = look.shown?.style ?? 'source'
+  const thumbs = useMemo<StyleThumbSource>(() => ({ file: null, baseUrl: '/' }), [])
   return (
     <>
-      <PanelSection title="Scene style" storageKey="inspector.scene.style">
-        <Segmented
-          label="Scene style"
-          fullWidth
-          value={style}
-          onChange={(s) =>
-            look.set((l) => {
-              if (s === 'source' && !l) return l
-              const base = l ?? baseLook(s)
-              return { ...base, style: s, outline: { ...base.outline, enabled: s === 'illustration' ? true : s === 'source' ? false : base.outline.enabled } }
-            })
-          }
-          options={SCENE_STYLES}
-        />
-        <Note>Illustration and plush shade every object of the scene with its own colours.</Note>
-      </PanelSection>
-      {(style === 'illustration' || style === 'plush') && <OutlineSection edit={look} />}
-      <LookSection
-        edit={material}
-        withLook={false}
-        title="Material"
-        disabledNote={instance ? undefined : 'Select an instance to change its material.'}
-      />
-      <LightSection look={look} rig={rig} />
+      <StylePanel edit={look} thumbs={thumbs} />
+      <SceneRigSection rig={rig} />
       <SceneBackgroundSection edit={env} />
-      <ShadowSection edit={look} />
       <AdvancedSection
         id="scene-visual"
         groups={[
+          {
+            id: 'instance-material',
+            title: 'Instance material',
+            content: (
+              <LookSection edit={material} withLook={false} bare title="Material" disabledNote={instance ? undefined : 'Select an instance to change its material.'} />
+            ),
+          },
           { id: 'lighting', title: 'Lighting', content: <LightingSection {...props} /> },
           { id: 'environment', title: 'Environment', content: <EnvironmentSection {...props} /> },
           { id: 'post', title: 'Post effects', content: <PostSection {...props} /> },

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { defaultObjectFile, defaultSceneFile, resolveLook, type ObjectFile, type SceneFile } from '@zee-tool/engine'
+import { STYLE_DEFS, defaultObjectFile, defaultSceneFile, resolveLook, styleParamId, type ObjectFile, type SceneFile } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
 import { Inspector } from '../../src/components/Inspector'
 import { ObjectModelTab, ObjectVisualTab, type ObjectTabProps } from '../../src/components/inspector/ObjectTabs'
@@ -63,52 +63,39 @@ describe('ObjectVisualTab', () => {
     return props
   }
 
-  it('a style tile writes the material preset (keeping no look)', async () => {
+  it('a style card writes look.style (no legacy preset buttons at the first level)', async () => {
     const user = userEvent.setup()
     const props = renderVisual(model())
-    await user.click(screen.getByTestId('style-toon'))
+    expect(screen.queryByTestId('style-toon')).toBeNull()
+    await user.click(screen.getByTestId('style-card-toon'))
     const [next, label] = committed(props.onCommit)
-    expect(next.materials).toEqual([{ id: 'main', preset: 'toon', params: {} }])
-    expect(next.look).toBeUndefined()
+    expect(next.look?.style).toBe('toon')
+    expect(next.look?.params).toBeUndefined()
+    expect(next.materials).toEqual([])
     expect(label).toBe('Style')
   })
 
-  it('Illustration keeps the model colours and writes the look', async () => {
+  it('an old plush file shows Felt selected', () => {
+    renderVisual(model({ look: resolveLook({ style: 'plush' }) }))
+    expect(screen.getByTestId('style-card-felt').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('a parameter of the selected style writes look.params, only when it differs from the default', async () => {
     const user = userEvent.setup()
-    const props = renderVisual(model())
-    await user.click(screen.getByTestId('style-illustration'))
+    const def = STYLE_DEFS.find((d) => d.params.some((p) => p.type === 'number' && !p.primary && p.group === 'material' && p.max !== undefined))
+    if (!def) return
+    const p = def.params.find((x) => x.type === 'number' && !x.primary && x.group === 'material' && x.max !== undefined)!
+    const props = renderVisual(model({ look: resolveLook({ style: def.id }) }))
+    const slider = screen.getByTestId(`style-param-${styleParamId(p)}`)
+    slider.focus()
+    await user.keyboard('{End}')
     const [next] = committed(props.onCommit)
-    expect(next.materials).toEqual([])
-    expect(next.look).toMatchObject({ style: 'illustration', outline: { enabled: true }, shadow: 'flat' })
+    expect(next.look?.params?.[styleParamId(p)]).toBe(p.max)
   })
 
-  it('a colour swatch writes the preset colour', async () => {
-    const user = userEvent.setup()
-    const props = renderVisual(model({ materials: [{ id: 'main', preset: 'toon', params: {} }] }))
-    await user.click(screen.getByRole('radio', { name: '#ef4444' }))
-    expect(committed(props.onCommit)[0].materials).toEqual([{ id: 'main', preset: 'toon', params: { color: '#ef4444' } }])
-  })
-
-  it('light preset, background swatch and shadow write the look', async () => {
-    const user = userEvent.setup()
-    const file = model({ look: resolveLook({ style: 'illustration' }) })
-    const props = renderVisual(file)
-    await user.click(screen.getByTestId('look-light-preset'))
-    await user.click(await screen.findByRole('option', { name: 'Side' }))
-    expect(committed(props.onCommit)[0].look?.light).toEqual({ azimuth: 90, elevation: 25, followCamera: false })
-    await user.click(within(screen.getByRole('radiogroup', { name: 'Background' })).getByRole('radio', { name: '#ffffff' }))
-    expect(committed(props.onCommit)[0].look?.background).toEqual({ color: '#ffffff', dark: '#1a1714' })
-    await user.click(screen.getByRole('radio', { name: 'Contact' }))
-    expect(committed(props.onCommit)[0].look?.shadow).toBe('contact')
-    await user.click(screen.getByTestId('look-light-follow'))
-    expect(committed(props.onCommit)[0].look?.light.followCamera).toBe(true)
-  })
-
-  it('a first light edit on an object without a look adds a neutral one', async () => {
-    const user = userEvent.setup()
-    const props = renderVisual(model())
-    await user.click(screen.getByRole('radio', { name: 'Flat' }))
-    expect(committed(props.onCommit)[0].look).toMatchObject({ style: 'source', shadow: 'flat', outline: { enabled: false } })
+  it('shows a note when a material replaces the style shading', () => {
+    renderVisual(model({ materials: [{ id: 'main', preset: 'toon', params: {} }] }))
+    expect(screen.getByText(/replaces the style's own shading/)).toBeTruthy()
   })
 
   it('Advanced is collapsed by default and holds the material section', async () => {
@@ -193,23 +180,24 @@ describe('scene tabs', () => {
   }
   const lastScene = (p: SceneSectionProps) => vi.mocked(p.onCommit).mock.calls.at(-1)!
 
-  it('Visual: a style for the selected instance writes its material override', async () => {
+  it('Visual: the scene style writes the scene look; the instance material is under Advanced', async () => {
     const user = userEvent.setup()
     const props = sceneProps()
     render(<SceneVisualTab {...props} />)
+    expect(screen.queryByTestId('style-clay')).toBeNull()
+    await user.click(screen.getByTestId('style-card-toon'))
+    expect(lastScene(props)[0].look?.style).toBe('toon')
+    await user.click(screen.getByTestId('scene-visual-advanced'))
     await user.click(screen.getByTestId('style-clay'))
     const [next, label] = lastScene(props)
     expect(next.instances[0]!.materials).toEqual([{ id: 'main', preset: 'clay', params: {} }])
     expect(label).toBe('Instance material')
   })
 
-  it('Visual: scene style, transparent background and light rig write the scene', async () => {
+  it('Visual: transparent background and light rig write the scene', async () => {
     const user = userEvent.setup()
     const props = sceneProps(null)
     render(<SceneVisualTab {...props} />)
-    expect(screen.queryByTestId('style-clay')).toBeNull()
-    await user.click(screen.getByRole('radio', { name: 'Illustration' }))
-    expect(lastScene(props)[0].look?.style).toBe('illustration')
     await user.click(screen.getByTestId('scene-background-transparent'))
     expect(lastScene(props)[0].environment.background).toBe('transparent')
     await user.click(screen.getByTestId('scene-light-rig'))

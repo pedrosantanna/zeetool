@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { PRESET_PARAMS, defaultObjectFile, resolveLook, type ObjectFile, type RenderPreset, type ShaderPreset } from '@zee-tool/engine'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { PRESET_PARAMS, defaultObjectFile, resolveLook, type ObjectFile, type RenderPreset, type ShaderPreset, type StyleId as CatalogStyleId } from '@zee-tool/engine'
 import type { Stage } from '@zee-tool/engine/stage'
 import type { StyleId } from './lookModel'
 
@@ -50,6 +50,7 @@ class PreviewRenderer {
   private stage: Promise<Stage | null> | null = null
   private readonly urls = new Map<string, string>()
   private readonly pending = new Set<string>()
+  private readonly failed = new Set<string>()
   private readonly listeners = new Set<Listener>()
   private chain: Promise<void> = Promise.resolve()
 
@@ -81,19 +82,31 @@ class PreviewRenderer {
   }
 
   request(style: StyleId, color: string): void {
-    const key = `${style}|${color}`
-    if (this.urls.has(key) || this.pending.has(key)) return
+    this.enqueue(`${style}|${color}`, () => previewObject(style, color), '/', style === 'glass')
+  }
+
+  /** Queues one render (one at a time); `file` is built when its turn comes. A style without a runtime stays unrendered. */
+  enqueue(key: string, file: () => ObjectFile, baseUrl: string, opaque: boolean, requested?: CatalogStyleId): void {
+    if (this.urls.has(key) || this.pending.has(key) || this.failed.has(key)) return
     this.pending.add(key)
     this.chain = this.chain.then(async () => {
       try {
         const stage = await this.getStage()
-        if (!stage) return
-        await stage.setObject(previewObject(style, color), '/')
-        const { blob } = await stage.renderImage(style === 'glass' ? { ...PREVIEW_PRESET, transparent: false } : PREVIEW_PRESET)
+        if (!stage) {
+          this.failed.add(key)
+          return
+        }
+        await stage.setObject(file(), baseUrl)
+        if (requested && stage.styleState.active !== requested) {
+          this.failed.add(key)
+          return
+        }
+        const { blob } = await stage.renderImage(opaque ? { ...PREVIEW_PRESET, transparent: false } : PREVIEW_PRESET)
         this.urls.set(key, URL.createObjectURL(blob))
         for (const fn of this.listeners) fn()
       } catch {
         // A failed preview keeps the drawn fallback.
+        this.failed.add(key)
       } finally {
         this.pending.delete(key)
       }
@@ -149,4 +162,81 @@ export function PresetPreview({ style, color }: { style: StyleId; color: string 
       style={{ background: fallbackBackground(style, c), ...(style === 'pixel' ? { borderRadius: 4, backgroundSize: '50% 50%' } : {}) }}
     />
   )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Style thumbnails (the Visual tab's style cards): the current object, once per style
+// ---------------------------------------------------------------------------------------------
+
+/** Cheap string hash for cache keys. */
+function hash(text: string): string {
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36)
+}
+
+/** What a thumbnail renders: the geometry of the object (its own materials dropped, no motion) in the style; a sphere without one. */
+export interface StyleThumbSource {
+  file: ObjectFile | null
+  baseUrl: string
+}
+
+/** Identity of the geometry a thumbnail shows (mesh, rig, deformers): a change re-renders the thumbnails. */
+export function thumbSourceKey(source: StyleThumbSource): string {
+  const f = source.file
+  return f ? `${f.id}:${hash(JSON.stringify([f.mesh, f.rig, f.deformers, source.baseUrl]))}` : 'sphere'
+}
+
+/** The object of one style thumbnail. */
+export function styleThumbObject(source: StyleThumbSource, style: CatalogStyleId): ObjectFile {
+  const base = source.file ?? defaultObjectFile('style-preview', 'Style preview', { kind: 'primitive', primitive: 'sphere' })
+  const { motion: _motion, ...rest } = base
+  return { ...rest, materials: [], animations: [], activeAnimation: null, look: resolveLook({ style }) }
+}
+
+/** Rendered thumbnail of `style` for `source`; null until ready, and for good where it cannot render. Requests only once `enabled`. */
+export function useStyleThumb(source: StyleThumbSource, style: CatalogStyleId, enabled: boolean): string | null {
+  const key = `style|${thumbSourceKey(source)}|${style}`
+  const [url, setUrl] = useState(() => renderer().get(key))
+  const latest = useRef(source)
+  latest.current = source
+  useEffect(() => {
+    const r = renderer()
+    setUrl(r.get(key))
+    const off = r.subscribe(() => setUrl(r.get(key)))
+    if (enabled) r.enqueue(key, () => styleThumbObject(latest.current, style), latest.current.baseUrl, true, style)
+    return () => void off()
+  }, [key, style, enabled])
+  return url
+}
+
+/** A style card's picture: the rendered thumbnail, or a neutral sphere while it waits and where nothing can render. */
+export function StyleThumb({ source, style }: { source: StyleThumbSource; style: CatalogStyleId }) {
+  const [ref, visible] = useVisible()
+  const url = useStyleThumb(source, style, visible)
+  if (url) return <img src={url} alt="" draggable={false} data-preview="rendered" className="size-full object-contain" />
+  return (
+    <span ref={ref} aria-hidden data-preview="placeholder" className="grid size-full place-items-center">
+      <span className="size-[56%] rounded-pill bg-[radial-gradient(circle_at_35%_30%,var(--zee-card),var(--zee-line-strong))] opacity-80" />
+    </span>
+  )
+}
+
+/** True once the element has scrolled into view (always true without IntersectionObserver). */
+function useVisible(): [(el: HTMLElement | null) => void, boolean] {
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
+  const observer = useRef<IntersectionObserver | null>(null)
+  const ref = useCallback((el: HTMLElement | null) => {
+    observer.current?.disconnect()
+    observer.current = null
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    observer.current = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setVisible(true)
+        observer.current?.disconnect()
+      }
+    })
+    observer.current.observe(el)
+  }, [])
+  return [ref, visible]
 }

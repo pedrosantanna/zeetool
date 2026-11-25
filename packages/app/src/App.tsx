@@ -684,6 +684,7 @@ function Shell() {
         <ObjectVisualTab
           key={path}
           {...tabProps}
+          previewBase={objectBaseUrl(path)}
           material={
             <MaterialSection
               key={path}

@@ -1,8 +1,9 @@
-import { PRESET_PARAMS, type Look, type ParamValue, type ShaderPreset } from '@zee-tool/engine'
-import { CURATED_COLORS, CardGrid, ColorSwatch, NumberField, PanelSection, Row, Segmented, Switch, SwatchRow, normalizeHex } from '../../ui'
+import type { ReactNode } from 'react'
+import { PRESET_PARAMS, type ParamValue, type ShaderPreset } from '@zee-tool/engine'
+import { CURATED_COLORS, CardGrid, ColorSwatch, PanelSection, Row, Segmented, SwatchRow, normalizeHex } from '../../ui'
 import type { Edit } from './controls'
 import { Note, ParamRow } from './controls'
-import { STYLES, STYLE_CONTROLS, applyColor, applyParam, applyStyle, colorOf, lookOrBase, styleOf, type Appearance, type StyleId } from './lookModel'
+import { STYLES, STYLE_CONTROLS, applyColor, applyParam, applyStyle, colorOf, styleOf, type Appearance, type StyleId } from './lookModel'
 import { PresetPreview } from './PresetPreview'
 
 export interface LookSectionProps {
@@ -14,12 +15,19 @@ export interface LookSectionProps {
   title?: string
   /** Shown instead of the controls (no instance selected). */
   disabledNote?: string
+  /** Without the section chrome (inside Advanced). */
+  bare?: boolean
+}
+
+function BareBody({ children }: { title: string; storageKey: string; children: ReactNode }) {
+  return <div className="flex flex-col gap-2.5">{children}</div>
 }
 
 const COLOR_LABEL: Partial<Record<StyleId, string>> = { matcap: 'Tint' }
 
 /** Style tiles with a rendered preview each, the colour, and the chosen style's main controls. */
-export function LookSection({ edit, withLook = true, title = 'Style', disabledNote }: LookSectionProps) {
+export function LookSection({ edit, withLook = true, title = 'Style', disabledNote, bare = false }: LookSectionProps) {
+  const Wrap = bare ? BareBody : PanelSection
   const { materials, look } = edit.shown
   const style = styleOf(materials, withLook ? look : undefined)
   const color = colorOf(materials)
@@ -31,9 +39,9 @@ export function LookSection({ edit, withLook = true, title = 'Style', disabledNo
 
   if (disabledNote) {
     return (
-      <PanelSection title={title} storageKey={`inspector.visual.${title.toLowerCase()}`}>
+      <Wrap title={title} storageKey={`inspector.visual.${title.toLowerCase()}`}>
         <Note>{disabledNote}</Note>
-      </PanelSection>
+      </Wrap>
     )
   }
 
@@ -47,7 +55,7 @@ export function LookSection({ edit, withLook = true, title = 'Style', disabledNo
   }
 
   return (
-    <PanelSection title={title} storageKey={`inspector.visual.${title.toLowerCase()}`}>
+    <Wrap title={title} storageKey={`inspector.visual.${title.toLowerCase()}`}>
       <CardGrid
         label={title}
         minTileWidth={68}
@@ -122,71 +130,6 @@ export function LookSection({ edit, withLook = true, title = 'Style', disabledNo
       {!presetParams && withLook && (style === 'illustration' || style === 'plush') && (
         <Note>Shading uses the model's own colors. Pick a color to tune shade and dark mix.</Note>
       )}
-    </PanelSection>
-  )
-}
-
-/** Ink outlines of the look (illustration and plush): on/off with width, crease angle and ink colour. */
-export function OutlineSection({ edit }: { edit: Edit<Look | undefined> }) {
-  const look = lookOrBase(edit.shown)
-  const o = look.outline
-  const setOutline = (patch: Partial<Look['outline']>, live = false) => {
-    const fn = (base: Look | undefined) => {
-      const l = lookOrBase(base)
-      return { ...l, outline: { ...l.outline, ...patch } }
-    }
-    if (live) edit.update(fn)
-    else edit.set(fn)
-  }
-  return (
-    <PanelSection title="Outline" storageKey="inspector.visual.outline">
-      <Row label="Outline">
-        <div className="flex w-full items-center justify-end gap-2">
-          <NumberField
-            label="Outline width"
-            testId="look-outline-width"
-            value={o.width}
-            min={0}
-            max={12}
-            step={0.25}
-            unit="px"
-            disabled={!o.enabled}
-            onChange={(width) => setOutline({ width }, true)}
-            onCommit={() => edit.end('commit')}
-            className="min-w-0 flex-1"
-          />
-          <Switch label="Outline" testId="look-outline" checked={o.enabled} onChange={(enabled) => setOutline({ enabled })} />
-        </div>
-      </Row>
-      <Row label="Crease">
-        <NumberField
-          label="Crease angle"
-          testId="look-outline-crease"
-          value={o.crease}
-          min={1}
-          max={180}
-          integer
-          unit="°"
-          disabled={!o.enabled}
-          onChange={(crease) => setOutline({ crease }, true)}
-          onCommit={() => edit.end('commit')}
-          className="w-full"
-        />
-      </Row>
-      <Row label="Ink">
-        <ColorSwatch
-          label="Ink"
-          testId="look-outline-color"
-          showValue
-          disabled={!o.enabled}
-          value={o.color}
-          onChange={(c) => {
-            const hex = normalizeHex(c)
-            if (hex) setOutline({ color: hex }, true)
-          }}
-          onCommit={() => edit.end('commit')}
-        />
-      </Row>
-    </PanelSection>
+    </Wrap>
   )
 }
