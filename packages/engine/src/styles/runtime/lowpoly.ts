@@ -4,7 +4,8 @@
 // toward the background's dark tone. The ground is a catcher plane that shows the hard shadow in the background's
 // own shade tone (or the flat projection, or nothing).
 import { Color, type DirectionalLight, Mesh, PlaneGeometry, Sphere } from 'three'
-import { clamp, dot, float, length, mix, normalWorld, smoothstep, vec3 } from 'three/tsl'
+import { clamp, dot, float, length, mix, normalWorld, select, smoothstep, step, vec3 } from 'three/tsl'
+import { coarseNormalWorld } from './lowpoly/coarse.js'
 import { registerStyle } from './registry.js'
 import { StyleBackground } from './shared/background.js'
 import { GroundShadow } from './shared/groundShadow.js'
@@ -42,12 +43,19 @@ export const createLowpolyStyle: StyleFactory = (ctx) => {
 
   const materials = new StyleMaterialCache((src) => {
     const [lit, shade] = tones(sourceColorNode(src))
-    const n = mix(normalWorld, flatNormalWorld(), f('material.facet')).normalize()
+    // Facet mode: 0 coarse (snapped normal, any mesh), 1 mesh faces (screen derivatives), 2 smooth.
+    const mode = f('material.facetMode')
+    const meshFacet = mix(normalWorld, flatNormalWorld(), f('material.facet')).normalize()
+    const coarse = coarseNormalWorld(f('material.facetAngle').mul(Math.PI / 180))
+    const n = select(mode.lessThan(0.5), coarse, select(mode.lessThan(1.5), meshFacet, normalWorld.normalize()))
     const ndl = dot(n, lightDir).sub(f('material.threshold'))
+    // Self-shadow only where the real surface faces the light clearly: near the terminator the facets decide, so
+    // the shadow map's smooth grazing edge never cuts a facet.
+    const facing = step(f('material.shadowMargin'), dot(normalWorld.normalize(), lightDir))
     const w = soft.mul(0.15).add(1e-4)
     const terminator = clamp(ndl.add(w).div(w.mul(2)), 0, 1).mul(f('light:key.on'))
     const toneOf = (shadow: N): N => {
-      const m = terminator.mul(mix(float(1), hardMask(shadow, soft), f('material.selfShadow')))
+      const m = terminator.mul(mix(float(1), hardMask(shadow, soft), f('material.selfShadow').mul(facing)))
       return mix(shade, lit, m)
     }
     const m = new ToneNodeMaterial(({ shadow }) => ({ rgb: toneOf(shadow) }))
