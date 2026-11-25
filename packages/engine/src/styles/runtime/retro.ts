@@ -1,11 +1,21 @@
 // `retro`: PS1-era low-poly look. Materials are Lambert with faceted (or smooth) normals, a vertex stage that snaps
 // clip-space positions to the low-res pixel grid and an affine texture warp (both adapted from three's
-// `RetroPassNode`, MIT), and object-space "texel" noise so untextured meshes read like low-res textures. The post
+// `RetroPassNode`, MIT), and coarse facets computed in the shader: the object-space normal snapped to a latitude /
+// longitude lattice, so a dense smooth mesh shades like a low-poly model, with a flat tone variation per facet. The post
 // stage point-samples the scene on the grid, lifts gamma, mutes saturation, adds grain at the grid's resolution and
 // reduces colour depth with a 4×4 Bayer dither (all in sRGB, where the hardware quantised).
 import { Color, Sphere } from 'three'
 import {
+  asin,
+  atan,
   cameraProjectionMatrix,
+  cos,
+  normalLocal,
+  normalView,
+  PI,
+  select,
+  sin,
+  transformNormalToView,
   cameraViewMatrix,
   clamp,
   context,
@@ -59,6 +69,36 @@ export function retroVertex(frame: StyleFrameUniforms, size: N, snap: N) {
   return { vertexNode, affineUv, w }
 }
 
+/** Index (lat, lon) of the facet of a unit normal on a lattice of `bands` latitude bands and 2 × bands around. */
+export function facetIndex(n: readonly number[], bands: number): [number, number] {
+  const step = Math.PI / Math.max(2, bands)
+  const lat = Math.asin(Math.min(1, Math.max(-1, n[1]!)))
+  const lon = Math.atan2(n[0]!, n[2]!)
+  return [Math.floor(lat / step + 0.5), Math.floor(lon / step + 0.5)]
+}
+
+/** Unit normal of a facet (mirrors `facetNormalNode`). */
+export function facetNormal(n: readonly number[], bands: number): [number, number, number] {
+  const step = Math.PI / Math.max(2, bands)
+  const [li, lo] = facetIndex(n, bands)
+  const lat = Math.min(Math.PI / 2, Math.max(-Math.PI / 2, li * step))
+  const lon = lo * step
+  return [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)]
+}
+
+/** TSL facet lattice: the snapped normal (same space as `n`) and the facet index (vec2) for per-facet tone. */
+export function facetNormalNode(n: N, bands: N): { normal: N; index: N } {
+  const step = PI.div(max(bands, 2))
+  const li = floor(asin(clamp(n.y, -1, 1)).div(step).add(0.5))
+  const lo = floor(atan(n.x, n.z).div(step).add(0.5))
+  const lat = clamp(li.mul(step), PI.mul(-0.5), PI.mul(0.5))
+  const lon = lo.mul(step)
+  return { normal: vec3(cos(lat).mul(sin(lon)), sin(lat), cos(lat).mul(cos(lon))), index: vec2(li, lo) }
+}
+
+/** Shading modes of `material.shading` (option index): coarse facets, mesh triangles, smooth. */
+export const RETRO_SHADING = ['facets', 'flat', 'smooth'] as const
+
 /** Levels per channel for a colour depth in bits. */
 export const retroLevels = (bits: number): number => 2 ** Math.round(Math.min(8, Math.max(1, bits))) - 1
 
@@ -75,7 +115,7 @@ export const createRetroStyle: StyleFactory = (ctx) => {
   const background = new StyleBackground()
   const grid = new PixelGrid(ctx.frame)
   const levels = uniform(retroLevels(5))
-  const shadingOf = (v: typeof params) => v['material.shading'] !== 'smooth'
+  const shadingOf = (v: typeof params) => v['material.shading'] === 'flat'
   let flat = shadingOf(ctx.params)
 
   const materials = new StyleMaterialCache((src) => {
@@ -88,10 +128,15 @@ export const createRetroStyle: StyleFactory = (ctx) => {
       getUV: () => mix(uv(), affineUv.div(w), affine),
       getTextureLevel: () => float(0),
     })
-    // Chunky object-space texels (bind pose: stable on skinned meshes while they animate).
-    const texel = hash13(floor(positionGeometry.mul(u.float('material.texels')))).sub(0.5)
+    // Coarse facets: the local normal (skinned) snapped to the lattice, back to view space; a flat tone per facet.
+    const facet = facetNormalNode(normalLocal.normalize(), u.float('material.facets'))
+    const facetsOn = u.float('material.shading').lessThan(0.5)
+    m.normalNode = select(facetsOn, transformNormalToView(facet.normal), normalView)
+    const facetTone = hash12(facet.index.add(vec2(13.7, 3.1))).sub(0.5).mul(u.float('material.facetTone')).mul(2).mul(select(facetsOn, float(1), float(0)))
+    // Optional object-space texels (bind pose: stable on skinned meshes while they animate).
+    const texel = hash13(floor(positionGeometry.mul(u.float('material.texels')))).sub(0.5).mul(u.float('material.texelNoise')).mul(2)
     const base = sourceColorNode(src)
-    m.colorNode = base.mul(float(1).add(texel.mul(u.float('material.texelNoise')).mul(2)))
+    m.colorNode = base.mul(float(1).add(facetTone).add(texel))
     if (src.map || src.transparent) m.opacityNode = sourceAlphaNode(src)
     m.flatShading = flat
     return m
@@ -102,9 +147,9 @@ export const createRetroStyle: StyleFactory = (ctx) => {
     u.write(next)
     rig.update(next)
     background.update(next)
-    grid.size.value = Number(next['post:retro.size'] ?? 4)
+    grid.size.value = Number(next['post:retro.size'] ?? 12)
     grid.aligned = next['post:retro.aligned'] !== false
-    levels.value = retroLevels(Number(next['post:retro.bits'] ?? 5))
+    levels.value = retroLevels(Number(next['post:retro.bits'] ?? 4))
     ground.setMode(env.effective.shadow === 'soft' ? 'contact' : env.effective.shadow)
     const bg = new Color(env.background.color)
     const dark = new Color(env.background.dark)
@@ -126,7 +171,7 @@ export const createRetroStyle: StyleFactory = (ctx) => {
     lights: rig.objects,
     ground: ground.object,
     backgroundNode: background.node,
-    post: ({ color, frame }) =>
+    post: ({ color, ids, frame }) =>
       Fn(() => {
         const cell = grid.cell()
         const t: N = color.sample(grid.uvOf(cell)).toVar()
@@ -134,10 +179,12 @@ export const createRetroStyle: StyleFactory = (ctx) => {
         c = pow(c, vec3(float(1).div(u.float('post:retro.gamma'))))
         const luma = dot(c, vec3(0.299, 0.587, 0.114))
         c = mix(vec3(luma), c, u.float('post:retro.saturation'))
+        // Dither and grain on the content only, unless asked (the id pass marks content with an id ≥ 2).
+        const content = max(step(1.5, ids.sample(grid.uvOf(cell)).w), u.float('post:retro.ditherBackground'))
         const fps = u.float('post:retro.grainFps')
         const seed = floor(frame.time.mul(fps))
-        c = c.add(hash12(cell.add(vec2(seed.mul(17.17), seed.mul(-9.31)))).sub(0.5).mul(u.float('post:retro.grain')).mul(2))
-        const d = bayer4(cell).sub(0.5).mul(u.float('post:retro.dither'))
+        c = c.add(hash12(cell.add(vec2(seed.mul(17.17), seed.mul(-9.31)))).sub(0.5).mul(u.float('post:retro.grain')).mul(2).mul(content))
+        const d = bayer4(cell).sub(0.5).mul(u.float('post:retro.dither')).mul(content)
         const q: N = clamp(floor(c.mul(levels).add(d).add(0.5)).div(levels), 0, 1)
         const out: N = (sRGBTransferEOTF(vec4(q as N, 1) as N) as N).rgb
         return vec4(out, step(0.5, t.a))
@@ -155,7 +202,7 @@ export const createRetroStyle: StyleFactory = (ctx) => {
       rig.frame(f)
       ground.setLight(f.keyDirection)
       ground.update()
-      grid.anchor(f, Number(params['post:retro.size'] ?? 4))
+      grid.anchor(f, Number(params['post:retro.size'] ?? 12))
     },
     dispose: () => {
       materials.clear()
