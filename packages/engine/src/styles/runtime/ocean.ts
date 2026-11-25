@@ -4,7 +4,7 @@
 // water colour with a mirror reflection (three's `reflector`, rendered at `reflectionResolution`) over the analytic
 // sky, so transparent frames still reflect a sky. The far edge fades into the horizon colour of the sky background.
 // Water shading follows three.js `WaterMesh` (MIT); its normal-map texture is replaced by procedural waves.
-import { DoubleSide, Mesh, PlaneGeometry, Vector3 } from 'three'
+import { Box3, CircleGeometry, Color, DoubleSide, Group, Mesh, type Object3D, PlaneGeometry, Sphere, Vector3 } from 'three'
 import {
   cameraPosition,
   clamp,
@@ -22,6 +22,7 @@ import {
   reflector,
   smoothstep,
   uniform,
+  uv,
   vec2,
   vec3,
   vec4,
@@ -117,10 +118,10 @@ export const createOceanStyle: StyleFactory = (ctx) => {
     const dist = length(toEye)
     const eye = normalize(toEye)
     // Ripples flatten with distance so the far sea does not alias.
-    const strength = f('material.waveHeight').div(dist.div(waveLength.mul(25)).add(1))
+    const strength = f('material.waveHeight').div(dist.div(waveLength.mul(15)).add(1))
     const s = slopeAt(positionWorld.xz)
     const n: N = normalize(vec3(s.x.mul(strength).negate(), 1, s.y.mul(strength).negate()))
-    const sun = normalize(sunDir)
+    const sun: N = normalize(sunDir)
     const sunUp = smoothstep(-0.03, 0.06, sun.y)
     const sunColor = c('light:key.color').mul(f('light:key.on'))
     const spec = pow(max(dot(eye, normalize(reflect(sun.negate(), n))), 0), f('material.specPower')).mul(sunColor).mul(f('material.specIntensity')).mul(sunUp)
@@ -138,11 +139,21 @@ export const createOceanStyle: StyleFactory = (ctx) => {
     const theta = max(dot(eye, n), 0)
     const f0 = f('material.reflectivity')
     const reflectance = pow(float(1).sub(theta), 5).mul(float(1).sub(f0)).add(f0)
-    const scatter = c('material.waterColor').mul(theta.mul(0.7).add(0.3)).mul(sunColor.mul(sunUp).mul(0.25).add(0.75))
-    const albedo = mix(diffuse.mul(0.3).mul(c('material.waterColor')).add(scatter), reflection.add(spec), reflectance)
+    // Body colour: light scattered up from inside the water, tinted by the sky it sits under, lit by the sun. This
+    // is what a steep (high camera) view mostly sees, so it carries the colour and the ripple light/dark.
+    const sunH = normalize(vec2(sun.x, sun.z).add(vec2(1e-4, 0)))
+    const slopeLight = clamp(dot(vec2(n.x, n.z), sunH).mul(f('material.waveShading')).mul(4).add(1), 0.35, 1.9)
+    const water = c('material.waterColor')
+    const body = mix(water, water.mul(reflection.mul(6).min(2)), f('material.skyTint'))
+      .mul(f('material.scatter'))
+      .mul(theta.mul(0.5).add(0.5))
+      .mul(sunColor.mul(sunUp).mul(0.35).add(0.65))
+      .mul(slopeLight)
+    const sheen = pow(max(dot(eye, normalize(reflect(sun.negate(), n))), 0), f('material.specPower').mul(0.15).max(2)).mul(sunColor).mul(f('material.sheen')).mul(sunUp)
+    const albedo = mix(diffuse.mul(0.3).mul(water).add(body), reflection.add(spec), reflectance).add(sheen)
     // Aerial haze toward the horizon, and the plane's far edge fades into the sky's horizon colour.
     const horizon = skyColor(vec3(eye.x.negate(), 0.001, eye.z.negate()), sky)
-    const fade = smoothstep(0.1, 1, dist.div(half)).mul(0.25).add(smoothstep(0.55, 0.95, dist.div(half)).mul(0.75))
+    const fade = smoothstep(0.1, 1, dist.div(half)).mul(0.15).add(smoothstep(0.55, 0.95, dist.div(half)).mul(0.75))
     m.colorNode = mix(albedo, horizon, clamp(fade, 0, 1))
     m.userData.zeePreset = 'ocean'
     return { material: m, mirror: mirrorNode }
@@ -155,6 +166,39 @@ export const createOceanStyle: StyleFactory = (ctx) => {
   water.userData.zeeHelper = true
   water.userData.noShadow = true
   water.raycast = () => {}
+  // Soft dark blob on the water under each root (contact and reflection hint); follows the bob with the water.
+  const contactColor: N = uniform(new Color())
+  const contactStrength: N = uniform(0.55)
+  const contactMaterial = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
+  contactMaterial.colorNode = contactColor
+  contactMaterial.opacityNode = pow(float(1).sub(smoothstep(0, 1, length(uv().sub(0.5)).mul(2))), 1.6).mul(contactStrength)
+  const contactGeometry = new CircleGeometry(1, 48)
+  const contacts = new Group()
+  contacts.name = '__zee_ocean_contacts'
+  const ground = new Group()
+  ground.name = '__zee_style_ground'
+  ground.userData.zeeHelper = true
+  ground.add(water, contacts)
+  let roots: Object3D[] = []
+  const layoutContacts = () => {
+    for (const m of [...contacts.children]) m.removeFromParent()
+    const sizeK = Number(params['shadow.size'] ?? 1)
+    for (const r of roots) {
+      const box = new Box3().setFromObject(r)
+      if (box.isEmpty()) continue
+      const sz = box.getSize(new Vector3())
+      const sphere = box.getBoundingSphere(new Sphere())
+      const m = new Mesh(contactGeometry, contactMaterial)
+      m.name = '__zee_ocean_contact'
+      m.rotation.x = -Math.PI / 2
+      m.renderOrder = 1
+      m.raycast = () => {}
+      m.userData.zeeHelper = true
+      m.scale.setScalar(Math.max(Math.max(sz.x, sz.z) * 0.62 * sizeK, sphere.radius * 0.3, 1e-3))
+      m.position.set(sphere.center.x, 0, sphere.center.z)
+      contacts.add(m)
+    }
+  }
   const builds = new Map<string, ReturnType<typeof buildWater>>()
   let mode = ''
   const setMode = (next: string) => {
@@ -181,13 +225,19 @@ export const createOceanStyle: StyleFactory = (ctx) => {
     size.value = base.radius
     const y = base.y + Number(params['material.waterline'] ?? 0.12) * base.height + oceanBob(time, params, base.height)
     water.position.set(base.x, y, base.z)
-    water.updateMatrixWorld()
+    contacts.position.y = y + 0.002 * base.radius
+    contacts.visible = params['shadow.type'] !== 'none'
+    ground.updateMatrixWorld(true)
   }
   const apply = (next: StyleParamValues) => {
+    const prevSize = params['shadow.size']
     params = next
     u.write(next)
     rig.update(next)
     setMode(next['material.reflection'] === 'sky' ? 'sky' : 'mirror')
+    ;(contactColor.value as Color).set(String(next['shadow.color'] ?? '#03141b'))
+    contactStrength.value = Number(next['shadow.strength'] ?? 0.9)
+    if (next['shadow.size'] !== prevSize) layoutContacts()
     const scale = Number(next['material.reflectionResolution'] ?? 0.5)
     for (const b of builds.values()) if (b.mirror) b.mirror.reflector.resolutionScale = scale
     place()
@@ -198,7 +248,7 @@ export const createOceanStyle: StyleFactory = (ctx) => {
   return {
     materialFor: () => null,
     lights: rig.objects,
-    ground: water,
+    ground,
     backgroundNode,
     post: ({ color }) => {
       const b = bloom(color, f('post:bloom.strength'), f('post:bloom.radius'), f('post:bloom.threshold'))
@@ -220,6 +270,8 @@ export const createOceanStyle: StyleFactory = (ctx) => {
         const mid = b.getCenter(new Vector3())
         base = { x: mid.x, y: content.groundY, z: mid.z, height: Math.max(sz.y, 1e-3), radius: Math.max(sz.length() / 2, 0.25) }
       }
+      roots = content.roots
+      layoutContacts()
       place()
     },
     frame: (fr) => {
@@ -239,7 +291,9 @@ export const createOceanStyle: StyleFactory = (ctx) => {
       }
       builds.clear()
       water.geometry.dispose()
-      water.removeFromParent()
+      contactGeometry.dispose()
+      contactMaterial.dispose()
+      ground.removeFromParent()
       for (const b of blooms) b.dispose()
       blooms.length = 0
     },

@@ -42,7 +42,7 @@ describe('ocean style', () => {
   it('catalog: complete grouped parameters with valid defaults', () => {
     const def = getStyleDef(ID)
     expect(resolveStyleParams(def, resolveLook({ style: ID })).warnings).toEqual([])
-    for (const g of ['material', 'light:key', 'light:sky', 'background', 'post:tone', 'post:bloom']) expect(def.params.some((p) => p.group === g)).toBe(true)
+    for (const g of ['material', 'light:key', 'light:sky', 'light:fill', 'shadow', 'background', 'post:tone', 'post:bloom']) expect(def.params.some((p) => p.group === g)).toBe(true)
   })
 
   it('every parameter reaches a uniform or a helper', () => {
@@ -76,7 +76,9 @@ describe('ocean style', () => {
     binding.setContent({ roots: [root], groundY: 0, bounds: new Box3().setFromObject(root), mode: 'object' })
     expect(a.material).toBe(authored)
     expect(scene.children.some((o) => o instanceof DirectionalLight && o.userData.zeeStyleLight === 'key')).toBe(true)
-    const water = binding.current!.ground as Mesh
+    const water = binding.current!.ground!.getObjectByName('__zee_style_water') as Mesh
+    const contacts = binding.current!.ground!.getObjectByName('__zee_ocean_contacts')!
+    expect(contacts.children).toHaveLength(1)
     const material = water.material as MeshBasicNodeMaterial
     expect(nodesOf(material.colorNode, scene.backgroundNode)).toContain(post.styleFrame.time)
     expect(nodesOf(material.colorNode, scene.backgroundNode)).not.toContain(wallTime)
@@ -84,6 +86,7 @@ describe('ocean style', () => {
     expect(water.scale.x).toBeGreaterThan(90)
     binding.setTime(0)
     expect(water.position.y).toBeCloseTo(0.12 * 2)
+    expect(contacts.position.y).toBeGreaterThan(water.position.y)
     binding.setTime(1)
     const y1 = water.position.y
     binding.setTime(0)
@@ -96,7 +99,8 @@ describe('ocean style', () => {
     expect(water.material).not.toBe(material)
     expect(water.children).toHaveLength(0)
     binding.apply(null, null)
-    expect(water.parent).toBeNull()
+    expect(binding.current).toBeNull()
+    expect(scene.getObjectByName('__zee_style_water')).toBeUndefined()
     expect(scene.children.filter((o) => o instanceof DirectionalLight)).toHaveLength(0)
     binding.dispose()
     binder.dispose()

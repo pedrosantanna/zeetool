@@ -1,4 +1,4 @@
-import { backgroundParams, boolParam, colorParam, lightParams, numParam, selectParam, type StyleDef, type StyleLightSpec } from '../params.js'
+import { backgroundParams, boolParam, colorParam, lightParams, numParam, selectParam, shadowParams, type StyleDef, type StyleLightSpec } from '../params.js'
 
 /**
  * Objects afloat on an open sea (after three.js `webgl_shaders_ocean`): the objects keep their authored materials,
@@ -8,8 +8,9 @@ import { backgroundParams, boolParam, colorParam, lightParams, numParam, selectP
  * stage time.
  */
 const LIGHTS: StyleLightSpec[] = [
-  { id: 'key', label: 'Sun', kind: 'directional', color: '#ffe3c2', intensity: 3, azimuth: -170, elevation: 12, follow: true, softness: 0.15, shadow: true },
-  { id: 'sky', label: 'Sky fill', kind: 'hemisphere', color: '#a9c6e8', intensity: 1.6, groundColor: '#1d3a44' },
+  { id: 'key', label: 'Sun', kind: 'directional', color: '#fff0dc', intensity: 3.2, azimuth: -160, elevation: 26, follow: true, softness: 0.2, shadow: true },
+  { id: 'sky', label: 'Sky fill', kind: 'hemisphere', color: '#cfe3f7', intensity: 2.2, groundColor: '#2f6f7c' },
+  { id: 'fill', label: 'Front fill', kind: 'directional', color: '#f2f6ff', intensity: 1.1, azimuth: 40, elevation: 30, follow: true, softness: 0, shadow: false },
 ]
 
 export const oceanStyle: StyleDef = {
@@ -19,15 +20,19 @@ export const oceanStyle: StyleDef = {
   lights: LIGHTS,
   defaults: {
     background: { color: '#9fb9cf', dark: '#0b2229' },
-    light: { azimuth: -170, elevation: 12, followCamera: true },
-    shadow: 'none',
+    light: { azimuth: -160, elevation: 26, followCamera: true },
+    shadow: 'contact',
     outline: { enabled: false, width: 1, crease: 35, color: '#0b2229' },
   },
   params: [
-    colorParam('material', 'waterColor', 'Water colour', '#0b3340', { primary: true }),
+    colorParam('material', 'waterColor', 'Water colour', '#0f6f8a', { primary: true }),
+    numParam('material', 'scatter', 'Water brightness', 0.42, 0, 3, 0.01, { description: 'Brightness of the light scattered up from inside the water (what a steep view sees).' }),
+    numParam('material', 'skyTint', 'Sky tint', 0.45, 0, 1, 0.01, { description: 'How much the sky colour tints the water body.' }),
+    numParam('material', 'waveShading', 'Wave shading', 0.35, 0, 1, 0.01, { description: 'Light and dark on the ripple slopes, seen from above.' }),
+    numParam('material', 'sheen', 'Sun sheen', 0.12, 0, 2, 0.01, { description: 'Broad sun sparkle around the glint path.' }),
     numParam('material', 'waveScale', 'Wave scale', 1, 0.1, 5, 0.01, { primary: true, unit: 'x', description: 'Wavelength relative to the content size.' }),
     numParam('material', 'waveSpeed', 'Wave speed', 1, 0, 4, 0.01, { unit: 'x' }),
-    numParam('material', 'waveHeight', 'Wave strength', 0.55, 0, 2, 0.01, { description: 'Slope of the ripples (normal strength).' }),
+    numParam('material', 'waveHeight', 'Wave strength', 0.7, 0, 2, 0.01, { description: 'Slope of the ripples (normal strength).' }),
     numParam('material', 'distortion', 'Reflection distortion', 3.7, 0, 20, 0.1, { primary: true }),
     selectParam('material', 'reflection', 'Reflection', 'mirror', [
       { value: 'mirror', label: 'Mirror (sky and objects)' },
@@ -44,9 +49,13 @@ export const oceanStyle: StyleDef = {
     numParam('material', 'extent', 'Sea size', 40, 5, 200, 1, { unit: 'x', description: 'Water plane size in content sizes.' }),
     ...lightParams(LIGHTS[0]!, ['azimuth', 'elevation']),
     ...lightParams(LIGHTS[1]!),
+    ...lightParams(LIGHTS[2]!),
+    ...shadowParams({ type: 'contact', strength: 0.9 }, ['contact', 'none']),
+    colorParam('shadow', 'color', 'Contact colour', '#021015'),
+    numParam('shadow', 'size', 'Contact size', 1.6, 0.3, 3, 0.01, { unit: 'x' }),
     ...backgroundParams({ color: '#9fb9cf', dark: '#0b2229' }),
-    numParam('background', 'turbidity', 'Turbidity', 6, 1, 20, 0.1, { primary: true }),
-    numParam('background', 'rayleigh', 'Rayleigh', 2, 0, 4, 0.01),
+    numParam('background', 'turbidity', 'Turbidity', 3.5, 1, 20, 0.1, { primary: true }),
+    numParam('background', 'rayleigh', 'Rayleigh', 2.5, 0, 4, 0.01),
     numParam('background', 'mieCoefficient', 'Mie coefficient', 0.005, 0, 0.1, 0.001),
     numParam('background', 'mieG', 'Mie directional', 0.8, 0, 0.999, 0.001),
     numParam('background', 'skyBrightness', 'Sky brightness', 0.22, 0, 4, 0.01, { unit: 'x' }),
@@ -55,7 +64,7 @@ export const oceanStyle: StyleDef = {
     numParam('background', 'cloudDensity', 'Cloud density', 0.5, 0, 1, 0.01),
     numParam('background', 'cloudElevation', 'Cloud elevation', 0.5, 0, 1, 0.01),
     numParam('background', 'cloudSpeed', 'Cloud speed', 1, 0, 10, 0.1, { unit: 'x' }),
-    numParam('post:tone', 'exposure', 'Exposure', 0.9, 0.05, 3, 0.01, { primary: true, description: 'ACES filmic tone mapping exposure.' }),
+    numParam('post:tone', 'exposure', 'Exposure', 0.8, 0.05, 3, 0.01, { primary: true, description: 'ACES filmic tone mapping exposure.' }),
     boolParam('post:bloom', 'on', 'Bloom', true),
     numParam('post:bloom', 'strength', 'Bloom strength', 0.12, 0, 2, 0.01),
     numParam('post:bloom', 'radius', 'Bloom radius', 0.2, 0, 1, 0.01),
