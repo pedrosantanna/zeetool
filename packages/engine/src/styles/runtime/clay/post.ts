@@ -99,7 +99,9 @@ export class SoftPost {
       const setSize = d.setSize.bind(d)
       d.setSize = (w: number, h: number) => (this.size[0] > 1 ? setSize(this.size[0], this.size[1]) : setSize(w, h))
       this.disposables.push(d)
-      color = d
+      // DOF's composite writes alpha 1 everywhere: keep the scene's alpha so transparent renders stay clear around
+      // the content.
+      color = vec4((d as N).rgb, (input.color as N).a)
     }
 
     if (this.on(params, 'post:bevel.on')) {

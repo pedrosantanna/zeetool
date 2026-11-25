@@ -42,9 +42,32 @@ export function previewObject(style: StyleId, color: string): ObjectFile {
 type Listener = () => void
 
 /**
+ * Resolves after the page has presented `count` frames (a requestAnimationFrame each), or after a short timeout
+ * where frames do not come (a hidden tab).
+ */
+function afterFrames(count: number): Promise<void> {
+  if (typeof requestAnimationFrame === 'undefined') return Promise.resolve()
+  return new Promise((resolve) => {
+    let left = count
+    const timer = setTimeout(resolve, 100 * count)
+    const tick = () => {
+      if (--left <= 0) {
+        clearTimeout(timer)
+        resolve()
+      } else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
+
+/**
  * ONE hidden Stage (a detached canvas) that renders a small sphere per style and colour, in order, and keeps
  * the PNGs as object URLs for the session. Where no renderer can be created (unit tests, no WebGL), it stays
  * unavailable and the tiles keep their drawn fallback.
+ *
+ * Previews are background work sharing the main thread and the GPU with the viewport: every render waits for
+ * the page to present frames first (the viewport, input and file reloads keep running between previews), and a
+ * queued preview that nothing shows any more (its card unmounted, the object changed) is dropped.
  */
 class PreviewRenderer {
   private stage: Promise<Stage | null> | null = null
@@ -52,10 +75,25 @@ class PreviewRenderer {
   private readonly pending = new Set<string>()
   private readonly failed = new Set<string>()
   private readonly listeners = new Set<Listener>()
+  /** How many mounted previews show each key (only keys queued with `onlyWhileWanted`). */
+  private readonly wanted = new Map<string, number>()
   private chain: Promise<void> = Promise.resolve()
 
   get(key: string): string | null {
     return this.urls.get(key) ?? null
+  }
+
+  /** Marks `key` as shown until the returned function runs. */
+  want(key: string): () => void {
+    this.wanted.set(key, (this.wanted.get(key) ?? 0) + 1)
+    let done = false
+    return () => {
+      if (done) return
+      done = true
+      const n = (this.wanted.get(key) ?? 1) - 1
+      if (n > 0) this.wanted.set(key, n)
+      else this.wanted.delete(key)
+    }
   }
 
   subscribe(fn: Listener): () => void {
@@ -85,12 +123,19 @@ class PreviewRenderer {
     this.enqueue(`${style}|${color}`, () => previewObject(style, color), '/', style === 'glass')
   }
 
-  /** Queues one render (one at a time); `file` is built when its turn comes. A style without a runtime stays unrendered. */
-  enqueue(key: string, file: () => ObjectFile, baseUrl: string, opaque: boolean, requested?: CatalogStyleId): void {
+  /**
+   * Queues one render (one at a time); `file` is built when its turn comes. A style without a runtime stays
+   * unrendered. With `onlyWhileWanted`, the render is skipped (and may be queued again later) when no preview
+   * `want`s the key by its turn.
+   */
+  enqueue(key: string, file: () => ObjectFile, baseUrl: string, opaque: boolean, requested?: CatalogStyleId, onlyWhileWanted = false): void {
     if (this.urls.has(key) || this.pending.has(key) || this.failed.has(key)) return
     this.pending.add(key)
     this.chain = this.chain.then(async () => {
       try {
+        if (onlyWhileWanted && !this.wanted.has(key)) return
+        await afterFrames(2)
+        if (onlyWhileWanted && !this.wanted.has(key)) return
         const stage = await this.getStage()
         if (!stage) {
           this.failed.add(key)
@@ -204,8 +249,12 @@ export function useStyleThumb(source: StyleThumbSource, style: CatalogStyleId, e
     const r = renderer()
     setUrl(r.get(key))
     const off = r.subscribe(() => setUrl(r.get(key)))
-    if (enabled) r.enqueue(key, () => styleThumbObject(latest.current, style), latest.current.baseUrl, true, style)
-    return () => void off()
+    const release = enabled ? r.want(key) : null
+    if (enabled) r.enqueue(key, () => styleThumbObject(latest.current, style), latest.current.baseUrl, true, style, true)
+    return () => {
+      off()
+      release?.()
+    }
   }, [key, style, enabled])
   return url
 }

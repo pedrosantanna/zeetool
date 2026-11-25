@@ -70,7 +70,8 @@ function depthOfField(input: PostInput, color: N, u: StyleUniforms, state: FeltP
     sum = sum.add(sample(uv).mul(w))
     wsum = wsum.add(w)
   }
-  return sum.div(wsum)
+  // Blur the colour only: gathering alpha too spreads the clear background into the content of transparent renders.
+  return vec4(sum.div(wsum).rgb, sample(screenUV).a)
 }
 
 export function buildFeltPost(input: PostInput, u: StyleUniforms, flags: FeltPostFlags, state: FeltPostState, quality: StyleQuality): N {

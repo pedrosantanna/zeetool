@@ -19,7 +19,8 @@ let dev: DevServer
 
 test.beforeEach(async () => {
   ws = await createWorkspace()
-  const hero = JSON.parse(await fs.readFile(path.join(EXAMPLES, 'objects/hero-stylized.object.json'), 'utf8'))
+  // The example's own look (if the example workspace sets one) is dropped: the baseline is the unstyled stage.
+  const { look: _look, ...hero } = JSON.parse(await fs.readFile(path.join(EXAMPLES, 'objects/hero-stylized.object.json'), 'utf8'))
   await writeRawObject(ws, 'hero', { ...hero, id: 'hero', activeAnimation: 'walk' })
   await fs.copyFile(FIXTURE, path.join(ws.objects, 'checker.glb'))
   await writeRawObject(ws, 'checker', { version: 3, id: 'checker', name: 'Checker', mesh: { kind: 'glb', src: './checker.glb' } })

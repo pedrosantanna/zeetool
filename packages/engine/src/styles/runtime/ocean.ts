@@ -4,7 +4,7 @@
 // water colour with a mirror reflection (three's `reflector`, rendered at `reflectionResolution`) over the analytic
 // sky, so transparent frames still reflect a sky. The far edge fades into the horizon colour of the sky background.
 // Water shading follows three.js `WaterMesh` (MIT); its normal-map texture is replaced by procedural waves.
-import { Box3, CircleGeometry, Color, DoubleSide, Group, Mesh, type Object3D, PlaneGeometry, Sphere, Vector3 } from 'three'
+import { Box3, CircleGeometry, Color, DoubleSide, Group, Mesh, type Object3D, PlaneGeometry, Sphere, Vector2, Vector3 } from 'three'
 import {
   cameraPosition,
   clamp,
@@ -69,6 +69,7 @@ export const createOceanStyle: StyleFactory = (ctx) => {
   const sunDir: N = uniform(new Vector3(0, 0.2, -1).normalize())
   const size: N = uniform(1) // content radius (world)
   const half: N = uniform(40) // half size of the water plane (world)
+  const centre: N = uniform(new Vector2()) // content centre on the water plane (world xz)
   const sky: SkyUniforms = {
     sun: sunDir,
     turbidity: f('background.turbidity'),
@@ -155,6 +156,11 @@ export const createOceanStyle: StyleFactory = (ctx) => {
     const horizon = skyColor(vec3(eye.x.negate(), 0.001, eye.z.negate()), sky)
     const fade = smoothstep(0.1, 1, dist.div(half)).mul(0.15).add(smoothstep(0.55, 0.95, dist.div(half)).mul(0.75))
     m.colorNode = mix(albedo, horizon, clamp(fade, 0, 1))
+    // Transparent frames keep a patch of sea around the content (full to 0.6 content radii, gone by 1.4) and clear
+    // alpha beyond it, like the other styles' shadow-catcher grounds; opaque frames draw the whole sea.
+    const around = length(positionWorld.xz.sub(centre)).div(size)
+    m.opacityNode = mix(float(1), float(1).sub(smoothstep(0.6, 1.4, around)), ctx.frame.transparent)
+    m.transparent = true
     m.userData.zeePreset = 'ocean'
     return { material: m, mirror: mirrorNode }
   }
@@ -225,6 +231,7 @@ export const createOceanStyle: StyleFactory = (ctx) => {
     size.value = base.radius
     const y = base.y + Number(params['material.waterline'] ?? 0.12) * base.height + oceanBob(time, params, base.height)
     water.position.set(base.x, y, base.z)
+    ;(centre.value as Vector2).set(base.x, base.z)
     contacts.position.y = y + 0.002 * base.radius
     contacts.visible = params['shadow.type'] !== 'none'
     ground.updateMatrixWorld(true)

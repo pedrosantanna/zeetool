@@ -201,7 +201,10 @@ export const createHologramStyle: StyleFactory = (ctx) => {
       const row = floor(screenCoordinate.y.div(frame.pixelScale))
       const crt = float(1).sub(f('post:crt.strength').mul(step(mod(row, f('post:crt.period')), 0.5)).mul(float(1).sub(frame.transparent)))
       const rgb = shifted.rgb.add(glow).mul(crt)
-      const a = max(shifted.a, clamp(luminance(glow).mul(1.5), 0, 1))
+      // The glow keeps its alpha in transparent renders; bloom's dim tail fades out (soft knee from 6 % to 20 %), or its
+      // near-invisible haze would veil the whole frame.
+      const glowA = clamp(luminance(glow).mul(1.5), 0, 1)
+      const a = max(shifted.a, glowA.mul(smoothstep(0.06, 0.2, glowA)))
       return vec4(rgb, a)
     },
     update: (next) => apply(next),
