@@ -82,7 +82,7 @@ export function buildFeltPost(input: PostInput, u: StyleUniforms, flags: FeltPos
     aoPass.resolutionScale = quality === 'high' ? 1 : 0.5
     aoPass.radius = state.aoRadius
     aoPass.samples.value = quality === 'high' ? 16 : 8
-    const a = aoPass.getTextureNode().r
+    const a = max(aoPass.getTextureNode().r, 0.35) // fibre gaps must not punch black holes
     c = vec4(c.rgb.mul(mix(float(1), a, u.float('post:ao.intensity'))), c.a)
   }
   if (flags.bloom) {

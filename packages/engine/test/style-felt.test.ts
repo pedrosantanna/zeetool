@@ -93,7 +93,7 @@ describe('felt catalog', () => {
     expect(new Set(ids).size).toBe(ids.length)
     for (const p of feltStyle.params) expect(checkParamValue(p, p.default)?.value).toEqual(p.default)
     expect(feltStyle.lights?.map((l) => l.id)).toEqual(['key', 'fill', 'rim', 'sky'])
-    for (const key of ['length', 'density', 'thickness', 'flyaway', 'flyawayLength', 'clumping', 'jitter', 'variation', 'rim', 'rimWidth', 'shells'])
+    for (const key of ['length', 'density', 'thickness', 'flyaway', 'flyawayLength', 'clumping', 'jitter', 'flow', 'swirl', 'curl', 'variation', 'strandContrast', 'strandScale', 'rim', 'rimWidth', 'shells'])
       expect(ids).toContain(`material.${key}`)
     for (const g of ['post:ao.on', 'post:dof.on', 'post:bloom.on', 'post:grain.amount', 'post:vignette.amount', 'shadow.type', 'background.kind'])
       expect(ids).toContain(g)
