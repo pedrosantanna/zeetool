@@ -57,6 +57,13 @@ export interface LookOutline {
 /** A style parameter value (number, boolean, #rrggbb colour or select option). */
 export type LookParamValue = number | boolean | string
 
+/** Exploded view: the parts of the content spread along `axis`. */
+export interface LookExplode {
+  /** 0 = assembled; 1 about doubles the spread of the parts; larger values keep going */
+  amount: number
+  axis: 'x' | 'y' | 'z'
+}
+
 export interface Look {
   style: LookStyle
   background: LookBackground | 'auto'
@@ -65,6 +72,8 @@ export interface Look {
   shadow: LookShadow
   /** Style parameters keyed `<group>.<key>` (see the style catalog); only values that differ from the style's defaults are stored. */
   params?: Record<string, LookParamValue>
+  /** Exploded view of the parts (object parts, or the instances of a scene); absent or amount 0 = assembled. */
+  explode?: LookExplode
 }
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb')
@@ -114,6 +123,14 @@ export const lookSchema = z
       .record(z.string().regex(/^[a-z]+(:[a-z0-9-]+)?\.[a-zA-Z0-9]+$/, 'Expected <group>.<key>'), z.union([z.number(), z.boolean(), z.string()]))
       .optional()
       .describe('Style parameters keyed <group>.<key> (e.g. "material.shade", "light:key.azimuth", "post:grain.amount"); only values that differ from the style defaults are stored.'),
+    explode: z
+      .object({
+        amount: z.number().min(0).max(4).default(0).describe('0 keeps the parts assembled; 1 about doubles their spread along the axis; up to 4.'),
+        axis: z.enum(['x', 'y', 'z']).default('y').describe('Axis the parts spread along, in the object (or scene) space.'),
+      })
+      .strict()
+      .optional()
+      .describe('Exploded view: the parts (direct children or userData.part groups of an object, the instances of a scene) spread along an axis in sorted order about the centre. Deterministic; included in renders.'),
   })
   .strict()
 

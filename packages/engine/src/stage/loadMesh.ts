@@ -5,6 +5,8 @@ import { primitiveGeometry } from '../mesh/primitives.js'
 import { buildMannequin } from '../rig/mannequin.js'
 import { buildProcedural } from '../mesh/procedural.js'
 import { loadModelFromSource } from '../model/loadModel.js'
+import { applyAdapt } from '../mesh/adapt.js'
+import type { AdaptOp } from '../schema/adapt.js'
 import type { MeshSource } from '../schema/object.js'
 
 export class MeshLoadError extends Error {
@@ -58,6 +60,8 @@ async function fetchModelSource(module: string, baseUrl: string, version: number
 export interface LoadMeshOptions {
   /** `model` meshes: version of the module file (bumped when it changes on disk), sent as a `v` query. */
   modelVersion?: number
+  /** The object's `adapt` ops, applied after the mesh is built and before kit colours are bound. */
+  adapt?: readonly AdaptOp[]
 }
 
 /**
@@ -66,7 +70,7 @@ export interface LoadMeshOptions {
  * `model` fetches the module against `baseUrl` (a missing module is a `MeshLoadError`), rejects it when it has
  * imports and builds it with the kit (`ModelModuleError` for any module problem), then binds the kit colours.
  */
-export async function loadMesh(source: MeshSource, baseUrl: string, opts: LoadMeshOptions = {}): Promise<Object3D> {
+async function loadMeshRaw(source: MeshSource, baseUrl: string, opts: LoadMeshOptions): Promise<Object3D> {
   if (source.kind === 'primitive') {
     const mesh = new Mesh(primitiveGeometry(source), new MeshStandardNodeMaterial({ color: PRIMITIVE_COLOR }))
     mesh.name = source.primitive
@@ -93,9 +97,7 @@ export async function loadMesh(source: MeshSource, baseUrl: string, opts: LoadMe
   }
   if (source.kind === 'model') {
     const text = await fetchModelSource(source.module, baseUrl, opts.modelVersion)
-    const root = await loadModelFromSource(text, { module: source.module, params: source.params })
-    bindKitColors(root)
-    return root
+    return loadModelFromSource(text, { module: source.module, params: source.params })
   }
   try {
     const url = new URL(source.src, baseUrl).href
@@ -105,4 +107,18 @@ export async function loadMesh(source: MeshSource, baseUrl: string, opts: LoadMe
   } catch (err) {
     throw new MeshLoadError(source.src, err)
   }
+}
+
+/** Appends `lines` to the `userData.zeeWarnings` of `root`. */
+function addWarnings(root: Object3D, lines: string[]): void {
+  if (lines.length === 0) return
+  const prev: unknown = root.userData.zeeWarnings
+  root.userData.zeeWarnings = [...(Array.isArray(prev) ? prev : []), ...lines]
+}
+
+export async function loadMesh(source: MeshSource, baseUrl: string, opts: LoadMeshOptions = {}): Promise<Object3D> {
+  const root = await loadMeshRaw(source, baseUrl, opts)
+  if (opts.adapt && opts.adapt.length > 0) addWarnings(root, (await applyAdapt(root, opts.adapt)).warnings)
+  if (source.kind === 'model') bindKitColors(root)
+  return root
 }

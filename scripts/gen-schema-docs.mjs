@@ -426,6 +426,70 @@ export function renderExportFormatsDoc(formats, animationWarning, usdzWarning) {
   return lines.join('\n') + '\n'
 }
 
+const list = (items) => items.map((x) => `- ${x}`)
+
+/**
+ * skills/zee-style/references/styles.md: per style, the catalog line and the fit data (geometry, palette, scene,
+ * recommended adapt ops, avoid list) and the table of built-in palettes. Generated from STYLE_CATALOG + STYLE_FIT.
+ */
+export function renderStylesDoc(ids, catalog, fits, palettes) {
+  const lines = [
+    '# Style fit reference',
+    '',
+    'Generated from the style catalog and the style fit data by `pnpm docs:schema`. Do not edit by hand.',
+    '',
+    'Numbers are relative to the object height unless stated. `bevelRadius` 0.02 means a bevel of 2% of the height.',
+    'The recipes in `../SKILL.md` say how to use them; `zee-tool style <target> --style <id> [--adapt]` applies the look, the scene camera and the adapt ops.',
+    '',
+    '| Style | Segments | Normals | Roundness | Bevel | Min feature | Colours | Projection | Elevation | Margin |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  ]
+  for (const id of ids) {
+    const f = fits[id]
+    lines.push(
+      `| \`${id}\` | ${f.geometry.segments} | ${f.geometry.normals} | ${f.geometry.roundness} | ${f.geometry.bevelRadius} | ${f.geometry.minFeature} | ${f.palette.maxColors} | ${f.scene.projection} | ${f.scene.elevation} | ${f.scene.margin} |`,
+    )
+  }
+  lines.push('')
+  for (const id of ids) {
+    const f = fits[id]
+    const def = catalog[id]
+    lines.push(`## ${id}: ${cell(def.label)}`, '', cell(def.description), '')
+    lines.push(
+      '### Geometry',
+      '',
+      ...list([
+        `Segments \`${f.geometry.segments}\`, normals \`${f.geometry.normals}\`, roundness ${f.geometry.roundness}, bevel radius ${f.geometry.bevelRadius}, smallest feature ${f.geometry.minFeature}.`,
+        `Separate parts: ${f.geometry.separateParts ? 'yes' : 'no'}.`,
+        ...f.geometry.notes,
+      ]),
+      '',
+    )
+    lines.push(
+      '### Palette',
+      '',
+      ...list([`At most ${f.palette.maxColors} colours. Built-in palettes: ${f.palette.names.map((n) => '`' + n + '`').join(', ')}.`, ...f.palette.notes]),
+      '',
+    )
+    const sc = f.scene
+    lines.push(
+      '### Scene',
+      '',
+      ...list([
+        `${sc.projection === 'orthographic' ? 'Orthographic' : 'Perspective' + (sc.focalLength ? ` ${sc.focalLength} mm` : '')}, elevation ${sc.elevation} deg, azimuth ${sc.azimuth} deg, margin ${sc.margin}.`,
+        `Ground: ${sc.ground}. Background: ${sc.background}.`,
+        ...sc.notes,
+      ]),
+      '',
+    )
+    lines.push('### Adapt ops (`--adapt`)', '', f.adapt.length ? '```json\n' + JSON.stringify(f.adapt) + '\n```' : 'None.', '')
+    lines.push('### Avoid', '', ...(f.avoid.length ? list(f.avoid) : ['Nothing specific.']), '')
+  }
+  lines.push('## Built-in palettes', '', 'Names for `adapt` `snapColors` and `kit.palette(style)`.', '', '| Name | Colours |', '| --- | --- |')
+  for (const [name, colors] of Object.entries(palettes)) lines.push(`| \`${name}\` | ${colors.map((c) => '`' + c + '`').join(' ')} |`)
+  return lines.join('\n').replace(/\n+$/, '') + '\n'
+}
+
 /**
  * Every generated reference file as `{ out, render }`, `out` relative to the repo root.
  * To add one (for example `skills/zee-shader/references/presets.md`), push another job here.
@@ -472,6 +536,10 @@ export function buildDocJobs(api) {
       out: 'skills/zee-character/references/character-params.md',
       render: () =>
         renderCharacterParamsDoc(z.toJSONSchema(api.objectFileSchema), api.CHARACTER_STYLES, api.mannequinProportions),
+    },
+    {
+      out: 'skills/zee-style/references/styles.md',
+      render: () => renderStylesDoc(api.STYLE_IDS, api.STYLE_CATALOG, api.STYLE_FIT, api.NAMED_PALETTES),
     },
     {
       out: 'skills/zee-export/references/formats.md',

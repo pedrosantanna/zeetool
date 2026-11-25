@@ -117,3 +117,7 @@ These are the exact texts the CLI prints. Exit code 2 means a problem with your 
 - `Chromium not found. Run \`npx playwright install chromium\` or set ZEE_CHROMIUM_PATH.`: install the browser, or point `ZEE_CHROMIUM_PATH` at one.
 - `This browser cannot encode H.264; use a WebM preset or Google Chrome` (after `Retrying with Google Chrome for H.264`): the bundled Chromium has no H.264 encoder and Chrome was not found. Install Google Chrome, use `--browser chrome`, or choose a WebM or GIF preset.
 - `Render did not finish`: the page did not produce a result within 60 seconds (still) or 30 minutes (video). Try `--software` and check the scene with `npx zee-tool validate`.
+
+## Fitting a style
+
+`npx zee-tool style <scene> --style <id>` sets the scene's `look.style` and the style's recommended camera (see the `zee-style` skill, which also covers adapting the instanced objects). `look.explode` spreads the instances along an axis for an exploded view.

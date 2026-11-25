@@ -7,4 +7,5 @@ export * from './motions.js'
 export * from './deformers.js'
 export * from './retarget.js'
 export * from './entry.js'
+export * from './explode.js'
 export {}

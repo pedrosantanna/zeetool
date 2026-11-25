@@ -15,6 +15,7 @@ export const STYLE_IDS = [
   'clay',
   'felt',
   'lowpoly',
+  'poster',
   'riso',
   'ink',
   'hatch',

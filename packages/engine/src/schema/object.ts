@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ID_PATTERN, PRIMITIVE_KINDS, type PrimitiveKind, type Vec3, vec3Schema } from './common.js'
 import { SchemaError } from './errors.js'
 import { type Look, lookSchema } from './look.js'
+import { type AdaptOp, adaptSchema } from './adapt.js'
 import { compactLook } from '../styles/catalog.js'
 import { type MaterialSpec, type ParamValue, materialSpecSchema } from './material.js'
 import { type MeshOp, checkMeshOpLimits, meshOpSchema } from './meshOps.js'
@@ -69,6 +70,8 @@ export interface ObjectFile {
   look?: Look
   /** Entry and idle motion of the object's parts; absent = neither plays */
   motion?: ObjectMotion
+  /** Mesh adaptation ops evaluated after the mesh loads and before materials; absent = the mesh as loaded */
+  adapt?: AdaptOp[]
 }
 
 /**
@@ -271,6 +274,9 @@ export const objectFileSchema = z
       .default(null)
       .describe('Id of the animation that plays by default, or null. Must match an animations[].id.'),
     look: lookSchema.optional().describe('View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance.'),
+    adapt: adaptSchema
+      .optional()
+      .describe('Mesh adaptation ops (facet, simplify, smooth, round, inflate, snapColors) applied in order after the mesh loads, whatever its source, and before materials. See the zee-style skill. Absent keeps the mesh as loaded.'),
     motion: z
       .object({
         entry: z
@@ -344,6 +350,7 @@ export function serializeObjectFile(file: ObjectFile): string {
     activeAnimation: file.activeAnimation,
     ...(file.look ? { look: compactLook(file.look) } : {}),
     ...(file.motion ? { motion: file.motion } : {}),
+    ...(file.adapt && file.adapt.length > 0 ? { adapt: file.adapt } : {}),
   }
   return JSON.stringify(ordered, null, 2) + '\n'
 }

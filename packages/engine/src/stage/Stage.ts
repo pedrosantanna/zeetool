@@ -34,6 +34,7 @@ import { assignOutlineIds } from '../post/outline.js'
 import { pixelWorldSize } from '../post/outlineMath.js'
 import { azimuthOf, boundsWithShadow, illustrationTones, isoDirection, lightDirection } from '../lighting/illustration.js'
 import { PartMotion } from '../rig/entry.js'
+import { explodeShifts, PartExplode } from '../rig/explode.js'
 import { ZEE_ROOT_NAME } from '../rig/motions.js'
 import { autoDarkTone, type Look, resolveLook } from '../schema/look.js'
 import { createLookUniforms, type LookUniforms } from '../shaders/lookUniforms.js'
@@ -379,6 +380,8 @@ export class Stage {
   /** Version of `*.model.js` modules last passed (`SetObjectOptions.modelVersion` / `SceneDeps.modelVersion`). */
   private modelVersion = 0
   private motion: PartMotion | null = null
+  /** Exploded view of the loaded object's parts (`look.explode`); null until one is asked for. */
+  private explode: PartExplode | null = null
   private motionKeyValue = 'null'
   private motionClock = 0
   private motionPlaying = false
@@ -521,14 +524,14 @@ export class Stage {
     this.sceneToken++ // supersedes an unfinished setScene
     if (opts?.modelVersion !== undefined) this.modelVersion = opts.modelVersion
     const modelVersion = this.modelVersion
-    const meshKey = JSON.stringify(file.mesh)
+    const meshKey = file.adapt && file.adapt.length > 0 ? JSON.stringify([file.mesh, file.adapt]) : JSON.stringify(file.mesh)
     const rt = this.objectRuntime
     // GLB files and model modules can change on disk under the same JSON: a GLB always reloads, a model when its version moved.
     const sameSource = file.mesh.kind !== 'glb' && (file.mesh.kind !== 'model' || rt?.modelVersion === modelVersion)
     if (this.modeValue === 'object' && this.object && rt && sameSource && rt.meshKey === meshKey && rt.baseUrl === baseUrl) {
       return this.updateObject(file, this.object, rt, token)
     }
-    const next = wrapInZeeRoot(await loadMesh(file.mesh, baseUrl, { modelVersion }))
+    const next = wrapInZeeRoot(await loadMesh(file.mesh, baseUrl, { modelVersion, adapt: file.adapt }))
     if (token !== this.loadToken || this.disposed) {
       disposeObject(next)
       return { warnings: [], error: null }
@@ -567,6 +570,7 @@ export class Stage {
       this.frameObject()
     }
     this.setupMotion(file)
+    this.syncExplode(true)
     this.objectTime = 0
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings, ...this.styles.warnings], error: report.error }, problems)
@@ -651,6 +655,7 @@ export class Stage {
 
   /** (Re)builds the part motion from the file's `motion`; the entry starts from 0. */
   private setupMotion(file: ObjectFile): void {
+    this.explode?.suspend()
     this.motion?.restPose()
     this.motion = null
     this.motionKeyValue = motionKey(file)
@@ -698,14 +703,62 @@ export class Stage {
         : this.motion
           ? [this.motion]
           : []
-    if (motions.length === 0) return fn()
+    // An exploded view without part motion is undone for the call and applied again after it.
+    const loose = this.modeValue === 'object' && !this.motion ? this.explode : null
+    if (motions.length === 0 && !loose) return fn()
     for (const m of motions) m.restPose()
+    loose?.suspend()
     try {
       return fn()
     } finally {
       if (this.modeValue === 'scene') for (const m of motions) m.pose(this.timeValue)
       else this.motion?.pose(this.motionClock)
+      loose?.apply()
     }
+  }
+
+  /**
+   * Keeps the exploded view of `look.explode` in step: object mode spreads the parts of the loaded object (direct
+   * children or `userData.part` groups), scene mode the instances. `rebuild` drops the parts captured for a previous object.
+   */
+  private syncExplode(rebuild = false): void {
+    const spec = this.lookValue?.explode
+    const active = spec !== undefined && spec.amount > 0
+    if (this.modeValue === 'scene') {
+      this.explode = null
+      if (this.sceneFile) this.applyTime()
+      return
+    }
+    if (rebuild) {
+      this.explode = null
+      if (this.motion) this.motion.explode = null
+    }
+    if (!active && !this.explode) return
+    if (!this.explode) {
+      const root = this.object ? motionRoot(this.object) : null
+      if (!root) return
+      this.explode = this.atRest(() => new PartExplode(root))
+    }
+    if (this.motion) this.motion.explode = this.explode
+    this.explode.setSpec(active ? spec : null)
+    if (this.motion) this.motion.pose(this.motionClock)
+    else this.explode.apply()
+  }
+
+  /** Scene mode: spreads the instance roots along `look.explode.axis` (after the timeline posed them, so it is a pure function of time). */
+  private applyInstanceExplode(): void {
+    const spec = this.lookValue?.explode
+    if (!spec || !(spec.amount > 0)) return
+    const entries = [...this.instances.values()].filter((e) => e.root.visible)
+    if (entries.length < 2) return
+    const box = new Box3()
+    for (const e of entries) box.union(new Box3().setFromObject(e.root))
+    const extent = box.isEmpty() ? 0 : box.getSize(new Vector3())[spec.axis]
+    const shifts = explodeShifts(entries.map((e) => e.root.position[spec.axis]), extent, spec.amount)
+    entries.forEach((e, i) => {
+      e.root.position[spec.axis] += shifts[i]!
+      e.root.updateMatrixWorld(true)
+    })
   }
 
   /**
@@ -761,6 +814,7 @@ export class Stage {
     this.applyLook()
     this.refreshLookContent()
     if (motionKey(file) !== this.motionKeyValue) this.setupMotion(file)
+    this.syncExplode()
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(obj), ...deformWarnings, ...report.warnings, ...this.styles.warnings], error: report.error }, rt.problems)
   }
@@ -1146,6 +1200,7 @@ export class Stage {
   setLook(look: LookInput | null): void {
     this.lookValue = look ? resolveLook(look) : null
     this.applyLook()
+    this.syncExplode()
   }
 
   /** Report lines of the look's style: no runtime yet (shown as `source`), invalid parameters, runtime warnings. */
@@ -1420,7 +1475,7 @@ export class Stage {
       const baseUrl = deps.objectBaseUrl(path)
       let content: Object3D | null = null
       try {
-        content = wrapInZeeRoot(await loadMesh(objectFile.mesh, baseUrl, { modelVersion }))
+        content = wrapInZeeRoot(await loadMesh(objectFile.mesh, baseUrl, { modelVersion, adapt: objectFile.adapt }))
       } catch (err) {
         error = err instanceof Error ? err.message : String(err)
       }
@@ -1633,6 +1688,7 @@ export class Stage {
       setTransform(e.root, t)
       e.root.updateMatrixWorld(true)
     }
+    this.applyInstanceExplode()
     // Part idles of instances follow the scene time.
     for (const e of this.instances.values()) e.motion?.pose(this.timeValue)
     // Characters: every instance clip is posed from the scene time (pure function of t, RF5).

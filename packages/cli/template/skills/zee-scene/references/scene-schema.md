@@ -93,6 +93,7 @@ View look: style, background, key light, outlines and cast shadow. Absent keeps 
 | `outline` | object | no | `{"enabled":true,"width":1.25,"crease":35,"color":"#1a1714"}` | Outlines from object id, normal creases and depth jumps. |
 | `shadow` | "flat" \| "contact" \| "none" | no | `"flat"` | Cast shadow: "flat" projects the meshes onto the ground in the background dark tone, "contact" is a soft blob, "none". |
 | `params` | object | no |  | Style parameters keyed <group>.<key> (e.g. "material.shade", "light:key.azimuth", "post:grain.amount"); only values that differ from the style defaults are stored. |
+| `explode` | object | no |  | Exploded view: the parts (direct children or userData.part groups of an object, the instances of a scene) spread along an axis in sorted order about the centre. Deterministic; included in renders. |
 
 ## instances[].transform
 
@@ -194,6 +195,15 @@ Outlines from object id, normal creases and depth jumps.
 | `width` | number | no | `1.25` | Line width in CSS px (output px in renders). (min 0) |
 | `crease` | number | no | `35` | Faces of one part meeting at this angle (degrees) or more draw a crease line. (min 1) |
 | `color` | string | no | `"#1a1714"` | Line color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
+
+## look.explode
+
+Exploded view: the parts (direct children or userData.part groups of an object, the instances of a scene) spread along an axis in sorted order about the centre. Deterministic; included in renders.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `amount` | number | no | `0` | 0 keeps the parts assembled; 1 about doubles their spread along the axis; up to 4. (min 0) |
+| `axis` | "x" \| "y" \| "z" | no | `"y"` | Axis the parts spread along, in the object (or scene) space. |
 
 ## instances[].materials[].graph
 

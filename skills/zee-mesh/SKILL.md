@@ -217,3 +217,7 @@ Options: `pos`, `rot` (radians, XYZ), `scale` (`[x, y, z]`); `part` (meshes with
 - `depth: Too small`: `depth` must be greater than 0.
 - Holes look rough: raise `segments` on the cutter. Holes go the wrong way: change the cutter's `rotation` (a cylinder points along y).
 - Faces flicker where a cut ends exactly on a surface: make the cutter longer than the part.
+
+## Fitting a style
+
+To model for a specific style (felt, clay, low-poly, pixel, ...), follow the recipe in the `zee-style` skill. The kit has `kit.roundedBox(w, h, d, radius, hex)`, a `bevel` option on `box`/`block` (absolute radius), `seg: 'lowpoly' | 'smooth'` presets for curved parts and `kit.palette('<style>')`, which returns the style's suggested colours (`kit.palette.indigo[600]` still gives the illustration ramps). To adapt a mesh you already have, use the object's `adapt` ops instead of rebuilding it.

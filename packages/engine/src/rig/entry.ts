@@ -12,6 +12,7 @@
 // (Snuffle viewer3d.js), where the spring is integrated per frame; here it is solved in closed form.
 import { Bone, Box3, Matrix4, type Object3D, Quaternion, Vector3 } from 'three'
 import type { IdleFn } from '../model/kit.js'
+import type { PartExplode } from './explode.js'
 
 /** Height (object units) a part drops from. */
 export const ENTRY_DROP = 2.2
@@ -146,6 +147,8 @@ export class PartMotion {
   private readonly idles: { node: Object3D; fn: IdleFn }[] = []
   private readonly height: number
   private readonly failed = new Set<IdleFn>()
+  /** Exploded view applied after every pose (set by the Stage); `restPose` forgets it, `pose` applies it again. */
+  explode: PartExplode | null = null
 
   constructor(root: Object3D, flags: MotionFlags) {
     this.root = root
@@ -227,6 +230,7 @@ export class PartMotion {
       r.node.scale.copy(r.scale)
       r.node.visible = r.visible
     }
+    this.explode?.reset()
   }
 
   /** Poses the object at motion time `t` (seconds): entry until `entryDuration`, then idle (or rest). */
@@ -235,6 +239,7 @@ export class PartMotion {
     this.restPose()
     if (this.flags.entry && time < this.entryDuration) this.poseEntry(time)
     else if (this.flags.idle) this.poseIdle(time - this.entryDuration)
+    this.explode?.apply()
     this.root.updateMatrixWorld(true)
   }
 

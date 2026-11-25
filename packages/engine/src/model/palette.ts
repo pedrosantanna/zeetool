@@ -89,3 +89,67 @@ export function illustrationBackground(id: string): { color: string; dark: strin
   const b = ILLUSTRATION_BACKGROUNDS.find((x) => x.id === id)
   return b ? { color: b.color, dark: b.dark } : undefined
 }
+
+// ---------------------------------------------------------------------------------------------
+// Named palettes for styles (kit.palette(style), `adapt` snapColors, the zee-style skill)
+// ---------------------------------------------------------------------------------------------
+
+const upper = (list: readonly string[]): readonly string[] => Object.freeze(list.map((c) => c.toUpperCase()))
+
+/** One hue at three tones (top, light side, dark side), the poster logic: `[light, mid, dark]`. */
+const POSTER_HUES: readonly (readonly [string, string, string])[] = [
+  ['#FF6B4A', '#D6401F', '#8E2410'],
+  ['#FFC83D', '#E39A0B', '#9A6204'],
+  ['#3FC1A5', '#1F8F7A', '#0F5B4E'],
+  ['#4F7BFF', '#2B4FD6', '#1A2F8A'],
+  ['#C06BFF', '#8F3FD6', '#5A2090'],
+]
+
+/**
+ * Built-in palettes by name (`#RRGGBB`, first colour = the dominant or paper colour where a style has one). The
+ * names are what `adapt: [{ op: 'snapColors', palette: '<name>' }]` and the style fit data refer to.
+ */
+export const NAMED_PALETTES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  illustration: upper([
+    PALETTE.indigo[500], PALETTE.indigo[300], PALETTE.peach[300], PALETTE.peach[500], PALETTE.pistachio[300], PALETTE.pistachio[500],
+    PALETTE.butter[200], PALETTE.butter[500], PALETTE.lavender[300], PALETTE.lavender[500], PALETTE.biscuit.bg, PALETTE.biscuit.card,
+    PALETTE.biscuit.muted, PALETTE.biscuit.mutedFg, PALETTE.biscuit.fg,
+  ]),
+  'lineart-blue': upper(['#FFFFFF', '#2B50D8', '#F2B632', '#E8503A', '#38A88A', '#8C6BD8', '#6FB7E9', '#F29BB5']),
+  'grain-poster': upper(['#D7261E', '#F6EFE2', '#141414', '#E3A586', '#2F4B8E', '#F2B632']),
+  'toon-6': upper(['#E85D4A', '#F2A541', '#F4D35E', '#5DB483', '#4A8FE7', '#7B5EA7']),
+  'pixel-16': upper([
+    '#14121C', '#3B3A5A', '#6E6C8E', '#B4B2CE', '#F4F1E8', '#9B2C3A', '#E0533F', '#F29A4B',
+    '#F4D35E', '#7FB05A', '#2F7D5B', '#2B5C8A', '#4F9DD9', '#7E5FA8', '#C98BB9', '#8A5A3C',
+  ]),
+  'retro-16': upper([
+    '#101010', '#4A4A4A', '#8C8C8C', '#D8D8D8', '#7A1F1F', '#C0452B', '#E39A3B', '#E8D36A',
+    '#4C7A34', '#9CB85A', '#2D5C7A', '#6FA8C9', '#5B3A7A', '#B07AB8', '#6B4A2B', '#C9A27A',
+  ]),
+  'pc98-16': upper([
+    '#000000', '#FFFFFF', '#2A2A66', '#5A5AD0', '#B02A2A', '#FF6A6A', '#2A7A2A', '#7AE07A',
+    '#B0702A', '#FFC07A', '#702A7A', '#E07AE0', '#2A7A7A', '#7AE0E0', '#7A7A7A', '#C0C0C0',
+  ]),
+  'subsurface-warm': upper(['#F2B8A0', '#E08A6E', '#B8553F', '#FFE3C8', '#6B2E2A']),
+  'vinyl-coral': upper(['#FF6F59', '#F5C6A5', '#7A4B3A', '#FFFFFF', '#2B2D42', '#FFD3C9']),
+  'pastel-clay': upper(['#F4C7C3', '#F6DDB4', '#D9E6B8', '#BFE3DC', '#C9C3EE', '#EAD3E8', '#E7E1DA']),
+  'felt-warm': upper(['#E9B48E', '#8A5A3C', '#4F7A4B', '#C73E3A', '#F0E1C8', '#3B2A22']),
+  'lowpoly-6': upper([
+    '#D9D9D9', '#C7C7C7', '#E4572E', '#A63A1F', '#F2B632', '#B8801A', '#3FA796', '#277367', '#4F7BFF', '#2D4BB0', '#7D5BD6', '#4F3592',
+  ]),
+  'poster-5x3': upper([...POSTER_HUES.flat(), '#141414', '#F4ECDC']),
+  'riso-coral-navy-plum': upper(['#F4EFE6', '#FF6F61', '#1F2A5C', '#7A3B69']),
+  'riso-blue-yellow-red': upper(['#F4EFE6', '#2B50D8', '#FFD23F', '#E8503A']),
+  'riso-teal-orange-black': upper(['#F4EFE6', '#1E9C8F', '#FF8A3D', '#1A1714']),
+  'ink-brown': upper(['#F3ECDD', '#3A2A1E']),
+  'hatch-comic': upper(['#F2E8CF', '#1A1714', '#D64933', '#2E86AB', '#F6AE2D', '#6B9080']),
+  'wire-duo': upper(['#E3E021', '#2E3324']),
+  'hologram-cyan': upper(['#0A1A24', '#00E5FF', '#7FF6FF', '#FFFFFF']),
+  'ocean-teal': upper(['#0B3C5D', '#1D7A8C', '#A8D5E2', '#FFF1D0', '#F2A65A', '#9AA7B0']),
+})
+
+/** The palette named `name` (a copy), or undefined. */
+export function namedPalette(name: string): string[] | undefined {
+  const p = Object.hasOwn(NAMED_PALETTES, name) ? NAMED_PALETTES[name] : undefined
+  return p ? [...p] : undefined
+}

@@ -89,3 +89,7 @@ Errors (the object shows the default grey `pbr` material):
 - `Shader module failed: <message>`: the module is broken. The messages and their fixes are in `references/module-contract.md`, for example `default export must be a function`, `returned key "<key>" is not one of colorNode, normalNode, roughnessNode, metalnessNode, emissiveNode, opacityNode, positionNode`, `<key>: expected a TSL node`, `params.<index>.<field>: <problem>`.
 - `Material failed: <message>`: a preset or the base material could not be built. Check the params against `references/presets.md`.
 - `materials.0: Invalid input` or `materials.0.module: must end with .tsl.js` from `validate`: use one of the six preset names (and only `id`, `preset`, `params`), or a path ending in `.tsl.js`.
+
+## Style fit
+
+A style looks right only on suited geometry and camera. `zee-style` teaches building or adapting meshes and scenes for each style and the `zee-tool style` command that applies a style with its recommended camera and adapt ops.

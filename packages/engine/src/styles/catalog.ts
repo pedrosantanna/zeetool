@@ -20,6 +20,7 @@ import { lowpolyStyle } from './catalog/lowpoly.js'
 import { risoStyle } from './catalog/riso.js'
 import { inkStyle } from './catalog/ink.js'
 import { hatchStyle } from './catalog/hatch.js'
+import { posterStyle } from './catalog/poster.js'
 import { wireStyle } from './catalog/wire.js'
 import { hologramStyle } from './catalog/hologram.js'
 import { oceanStyle } from './catalog/ocean.js'
@@ -41,6 +42,7 @@ export const STYLE_CATALOG: Readonly<Record<StyleId, StyleDef>> = Object.freeze(
   clay: clayStyle,
   felt: feltStyle,
   lowpoly: lowpolyStyle,
+  poster: posterStyle,
   riso: risoStyle,
   ink: inkStyle,
   hatch: hatchStyle,

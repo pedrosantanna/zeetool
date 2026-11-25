@@ -3,6 +3,7 @@ import { runDev } from './commands/dev.js'
 import { runInit } from './commands/init.js'
 import { EjectExistsError, runEject } from './commands/eject.js'
 import { runValidate } from './commands/validate.js'
+import { runStyle, styleIdList } from './commands/style.js'
 import { formatIdList, parseExportFormat, parseOptimize, runExport } from './commands/export.js'
 import {
   BROWSER_NAMES,
@@ -19,10 +20,10 @@ import { getRenderPreset, getVideoPreset, type ExportMode } from '@zee-tool/engi
 import { WorkspaceNotFoundError } from './workspace/paths.js'
 
 export const CLI_VERSION = '0.0.0'
-export { runInit, runDev, runEject, runValidate, runRender, runExport }
+export { runInit, runDev, runEject, runValidate, runRender, runExport, runStyle }
 
 export interface ParsedArgs {
-  command: 'init' | 'eject' | 'dev' | 'validate' | 'render' | 'export' | 'help'
+  command: 'init' | 'eject' | 'dev' | 'validate' | 'render' | 'export' | 'style' | 'help'
   /** Positionals after the command. */
   args: string[]
   options: Record<string, string | boolean>
@@ -56,10 +57,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
       json: { type: 'boolean' },
       format: { type: 'string' },
       optimize: { type: 'string' },
+      style: { type: 'string' },
+      adapt: { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
     },
   })
   const cmd = positionals[0]
-  const command = cmd === 'init' || cmd === 'eject' || cmd === 'dev' || cmd === 'validate' || cmd === 'render' || cmd === 'export' ? cmd : 'help'
+  const command = cmd === 'init' || cmd === 'eject' || cmd === 'dev' || cmd === 'validate' || cmd === 'render' || cmd === 'export' || cmd === 'style' ? cmd : 'help'
   const options: Record<string, string | boolean> = {}
   for (const [k, v] of Object.entries(values)) if (v !== undefined) options[k] = v
   return { command, args: command === 'help' ? [] : positionals.slice(1), options }
@@ -73,6 +77,7 @@ Commands:
   eject  Copy the app into zee/app/ so you can edit it; dev then serves it
   validate  Check every object file in the workspace
   render <id|path>  Render an object or scene to an image, video or GIF headlessly (needs Chromium)
+  style <id|path>   Set the style of an object or scene (look.style; scenes also get the style's camera)
   export <id|path>  Export an object or scene to glb, gltf, obj, stl, ply or usdz headlessly (needs Chromium)
 
 Options:
@@ -92,6 +97,9 @@ Options:
   --camera <name>     front|back|left|right|top|bottom|iso (render)
   --software          Use software (SwiftShader) rendering (render)
   --format <id>       Export format: glb|gltf|obj|stl|ply|usdz (export, required)
+  --style <id>        Style id, e.g. felt, lowpoly, toon (style, required)
+  --adapt             Also write the style's recommended mesh adapt ops into the object (style)
+  --dry-run           Print what would change and write nothing (style)
   --optimize <level>  none|web|max, default none (export)
   --max-tris <n>      Triangle budget per object, default from zee.config.ts or 500000 (validate)
   --max-texture <n>   Maximum texture side in px, default from zee.config.ts or 4096 (validate)
@@ -219,6 +227,29 @@ export async function main(argv: string[]): Promise<number> {
       })
       for (const w of r.warnings) console.error(`warning: ${w}`)
       console.log(`Rendered ${r.file} (${r.width}×${r.height}${r.frames !== undefined ? `, ${r.frames} frames` : ''})`)
+      return 0
+    }
+    if (command === 'style') {
+      const target = parsed.args[0]
+      if (target === undefined) {
+        console.error('Missing <id|path>. Usage: zee-tool style <id|path> --style <id> [--adapt] [--dry-run]')
+        return 2
+      }
+      if (typeof options.style !== 'string') {
+        console.error(`Missing --style. Valid styles: ${styleIdList()}`)
+        return 2
+      }
+      const r = await runStyle({
+        cwd: process.cwd(),
+        workspace: typeof options.workspace === 'string' ? options.workspace : undefined,
+        target,
+        style: options.style,
+        adapt: options.adapt === true,
+        dryRun: options['dry-run'] === true,
+      })
+      console.log(`${r.written ? 'Updated' : r.changes.length === 0 ? 'Unchanged' : 'Dry run, would update'} ${r.path} (${r.kind}, style ${r.style})`)
+      for (const c of r.changes) console.log(`  ${c}`)
+      for (const n of r.notes) console.log(`  note: ${n}`)
       return 0
     }
     if (command === 'export') {

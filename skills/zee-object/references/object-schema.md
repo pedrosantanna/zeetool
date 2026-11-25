@@ -17,6 +17,7 @@ Generated from the zod schema by `pnpm docs:schema`. Do not edit by hand.
 | `animations` | object[] | no | `[]` | Animations available on this object. |
 | `activeAnimation` | string \| null | no | `null` | Id of the animation that plays by default, or null. Must match an animations[].id. |
 | `look` | object | no |  | View look: style, background, key light, outlines and cast shadow. Absent keeps the default appearance. |
+| `adapt` | array of the variant tables below | no |  | Mesh adaptation ops (facet, simplify, smooth, round, inflate, snapColors) applied in order after the mesh loads, whatever its source, and before materials. See the zee-style skill. Absent keeps the mesh as loaded. |
 | `motion` | object | no |  | Entry and idle motion of the parts. Absent plays neither. Pure functions of time, so renders are deterministic. |
 
 ## mesh (kind `primitive`)
@@ -150,6 +151,61 @@ View look: style, background, key light, outlines and cast shadow. Absent keeps 
 | `outline` | object | no | `{"enabled":true,"width":1.25,"crease":35,"color":"#1a1714"}` | Outlines from object id, normal creases and depth jumps. |
 | `shadow` | "flat" \| "contact" \| "none" | no | `"flat"` | Cast shadow: "flat" projects the meshes onto the ground in the background dark tone, "contact" is a soft blob, "none". |
 | `params` | object | no |  | Style parameters keyed <group>.<key> (e.g. "material.shade", "light:key.azimuth", "post:grain.amount"); only values that differ from the style defaults are stored. |
+| `explode` | object | no |  | Exploded view: the parts (direct children or userData.part groups of an object, the instances of a scene) spread along an axis in sorted order about the centre. Deterministic; included in renders. |
+
+## adapt[] (op `facet`)
+
+Unweld to flat per-face normals (faceted look).
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `op` | "facet" | yes |  |  |
+
+## adapt[] (op `simplify`)
+
+Fewer triangles through meshoptimizer; the seams of the mesh stay put.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `op` | "simplify" | yes |  |  |
+| `ratio` | number | no |  | Keep this fraction of the triangles (0 to 1). Give ratio or triangles, not both. |
+| `triangles` | integer | no |  | Reduce to about this many triangles per mesh. Give ratio or triangles, not both. (min 4) |
+
+## adapt[] (op `smooth`)
+
+Recompute smooth normals with a crease angle.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `op` | "smooth" | yes |  |  |
+| `creaseAngle` | number | no | `30` | Edges whose faces meet at this angle (degrees) or more stay hard. 180 smooths everything. (min 0) |
+
+## adapt[] (op `round`)
+
+Bevel-like normal rounding: soft edge shading without changing the silhouette.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `op` | "round" | yes |  |  |
+| `amount` | number | no | `0.5` | 0 keeps the normals, 1 uses the average normal at each position (pillow edges). (min 0) |
+
+## adapt[] (op `inflate`)
+
+Pushes vertices along their smooth normals for chunkier toy-like forms.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `op` | "inflate" | yes |  |  |
+| `amount` | number | yes |  | Push distance as a fraction of the largest size of the object (0.02 = 2%). Negative shrinks. (min -0.2) |
+
+## adapt[] (op `snapColors`)
+
+Snaps vertex colours, material base colours and kit colours to the nearest palette colour.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `op` | "snapColors" | yes |  |  |
+| `palette` | string \| string[] | yes |  | A named built-in palette (see the zee-style skill) or a list of #rrggbb colours. |
 
 ## motion
 
@@ -268,6 +324,15 @@ Outlines from object id, normal creases and depth jumps.
 | `width` | number | no | `1.25` | Line width in CSS px (output px in renders). (min 0) |
 | `crease` | number | no | `35` | Faces of one part meeting at this angle (degrees) or more draw a crease line. (min 1) |
 | `color` | string | no | `"#1a1714"` | Line color as #rrggbb. (pattern `^#[0-9a-fA-F]{6}$`) |
+
+## look.explode
+
+Exploded view: the parts (direct children or userData.part groups of an object, the instances of a scene) spread along an axis in sorted order about the centre. Deterministic; included in renders.
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `amount` | number | no | `0` | 0 keeps the parts assembled; 1 about doubles their spread along the axis; up to 4. (min 0) |
+| `axis` | "x" \| "y" \| "z" | no | `"y"` | Axis the parts spread along, in the object (or scene) space. |
 
 ## materials[].graph.nodes[]
 

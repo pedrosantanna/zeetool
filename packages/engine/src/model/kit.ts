@@ -13,11 +13,15 @@
 //   noShadow                    - casts no shadow
 //   ground                      - a ground surface: receives shadows, casts none, drawn first
 //   part                        - meshes with the same part name share one outline id (no line where they meet)
-//   seg                         - radial segments of curved primitives (default 64)
+//   seg                         - radial segments of curved primitives (default 64), or a preset: 'lowpoly' (8) | 'smooth' (64)
+//   bevel                       - radius of the rounded edges of box/block (absolute units; 0 = sharp)
 //   delay                       - entry delay in seconds (`userData.entryDelay`)
 //   idle                        - `(obj, t) => void`, posed by time (`userData.idle`)
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { PALETTE, type IllustrationPalette } from './palette.js'
+import { getStyleFit } from '../styles/fit.js'
+import type { StyleId } from '../styles/ids.js'
 
 export type Vec3Tuple = [number, number, number]
 
@@ -28,13 +32,22 @@ export interface KitOptions {
   noShadow?: boolean
   ground?: boolean
   part?: string
-  seg?: number
+  seg?: number | KitSegPreset
+  /** Edge radius of `box` and `block` (absolute units); the box becomes a `roundedBox`. */
+  bevel?: number
   delay?: number
   idle?: IdleFn
 }
 
 /** Poses `obj` for idle time `t` (seconds). Must depend only on `t`, so a render at a given time is deterministic. */
 export type IdleFn = (obj: THREE.Object3D, t: number) => void
+
+/** `seg` presets: radial segments of the faceted and the smooth look. */
+export const KIT_SEG_PRESETS = { lowpoly: 8, smooth: 64 } as const
+export type KitSegPreset = keyof typeof KIT_SEG_PRESETS
+
+/** The kit palette: the illustration ramps as properties, and `palette(style)` for the colours that suit a style. */
+export type KitPalette = Readonly<IllustrationPalette> & ((style: StyleId | string) => string[])
 
 /** Default radial segments: silhouettes stay smooth at 4x zoom. */
 export const KIT_SEGMENTS = 64
@@ -45,12 +58,15 @@ export interface ModelKit {
   /** three.js core, for anything the helpers do not cover (Shape, TubeGeometry, Matrix4, ...). */
   THREE: typeof THREE
   /** The illustration palette (`palette.indigo[600]`, `palette.biscuit.card`, ...). */
-  palette: Readonly<IllustrationPalette>
+  /** The illustration palette (`palette.indigo[600]`, ...); called with a style id it returns that style's suggested colours (`palette('felt')`). */
+  palette: KitPalette
   /** Alias of `MINI_SCALE`. */
   MINI: number
   V(x: number, y: number, z: number): THREE.Vector3
   /** Wraps a geometry in a mesh of colour `hex` and applies the options. */
   mesh(geometry: THREE.BufferGeometry, hex: THREE.ColorRepresentation, o?: KitOptions): THREE.Mesh
+  /** Box with rounded edges of `radius` (clamped to half the smallest side), centred on `pos`; `o.seg` sets the corner segments (default 4, `lowpoly` 1). */
+  roundedBox(w: number, h: number, d: number, radius: number, hex: THREE.ColorRepresentation, pos?: Vec3Tuple, o?: KitOptions): THREE.Mesh
   /** Box centred on `pos`. */
   box(w: number, h: number, d: number, hex: THREE.ColorRepresentation, pos?: Vec3Tuple, o?: KitOptions): THREE.Mesh
   /** Box standing on `pos` (pos is the centre of the bottom face). */
@@ -95,7 +111,8 @@ function place(obj: THREE.Object3D, o: KitOptions): void {
 /** Creates the kit passed to `build(kit, params)`. Stateless; one per build is fine. */
 export function createKit(): ModelKit {
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
-  const segs = (o: KitOptions) => Math.max(3, Math.round(o.seg ?? KIT_SEGMENTS))
+  const palette = Object.assign((style: string) => [...(getStyleFit(style).palette.suggested[0] ?? [])], PALETTE) as KitPalette
+  const segs = (o: KitOptions) => Math.max(3, Math.round(typeof o.seg === 'string' ? KIT_SEG_PRESETS[o.seg] : (o.seg ?? KIT_SEGMENTS)))
 
   function mesh(geometry: THREE.BufferGeometry, hex: THREE.ColorRepresentation, o: KitOptions = {}): THREE.Mesh {
     const color = kitColor(hex)
@@ -113,7 +130,13 @@ export function createKit(): ModelKit {
     return m
   }
 
-  const box: ModelKit['box'] = (w, h, d, hex, pos, o = {}) => mesh(new THREE.BoxGeometry(w, h, d), hex, { ...o, pos: pos ?? o.pos })
+  const roundedBox: ModelKit['roundedBox'] = (w, h, d, radius, hex, pos, o = {}) => {
+    const r = Math.max(0, Math.min(radius, Math.min(w, h, d) / 2 - 1e-6))
+    const corner = o.seg === 'lowpoly' ? 1 : typeof o.seg === 'number' ? Math.max(1, Math.round(o.seg)) : 4
+    return mesh(r > 0 ? new RoundedBoxGeometry(w, h, d, corner, r) : new THREE.BoxGeometry(w, h, d), hex, { ...o, pos: pos ?? o.pos })
+  }
+  const box: ModelKit['box'] = (w, h, d, hex, pos, o = {}) =>
+    o.bevel && o.bevel > 0 ? roundedBox(w, h, d, o.bevel, hex, pos, { ...o, seg: o.seg === 'smooth' ? 4 : o.seg }) : mesh(new THREE.BoxGeometry(w, h, d), hex, { ...o, pos: pos ?? o.pos })
   const block: ModelKit['block'] = (w, h, d, hex, [x, y, z], o = {}) => box(w, h, d, hex, [x, y + h / 2, z], o)
   const cyl: ModelKit['cyl'] = (rt, rb, h, hex, pos, o = {}) =>
     mesh(new THREE.CylinderGeometry(rt, rb, h, segs(o)), hex, { ...o, pos: pos ?? o.pos })
@@ -178,7 +201,8 @@ export function createKit(): ModelKit {
 
   return {
     THREE,
-    palette: PALETTE,
+    palette,
+    roundedBox,
     MINI: MINI_SCALE,
     V,
     mesh,

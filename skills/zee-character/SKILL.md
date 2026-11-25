@@ -70,3 +70,7 @@ Messages appear as `<file>: <path>: <message>`.
 - The body stands still: no animation is active. Add one and set `activeAnimation`.
 - The proportions look wrong for a style: heads-tall differs per style; compare in `references/character-params.md`.
 - `Unrecognized key`: a field is misspelled or in the wrong place.
+
+## Fitting a style
+
+To render a character in a style such as `felt`, `lowpoly` or `vinyl`, run `npx zee-tool style <character> --style <id> --adapt` and follow the `zee-style` skill. Adapt ops keep the skin weights; `inflate` is skipped on skinned meshes.
