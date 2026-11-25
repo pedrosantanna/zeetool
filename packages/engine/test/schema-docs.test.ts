@@ -63,6 +63,7 @@ describe('generated skill references', () => {
     'skills/zee-mesh/references/mesh-ops.md',
     'skills/zee-render/references/render-presets.md',
     'skills/zee-shader/references/presets.md',
+    'skills/zee-shader/references/styles.md',
     'skills/zee-scene/references/scene-schema.md',
     'skills/zee-scene/references/lighting-and-video.md',
     'skills/zee-rig/references/humanoid-bones.md',

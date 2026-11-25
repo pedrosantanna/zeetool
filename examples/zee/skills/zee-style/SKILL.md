@@ -5,7 +5,7 @@ description: Make objects and scenes fit a visual style (felt, clay, low-poly, t
 
 # zee-style
 
-A style is the material, light rig, ground, background and post together (`look.style`, see `zee-shader`). A style looks right only when the geometry, palette and camera suit it: a smooth 50k-triangle mesh in `lowpoly` is noise, a razor-edged box in `clay` shows dark lines. This skill says what to model, what to change in a mesh you already have, and how to check the result.
+A style is the material, light rig, ground, background and post together (`look.style`; `zee-shader` explains how it combines with explicit materials). A style looks right only when the geometry, palette and camera suit it: a smooth 50k-triangle mesh in `lowpoly` is noise, a razor-edged box in `clay` shows dark lines. This skill says what to model, what to change in a mesh you already have, and how to check the result.
 
 ## Workflow
 
@@ -83,4 +83,4 @@ Numbers are starting points; `references/styles.md` has the generated, complete 
 - Many colours in a palette-limited style: use `snapColors` or `kit.palette('<style>')`.
 - Editing `look.params` of one style after switching to another: they do not carry over.
 
-See also: `zee-shader` (style catalog and parameters), `zee-mesh` (kit), `zee-character` (characters in a style), `zee-scene` (cameras and instances), `zee-render` (verification).
+See also: `zee-shader` (materials, TSL modules and how they combine with a style; `look.params` keys per style in its `references/styles.md`), `zee-mesh` (kit), `zee-character` (characters in a style), `zee-scene` (cameras and instances), `zee-render` (verification).

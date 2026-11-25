@@ -426,6 +426,51 @@ export function renderExportFormatsDoc(formats, animationWarning, usdzWarning) {
   return lines.join('\n') + '\n'
 }
 
+/**
+ * skills/zee-shader/references/styles.md: the style catalog as the material layer sees it: one summary table (what each
+ * style is made of) and, per style, the `material.*` parameters that `look.params` can tune. Generated from STYLE_CATALOG.
+ */
+export function renderStyleCatalogDoc(ids, catalog) {
+  const lines = [
+    '# Style catalog',
+    '',
+    'Generated from the style catalog by `pnpm docs:schema`. Do not edit by hand.',
+    '',
+    'A style is `look.style`: a material, a light rig, a ground shadow, a background and post passes. The material layer only',
+    'reaches meshes whose object has `materials: []` (see `../SKILL.md`). Fit data per style (geometry, palette, camera):',
+    '`../../zee-style/references/styles.md`.',
+    '',
+    '| Style | Name | Lights | Post passes | Shadow | Outline | Material params | Description |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+  ]
+  const groupOf = (def, g) => def.params.filter((p) => p.group === g)
+  const posts = (def) => [...new Set(def.params.filter((p) => p.group.startsWith('post:')).map((p) => p.group.slice(5)))]
+  for (const id of ids) {
+    const d = catalog[id]
+    const post = posts(d)
+    lines.push(
+      `| \`${id}\` | ${cell(d.label)} | ${(d.lights ?? []).length} | ${post.length ? post.map((x) => '`' + x + '`').join(', ') : 'none'} | ${d.defaults.shadow} | ${d.defaults.outline.enabled ? 'on' : 'off'} | ${groupOf(d, 'material').length} | ${cell(d.description)} |`,
+    )
+  }
+  lines.push('')
+  for (const id of ids) {
+    const d = catalog[id]
+    const mat = groupOf(d, 'material')
+    lines.push(`## ${id}`, '')
+    if (mat.length === 0) {
+      lines.push('No material parameters: the style does not change the authored materials, or has nothing to tune there.', '')
+      continue
+    }
+    lines.push('`look.params` key, then type, default and range.', '', '| Key | Name | Type | Default | Range | Description |', '| --- | --- | --- | --- | --- | --- |')
+    for (const p of mat) {
+      const range = p.type === 'number' ? `${p.min}–${p.max}${p.unit ? ' ' + p.unit : ''}` : p.type === 'select' ? (p.options ?? []).map((o) => '`' + o.value + '`').join(' \\| ') : ''
+      lines.push(`| \`material.${p.key}\` | ${cell(p.label)} | ${p.type} | \`${JSON.stringify(p.default)}\` | ${range} | ${cell(p.description ?? '')} |`)
+    }
+    lines.push('')
+  }
+  return lines.join('\n').replace(/\n+$/, '') + '\n'
+}
+
 const list = (items) => items.map((x) => `- ${x}`)
 
 /**
@@ -540,6 +585,10 @@ export function buildDocJobs(api) {
     {
       out: 'skills/zee-style/references/styles.md',
       render: () => renderStylesDoc(api.STYLE_IDS, api.STYLE_CATALOG, api.STYLE_FIT, api.NAMED_PALETTES),
+    },
+    {
+      out: 'skills/zee-shader/references/styles.md',
+      render: () => renderStyleCatalogDoc(api.STYLE_IDS, api.STYLE_CATALOG),
     },
     {
       out: 'skills/zee-export/references/formats.md',

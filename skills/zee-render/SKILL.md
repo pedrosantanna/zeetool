@@ -62,6 +62,19 @@ npx zee-tool render box --preset gif-square --duration 3 --orbit turntable --pro
 
 For a still of an object mid-motion, `--time <seconds>` poses its entry/idle at that time (an image otherwise shows the settled pose).
 
+## Styles
+
+A render shows the object or scene as the app does, including its `look.style` (see `zee-style`): the style's materials, lights, ground shadow, background and post passes are part of the image. There is no `--style` flag: to try another style, change `look.style` (`npx zee-tool style <id|path> --style <style>` writes it), then render again. Flags that matter for a styled render:
+
+- `--preset <id>`: its size, format and supersample decide edge quality; post passes and outlines are drawn at that size. Use `hd` or `instagram-post` to judge a style. A style with no runtime yet renders as `source` and prints a warning.
+- `--time <seconds>` (images only): poses the object's entry/idle motion at that time. Animated styles (`ocean`, `hologram`) are a function of time, so the same `--time` always gives the same image. Without it the image shows time 0.
+- `--camera`: the viewpoint for an object. A scene renders from its own camera, which `zee-tool style` sets to the style's recommended one.
+- Transparent presets (`sticker`, `app-icon`, `--transparent` for WebM and GIF) keep the area around the content transparent in every style, even when the look sets a background colour.
+- `--quality normal|high|max` and `--duration`, `--fps`, `--orbit` (videos and GIFs): quality raises the supersample, which also raises the cost of post-heavy styles (`felt`, `vinyl`, `clay` render longest). Try `normal` first.
+- `--software`: only when no GPU is available; styles with many passes get much slower.
+
+Determinism: video and GIF frame `i` is rendered at time `i / fps`, never from the wall clock, so an animated style gives identical frames on every run and loops cleanly with `--orbit turntable`. Skinned meshes are re-posed for each frame.
+
 ## Example: Instagram post
 
 ```bash
@@ -94,3 +107,4 @@ The CLI prints these texts and exits non-zero (exit code 2 for usage errors, 1 f
 - The image is empty or the object is cut off: check the object's `transform` and mesh size, then try `--camera iso`.
 - The background is not transparent: the preset must say `transparent: yes` in the table, and the format must be PNG or WebP (JPG cannot be transparent).
 - A material renders default grey: the material failed (`Shader module failed: ...` or `Material failed: ...` in the app). See the `zee-shader` skill.
+- The render looks unstyled or `Style "<id>" has no runtime yet` is printed: the style falls back to `source`. Check `look.style` against `zee-style`'s `references/styles.md`.
