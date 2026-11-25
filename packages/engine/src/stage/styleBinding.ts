@@ -1,4 +1,4 @@
-import { Box3, type Material, Mesh, type Object3D, type Scene } from 'three'
+import { Box3, type Material, Mesh, type Object3D, type Scene, type Texture } from 'three'
 import type { PostPipeline } from '../post/pipeline.js'
 import type { Look } from '../schema/look.js'
 import type { LookUniforms } from '../shaders/lookUniforms.js'
@@ -17,8 +17,7 @@ import type {
   StyleRuntime,
 } from '../styles/runtime/types.js'
 import type { MaterialBinder, OwnRestyle } from './materialBinding.js'
-
-const SHELL_NAME = '__zee_shell'
+import { isZeeHelper } from './zeeHelper.js'
 
 export interface StyleBindingHost {
   scene: Scene
@@ -63,6 +62,8 @@ export class StyleBinding {
   private runtimeWarnings: string[] = []
   private paramWarnings: string[] = []
   private disposed = false
+  /** The scene's own environment texture (scene file / HDRI); the style may override what `scene.environment` shows. */
+  private sceneEnvironment: Texture | null = null
 
   constructor(private readonly host: StyleBindingHost) {}
 
@@ -92,6 +93,22 @@ export class StyleBinding {
     let casts = false
     for (const l of this.runtime?.lights ?? []) l.traverse((n) => (casts ||= n.visible && (n as { castShadow?: boolean }).castShadow === true && 'shadow' in n))
     return casts
+  }
+
+  /**
+   * Sets the scene's own environment (null: none). `scene.environment` shows it unless the active style overrides it
+   * (`StyleRuntime.environment`); the Stage routes every environment change through here.
+   */
+  setSceneEnvironment(texture: Texture | null): void {
+    this.sceneEnvironment = texture
+    this.syncEnvironment()
+  }
+
+  /** `scene.environment` = the style's environment when it has an opinion, else the scene's. */
+  private syncEnvironment(): void {
+    const own = this.runtime?.environment?.()
+    const next = own === undefined ? this.sceneEnvironment : own
+    if (this.host.scene.environment !== next) this.host.scene.environment = next
   }
 
   /** The runtime draws its own background (the Stage then treats the background as explicit). */
@@ -131,6 +148,7 @@ export class StyleBinding {
     const requested = normalizeStyleId(look.style) ?? 'source'
     if (this.runtime && requested === this.requested) {
       this.runtime.update(resolved.values, look, env)
+      this.syncEnvironment()
       return this.warnings
     }
     this.requested = requested
@@ -186,6 +204,7 @@ export class StyleBinding {
     } else this.syncExtras()
     this.syncMaterials()
     this.syncPost()
+    this.syncEnvironment()
     // Until the next frame decides about transparency, show the new style's background (or none).
     this.host.scene.backgroundNode = next?.backgroundNode ?? null
     // The new style is in place; release the previous one.
@@ -201,7 +220,7 @@ export class StyleBinding {
     this.content = content
     for (const root of content.roots) {
       root.traverse((n) => {
-        if (n instanceof Mesh && n.name !== SHELL_NAME && n.userData.noShadow !== true) {
+        if (n instanceof Mesh && !isZeeHelper(n) && n.userData.noShadow !== true) {
           n.castShadow = true
           n.receiveShadow = true
         }
@@ -210,6 +229,7 @@ export class StyleBinding {
     if (!this.runtime) return
     this.runtime.attach?.(content)
     this.syncExtras()
+    this.syncEnvironment()
   }
 
   /** Before each draw: the background (none for transparent frames) and the runtime's per-frame work. */
@@ -257,6 +277,7 @@ export class StyleBinding {
     this.extras = []
     if (this.host.scene.backgroundNode) this.host.scene.backgroundNode = null
     this.host.post.setStylePost(null)
+    this.syncEnvironment()
     rt?.dispose()
   }
 

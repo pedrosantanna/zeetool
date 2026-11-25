@@ -26,13 +26,12 @@ import {
 } from 'three/tsl'
 import type { Scene } from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
+import { isZeeHelper, SHELL_NAME, STYLE_EXTRA_NAME } from '../stage/zeeHelper.js'
 import { creaseCos, outlinePixels, outlineRadius, pixelWorldSize } from './outlineMath.js'
 
 // TSL's generics are too strict for this float/vec math; the graph is checked at build time.
 type N = any
 
-/** Name of the toon hull meshes (stage/materialBinding.ts SHELL_NAME); they share their mesh's id. */
-const SHELL_NAME = '__zee_shell'
 /** Ids below this mark the background class (clear values, helpers, shadows); objects start here. */
 export const FIRST_OUTLINE_ID = 2
 
@@ -47,12 +46,12 @@ export interface OutlineSettings {
 
 /**
  * Per-object outline id, read when each object is drawn (`userData.zeeOutlineId`, set by
- * `assignOutlineIds`). Toon hulls take their mesh's id; anything else draws as background (0).
+ * `assignOutlineIds`). Toon hulls and style extras (felt fibre shells) take their mesh's id; anything else draws as background (0).
  */
 export const outlineIdNode: N = (uniform(0) as N).onObjectUpdate(({ object }: { object: Object3D }) => {
   const own = object.userData.zeeOutlineId
   if (typeof own === 'number') return own
-  if (object.name === SHELL_NAME && typeof object.parent?.userData.zeeOutlineId === 'number') return object.parent.userData.zeeOutlineId
+  if ((object.name === SHELL_NAME || object.name === STYLE_EXTRA_NAME) && typeof object.parent?.userData.zeeOutlineId === 'number') return object.parent.userData.zeeOutlineId
   return 0
 })
 
@@ -67,7 +66,7 @@ export function assignOutlineIds(roots: Object3D[]): number {
   roots.forEach((root, r) => {
     const ids = new Map<string, number>()
     root.traverse((node) => {
-      if (!(node instanceof Mesh) || node.name === SHELL_NAME) return
+      if (!(node instanceof Mesh) || isZeeHelper(node)) return
       let part: string | null = null
       for (let n: Object3D | null = node; n; n = n === root ? null : n.parent) {
         if (typeof n.userData.part === 'string' && n.userData.part !== '') {

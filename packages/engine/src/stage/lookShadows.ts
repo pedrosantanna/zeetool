@@ -4,10 +4,10 @@ import { MeshBasicNodeMaterial } from 'three/webgpu'
 import { shadowProjection } from '../lighting/illustration.js'
 import type { Vec3 } from '../schema/common.js'
 import type { LookShadow } from '../schema/look.js'
+import { isZeeHelper } from './zeeHelper.js'
 
 /** Lift above the ground plane so the flat shadow never z-fights with a model's own ground. */
 const LIFT = 0.004
-const SHELL_NAME = '__zee_shell'
 const CONTACT_OPACITY = 0.55
 
 interface Entry {
@@ -91,7 +91,7 @@ export class LookShadows {
     this.groundY = groundY
     for (const root of roots) {
       root.traverse((node) => {
-        if (!(node instanceof Mesh) || node.name === SHELL_NAME || node.userData.noShadow === true) return
+        if (!(node instanceof Mesh) || isZeeHelper(node) || node.userData.noShadow === true) return
         const shadow = new Mesh(node.geometry, this.flatMaterial)
         shadow.matrixAutoUpdate = false
         shadow.frustumCulled = false

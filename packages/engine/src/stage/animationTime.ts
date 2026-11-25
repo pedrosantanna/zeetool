@@ -15,11 +15,11 @@ import { applyDeformers } from '../rig/deformers.js'
 import type { DeformerSpec } from '../rig/types.js'
 import type { AnimationSpec, ObjectFile } from '../schema/object.js'
 import type { SceneInstance } from '../schema/scene.js'
+import { isZeeHelper, SHELL_NAME } from './zeeHelper.js'
 
 export const DEFORMERS_SKINNED_WARNING = 'Deformers are not applied to skinned meshes in this version'
 
 /** Toon outline shells share the geometry of the mesh they belong to (see materialBinding.ts). */
-const SHELL_NAME = '__zee_shell'
 
 /**
  * Clip-local time for timeline time `sceneT`: `(sceneT − offset) × speed`, 0 before the start, then
@@ -168,7 +168,7 @@ export function deformMeshes(root: Object3D, specs: DeformerSpec[], originals: M
   let skippedSkinned = false
   const meshes: Mesh[] = []
   root.traverse((node) => {
-    if (node instanceof Mesh && node.name !== SHELL_NAME) meshes.push(node)
+    if (node instanceof Mesh && !isZeeHelper(node)) meshes.push(node)
   })
   for (const mesh of meshes) {
     if ((mesh as SkinnedMesh).isSkinnedMesh) {

@@ -93,11 +93,6 @@ export class SoftShadingMaterial extends MeshPhysicalNodeMaterial {
     super()
   }
 
-  /** The style's rig owns the lighting: the scene's IBL environment (kept by the Stage) does not light these. */
-  override setupEnvironment(): null {
-    return null
-  }
-
   override setupLightingModel(): PhysicalLightingModel {
     const self = this as unknown as Record<string, boolean>
     return new SoftLightingModel(

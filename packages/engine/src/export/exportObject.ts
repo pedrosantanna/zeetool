@@ -17,6 +17,7 @@ import { USDZExporter } from 'three/addons/exporters/USDZExporter.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { ANIMATION_UNSUPPORTED, type ExportFormat, exportFormatInfo, USDZ_STATIC_WARNING } from './formats.js'
 import { optimizeGlb } from './optimize.js'
+import { isZeeHelper } from '../stage/zeeHelper.js'
 
 export interface ExportOptions {
   optimize: 'none' | 'web' | 'max'
@@ -32,13 +33,11 @@ export interface ExportResult {
   warnings: string[]
 }
 
-const SHELL_NAME = '__zee_shell'
 const LIGHTS_NAME = '__zee_lights'
 
 function isHelper(node: Object3D, includeLights: boolean): boolean {
   const n = node as Object3D & Record<string, unknown>
-  if (node.name === SHELL_NAME || node.name === LIGHTS_NAME) return true
-  if (node.userData.zeeHelper === true) return true
+  if (isZeeHelper(node) || node.name === LIGHTS_NAME) return true
   if (n.isCamera === true) return true
   if (n.isLight === true && !includeLights) return true
   if (node.type.endsWith('Helper')) return true // GridHelper, AxesHelper, BoxHelper...

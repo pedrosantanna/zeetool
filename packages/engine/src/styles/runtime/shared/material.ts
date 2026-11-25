@@ -1,4 +1,4 @@
-import { Color, type Material, Mesh, SkinnedMesh, type Texture } from 'three'
+import { Color, Material as BaseMaterial, type Material, Mesh, SkinnedMesh, type Texture } from 'three'
 import { float, texture, uniform, vec3, vertexColor } from 'three/tsl'
 import type { NodeMaterial } from 'three/webgpu'
 import type { AnyNode, StyleSource } from '../types.js'
@@ -61,7 +61,9 @@ export function sourceAlphaNode(src: StyleSource): AnyNode {
   return a
 }
 
-/** Copies side, transparency, opacity, alpha test and name from the source onto a styled material. */
+const SOURCE_STATE_KEYS = ['side', 'transparent', 'opacity', 'alphaTest', 'depthWrite'] as const
+
+/** Copies side, transparency, opacity, alpha test, depth write and name from the source onto a styled material. */
 export function applySourceState(target: Material, src: StyleSource): void {
   target.side = src.side
   target.transparent = src.transparent
@@ -72,7 +74,25 @@ export function applySourceState(target: Material, src: StyleSource): void {
 }
 
 /**
- * Styled materials shared by sources of the same key (colour, map, vertex colours, side, alpha). Owned by the
+ * `applySourceState` for a material the style just built: a state the style set itself (a value that is no longer
+ * the material default: `side = DoubleSide`, `transparent = true`, `depthWrite = false`…) wins over the source's;
+ * the rest follows the source.
+ */
+export function applySourceStateUnder(target: Material, src: StyleSource): void {
+  const fresh = new BaseMaterial()
+  const own = new Set<string>()
+  for (const k of SOURCE_STATE_KEYS) if (target[k] !== fresh[k]) own.add(k)
+  fresh.dispose()
+  const t = target as unknown as Record<string, unknown>
+  const state = { side: src.side, transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, depthWrite: src.material.depthWrite }
+  for (const k of SOURCE_STATE_KEYS) if (!own.has(k)) t[k] = state[k]
+  if (target.name === '') target.name = src.material.name
+}
+
+/**
+ * Styled materials shared by sources of the same key (colour, map, vertex colours, side, alpha). The source's state
+ * (side, transparency, opacity, alpha test, depth write) fills what the `build` function left at the material
+ * default, so a state the style sets itself wins. Owned by the
  * runtime: `dispose` frees every material it built (the sources' own materials and maps are never touched).
  */
 export class StyleMaterialCache<M extends Material = NodeMaterial> {
@@ -85,7 +105,7 @@ export class StyleMaterialCache<M extends Material = NodeMaterial> {
     let m = this.map.get(key)
     if (!m) {
       m = this.build(src)
-      applySourceState(m, src)
+      applySourceStateUnder(m, src)
       this.map.set(key, m)
     }
     return m

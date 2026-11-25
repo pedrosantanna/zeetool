@@ -28,8 +28,9 @@ export interface OwnRestyle {
   materialFor(mesh: Mesh, material: Material, slot: number): Material | null
 }
 
-/** Name of the child meshes that carry extra hull passes (toon outline). */
-export const SHELL_NAME = '__zee_shell'
+import { isZeeHelper, SHELL_NAME } from './zeeHelper.js'
+export { isZeeHelper, SHELL_NAME, STYLE_EXTRA_NAME } from './zeeHelper.js'
+/** Name of the child meshes that carry extra hull passes (toon outline): see `zeeHelper.ts`. */
 export const EXTRA_MATERIALS_WARNING = 'only the first material is applied in this version'
 
 const DEFAULT_SPEC: MaterialSpec = { id: 'default', preset: 'pbr', params: {} }
@@ -339,7 +340,7 @@ function updateBuild(build: MaterialBuild, spec: MaterialSpec): Promise<string[]
 function meshesOf(root: Object3D): Mesh[] {
   const out: Mesh[] = []
   root.traverse((node) => {
-    if (node instanceof Mesh && node.name !== SHELL_NAME) out.push(node)
+    if (node instanceof Mesh && !isZeeHelper(node)) out.push(node)
   })
   return out
 }

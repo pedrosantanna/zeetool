@@ -78,8 +78,7 @@ export function buildFeltPost(input: PostInput, u: StyleUniforms, flags: FeltPos
   let c: N = input.color
   if (flags.dof) c = depthOfField(input, c, u, state, quality === 'high' ? 24 : 12)
   if (flags.ao) {
-    const camera = input.scenePass.camera
-    const aoPass = ao(input.depth, null as unknown as N, camera) as N
+    const aoPass = ao(input.depth, null as unknown as N, input.camera) as N
     aoPass.resolutionScale = quality === 'high' ? 1 : 0.5
     aoPass.radius = state.aoRadius
     aoPass.samples.value = quality === 'high' ? 16 : 8

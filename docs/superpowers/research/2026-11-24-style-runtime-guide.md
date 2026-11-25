@@ -44,6 +44,7 @@ interface StyleRuntime {
   materialFor(source: StyleSource): Material | null   // null keeps the authored material
   lights: Object3D[]; keepSceneLights?: boolean
   ground?: Object3D; backgroundNode?: Node; extras?: Object3D[]
+  environment?(): Texture | null | undefined   // undefined: keep the scene IBL; null: off; texture: replace
   post?(input: PostInput): Node                        // linear vec4, replaces the scene colour
   update(params, look, env): void                      // every change; no rebuild when uniforms can do it
   setTime(t): void; setQuality(q): void
@@ -60,9 +61,9 @@ Shared helpers (`styles/runtime/shared/`):
 | File | What |
 |---|---|
 | `uniforms.ts` | `StyleUniforms(def.params, values)`: one uniform per parameter (`float(id)`, `color(id)`, `write(values)`). |
-| `material.ts` | `sourceColorNode(src)` (colour × map × vertex colours), `sourceAlphaNode`, `StyleMaterialCache` (one material per colour/map/side, disposed by `clear()`), `styleSource`. |
-| `softLight.ts` | `StyleLightRig(def.lights, values, quality)`: directional, spot, soft key (shadow blur by softness), hemisphere, ambient; `fit(content)`, `frame(f)` (follow camera), `update`, `setQuality` (shadow map 512/1024/2048). |
-| `groundShadow.ts` | `GroundShadow`: `flat` (projected, follows the animated pose), `soft` (shadow catcher of the shadow maps), `contact`, `none`. |
+| `material.ts` | `sourceColorNode(src)` (colour × map × vertex colours), `sourceAlphaNode`, `StyleMaterialCache` (one material per colour/map/side, disposed by `clear()`; the source's side, transparency, opacity, alpha test and depth write fill whatever your `build` left at the material default, so a `side`, `transparent` or `depthWrite` you set in `build` wins), `styleSource`. |
+| `softLight.ts` | `StyleLightRig(def.lights, values, quality, { shadowScale = 1.6, shadowFarScale = 1 })` (shadow camera half extent in content radii and far-plane multiplier; lowpoly passes 2.56 / 1.3 for long hard shadows): directional, spot, soft key (shadow blur by softness), hemisphere, ambient; `fit(content)`, `frame(f)` (follow camera), `update`, `setQuality` (shadow map 512/1024/2048). |
+| `groundShadow.ts` | `GroundShadow`: `flat` (projected, follows the animated pose), `soft` (shadow catcher of the shadow maps), `contact`, `none`. `setOpacityNode(node)` multiplies the catcher alpha (grain uses it for its distance fade); in `soft` mode the catcher also fades out toward the edge (and near/far planes) of the shadow frustum, or the spot cone, of the shadow-casting lights it finds in the scene (or `setShadowLights([...])` for lights under a group, like `KeyShadowLight`), so no band shows. |
 | `background.ts` | `StyleBackground`: solid, linear, radial, sky; switching kind or colour is a uniform write. |
 | `noise.ts` | `hash12`, `hash13`, `valueNoise2`, `fbm2`, `bayer4`, `grainNoise`, `band`, `wobble` (TSL, deterministic). |
 | `outline.ts` | `outlineSettingsOf(effective)` and the outline building blocks for styles that draw their own lines in `post`. |
@@ -179,13 +180,15 @@ registerStyle('toon', createToonStyle)
 
 **Lights.** A non-empty `lights` hides the stage's default lights and the scene's lighting rig (set `keepSceneLights` to keep them). The renderer's shadow map turns on when one of your lights casts. Content meshes cast and receive shadows while a style is applied.
 
+**Environment.** The scene's image-based lighting stays on by default. Return `null` from `environment()` when your rig is the only light (the soft styles do), or a texture to replace it; the Stage applies it to `scene.environment` while the style is active and restores the scene's own environment on a style switch, on removal and on dispose. Do not override `setupEnvironment` on a material.
+
 **Ground.** `GroundShadow.setContent(content)` in `attach`, `setLight(f.keyDirection)` + `update()` in `frame`. `flat` re-projects from the current pose each frame, so animated characters keep a correct shadow; `soft` needs a shadow-casting light of yours.
 
 **Background.** Set `backgroundNode` (e.g. `StyleBackground.node`); the binding drops it for transparent frames, so transparent PNG/WebM stay clean. A runtime without one keeps the stage/scene background (and the look background colour).
 
-**Post.** `post(input)` receives the scene colour (linear, before the output transform), depth, and lazily the id/normal pass (`input.ids`: rgb view normal, a outline id; touching it costs one extra pass, shared with the outline). `input.frame.pixelScale` is device px per output px (viewport: DPR; renders: supersample), so a pixel grid of N output px is `N × pixelScale` device px in both: low-res styles stay the same in the viewport and a 4× render. The graph is built once per runtime; parameters are uniforms.
+**Post.** `post(input)` receives the scene colour (linear, before the output transform), depth, and lazily the id/normal pass (`input.ids`: rgb view normal, a outline id; touching it costs one extra pass, shared with the outline). `input.camera` is the frame camera (the pipeline rebuilds the style post when it changes; give it to `ao(...)` instead of reading `scenePass.camera`). For depth of field use `postDof(input, focus, range, amount)` from `shared/dof.ts` (three's DOF addon sized from the drawing buffer: the addon alone is 1×1 on the first frame of a one-shot render). `input.frame.pixelScale` is device px per output px (viewport: DPR; renders: supersample), so a pixel grid of N output px is `N × pixelScale` device px in both: low-res styles stay the same in the viewport and a 4× render. The graph is built once per runtime; parameters are uniforms.
 
-**Extras.** Objects in `extras` go in the scene; objects that must follow a mesh (fur shells on a skinned character) are added under that mesh in `attach` as `SkinnedMesh`es bound to the same skeleton (see `assign` in `stage/materialBinding.ts`), named `__zee_style_extra`, `userData.zeeHelper = true` (exports skip them), `userData.noShadow = true`, and `userData.zeeOutlineId` copied from the parent mesh. Remove them in `dispose` and in the next `attach`.
+**Extras.** Objects in `extras` go in the scene; objects that must follow a mesh (fur shells on a skinned character) are added under that mesh in `attach` as `SkinnedMesh`es bound to the same skeleton (see `assign` in `stage/materialBinding.ts`), named `__zee_style_extra`, `userData.zeeHelper = true` (exports skip them), `userData.noShadow = true`, and no outline id of their own (the outline pass gives `__zee_style_extra` and `__zee_shell` children their parent mesh's id). `isZeeHelper(o)` (`stage/zeeHelper.ts`) is true for those names and for any `userData.zeeHelper === true`; the binder, outline ids, animation retiming, shadows and the exporter all skip such objects, so your `materialFor` never sees them. Remove them in `dispose` and in the next `attach`.
 
 **Time and quality.** `setTime(t)` and `frame.time` are the stage time (scene timeline, object clock; each export frame sets it), so an animated style must be a pure function of it, never of wall time. `setQuality`: viewport chip (`low` = draft, `normal`), renders and exports always `high`.
 
@@ -194,9 +197,10 @@ registerStyle('toon', createToonStyle)
 ```bash
 ZEE_CHROMIUM_PATH=<chromium> pnpm styles:sheet --style toon          # docs/media/styles/toon.png
 pnpm styles:sheet --style toon,ink --out /tmp/sheets                  # several, elsewhere
+node scripts/style-sheet.mjs --style ocean --time 1.5 --out /tmp/sheets   # animated styles: ocean-t1.5.png (t=0 without --time; --suffix=-x renames, use the = form for values starting with -)
 ```
 
-It builds the engine, cli and app node bundle, makes a temporary workspace (never `examples/zee`), and renders through the headless RenderView: top left a scene (sphere, rounded box, torus knot), top right the procedural character in a walk pose, bottom left the delivery box prop, bottom right the checker-textured GLB (`packages/engine/test/fixtures/checker.glb`, from `pnpm fixtures`). Styles whose default background is `auto` get the biscuit ground. Look at the PNG yourself and compare it with the reference image of the plan.
+It builds the engine, cli and app node bundle (running `node scripts/style-sheet.mjs` directly skips that: a catalog change reaching the Node side needs `pnpm --filter @zee-tool/engine build` first; the app side reads the engine source), makes a temporary workspace (never `examples/zee`), and renders through the headless RenderView: top left a scene (sphere, rounded box, torus knot), top right the procedural character in a walk pose, bottom left the delivery box prop, bottom right the checker-textured GLB (`packages/engine/test/fixtures/checker.glb`, from `pnpm fixtures`). Styles whose default background is `auto` get the biscuit ground. Look at the PNG yourself and compare it with the reference image of the plan.
 
 ## Pitfalls
 

@@ -39,6 +39,7 @@ export const grainStyle: StyleDef = {
     numParam('light:ambient', 'intensity', 'Bounce amount', 0.5, 0, 1, 0.01),
     ...shadowParams({ type: 'soft', strength: 0.7 }, ['soft', 'flat', 'none'], ['strength']),
     colorParam('shadow', 'color', 'Shadow colour', '#4A0610'),
+    numParam('shadow', 'fade', 'Fade with distance', 0.5, 0, 1, 0.01, { description: 'How much the cast shadow thins out far from the subject (0 keeps it even).' }),
     ...backgroundParams({ kind: 'radial', color: '#D10024', color2: '#7A0A14', dark: '#4A0610' }, ['solid', 'radial'], ['color']),
     boolParam('background', 'circle', 'Disc', true, { description: 'A big flat disc behind the subject.' }),
     colorParam('background', 'circleColor', 'Disc colour', '#8F1020'),

@@ -3,7 +3,7 @@
 // shadow map, thresholded to a crisp shape; the shade tone is a hue-shifted, darker copy of the surface colour mixed
 // toward the background's dark tone. The ground is a catcher plane that shows the hard shadow in the background's
 // own shade tone (or the flat projection, or nothing).
-import { Color, type DirectionalLight, Mesh, PlaneGeometry, Sphere } from 'three'
+import { Color, Mesh, PlaneGeometry, Sphere } from 'three'
 import { clamp, dot, float, length, mix, normalWorld, select, smoothstep, step, vec3 } from 'three/tsl'
 import { coarseNormalWorld } from './lowpoly/coarse.js'
 import { registerStyle } from './registry.js'
@@ -21,7 +21,7 @@ type N = AnyNode
 export const createLowpolyStyle: StyleFactory = (ctx) => {
   const u = new StyleUniforms(ctx.def.params, ctx.params)
   const f = (id: string): N => u.float(id)
-  const rig = new StyleLightRig(ctx.def.lights ?? [], ctx.params, ctx.quality)
+  const rig = new StyleLightRig(ctx.def.lights ?? [], ctx.params, ctx.quality, { shadowScale: 1.6 * 1.6, shadowFarScale: 1.3 })
   const background = new StyleBackground()
   const flat = new GroundShadow()
   const lightDir = ctx.uniforms.lightDir
@@ -80,26 +80,10 @@ export const createLowpolyStyle: StyleFactory = (ctx) => {
   catcher.raycast = () => {}
   flat.object.add(catcher)
 
-  // The shared rig fits the shadow camera to 1.6× the content radius; long hard shadows at low elevations need more.
-  const widenShadow = () => {
-    const key = rig.light('key') as DirectionalLight | undefined
-    if (!key?.shadow) return
-    const cam = key.shadow.camera
-    const r = Math.max(Math.abs(cam.left), Math.abs(cam.top))
-    if (key.userData.zeeWidened === r) return
-    const w = r * 1.6
-    cam.left = -w
-    cam.right = w
-    cam.top = w
-    cam.bottom = -w
-    cam.far *= 1.3
-    cam.updateProjectionMatrix()
-    key.userData.zeeWidened = w
-  }
+  // The rig's shadow camera is 2.56× the content radius (long hard shadows at low elevations need more than 1.6×).
   const apply = (params: StyleParamValues, env: StyleEnv) => {
     u.write(params)
     rig.update(params)
-    widenShadow()
     background.update(params)
     const type = env.effective.shadow
     catcher.visible = type === 'soft'
@@ -121,8 +105,7 @@ export const createLowpolyStyle: StyleFactory = (ctx) => {
     setQuality: (q) => rig.setQuality(q),
     attach: (content) => {
       rig.fit(content)
-      widenShadow()
-      flat.setContent(content)
+        flat.setContent(content)
       const s = content.bounds.isEmpty() ? new Sphere() : content.bounds.getBoundingSphere(new Sphere())
       const size = Math.max(s.radius, 0.5) * 10
       catcher.scale.set(size, size, 1)
@@ -130,8 +113,7 @@ export const createLowpolyStyle: StyleFactory = (ctx) => {
     },
     frame: (fr) => {
       rig.frame(fr)
-      widenShadow()
-      flat.setLight(fr.keyDirection)
+        flat.setLight(fr.keyDirection)
       flat.update()
     },
     dispose: () => {

@@ -77,6 +77,13 @@ export const createGrainStyle: StyleFactory = (ctx) => {
   const key = new KeyShadowLight(ctx.quality, root)
   const ground = new GroundShadow()
   root.add(ground.object)
+  // Cast shadow thins out with the distance from the content: full opacity near the casters, 1 − fade at 3 radii.
+  const fadeCentre = uniform(new Vector2())
+  const fadeRadius = uniform(1)
+  ground.setShadowLights([key.light])
+  ground.setOpacityNode(
+    float(1).sub(f('shadow.fade').mul(smoothstep(fadeRadius.mul(0.25), fadeRadius.mul(3), length(positionWorld.xz.sub(fadeCentre))))),
+  )
 
   // --- material -----------------------------------------------------------------------------
   const materials = new StyleMaterialCache((src) => {
@@ -200,6 +207,8 @@ export const createGrainStyle: StyleFactory = (ctx) => {
     attach: (content) => {
       ground.setContent(content)
       key.fit(content)
+      ;(fadeCentre.value as Vector2).set(key.bounds.center.x, key.bounds.center.z)
+      fadeRadius.value = Math.max(key.bounds.radius, 0.25)
       if (!content.bounds.isEmpty()) {
         minY.value = content.bounds.min.y
         spanY.value = Math.max(content.bounds.max.y - content.bounds.min.y, 1e-3)

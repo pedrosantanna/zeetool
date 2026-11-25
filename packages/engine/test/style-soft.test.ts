@@ -52,6 +52,7 @@ function postInput(): PostInput {
     ids: ids.getTextureNode('output'),
     idsDepth: ids.getTextureNode('depth'),
     frame: createStyleFrameUniforms(),
+    camera: scenePass.camera as PerspectiveCamera,
   }
 }
 

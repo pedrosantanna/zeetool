@@ -2,6 +2,7 @@
 // lights from, and the resolution of `look.params` (plus the legacy look fields) into one value per parameter.
 import { COLOR_PATTERN, type ParamValue } from '../schema/material.js'
 import { autoDarkTone, LOOK_DEFAULTS, type Look, type LookBackground, type LookLight, type LookOutline } from '../schema/look.js'
+import { illustrationBackground } from '../model/palette.js'
 import type { StyleId } from './ids.js'
 
 /**
@@ -357,7 +358,7 @@ export interface EffectiveLook {
  * Combines a style's resolved parameter values with the look: groups the style defines as parameters come from
  * `values`; the others from the legacy look field when it differs from the generic default, else `def.defaults`.
  * The background stays `'auto'` when the style's default is automatic and neither `look.params` nor the look
- * sets it.
+ * sets it. A `background.swatch` parameter other than `canvas` (illustration) sets it to that swatch.
  */
 export function effectiveLook(def: StyleDef, values: StyleParamValues, look: Look): EffectiveLook {
   const has = (id: string) => Object.hasOwn(values, id)
@@ -384,8 +385,11 @@ export function effectiveLook(def: StyleDef, values: StyleParamValues, look: Loo
   const shadowStrength = has('shadow.strength') ? (values['shadow.strength'] as number) : 0.5
 
   let background: LookBackground | 'auto'
+  // A background swatch (illustration) is an explicit background: its colour and dark tone; 'canvas' keeps the rest.
+  const swatch = has('background.swatch') && typeof values['background.swatch'] === 'string' ? illustrationBackground(values['background.swatch']) : undefined
   const explicitParam = Object.hasOwn(look.params ?? {}, 'background.color') || Object.hasOwn(look.params ?? {}, 'background.dark')
-  if (look.background !== 'auto' && !explicitParam) background = { ...look.background }
+  if (swatch) background = { ...swatch }
+  else if (look.background !== 'auto' && !explicitParam) background = { ...look.background }
   else if (has('background.color') && (explicitParam || def.defaults.background !== 'auto')) {
     const color = values['background.color'] as string
     background = { color, dark: has('background.dark') ? (values['background.dark'] as string) : autoDarkTone(color) }

@@ -2,12 +2,12 @@
 // edges), GTAO contact occlusion, bloom, depth of field, vignette and grain. Each pass exists only when its `on`
 // parameter is set and the quality allows it (switching rebuilds through `invalidatePost`); every value is a uniform.
 // GTAO, bloom and DOF are three's addons (MIT).
-import { type Camera, PerspectiveCamera, Vector3 } from 'three'
+import { type Camera, Vector3 } from 'three'
 import { abs, dot, float, floor, Fn, length, max, mix, screenCoordinate, screenUV, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl'
 import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
-import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js'
 import type { StyleParamValues } from '../../params.js'
+import { postDof } from '../shared/dof.js'
 import { grainNoise } from '../shared/noise.js'
 import type { TrackedUniforms } from '../subsurface/shading.js'
 import type { AnyNode, PostInput, StyleFrame, StyleQuality } from '../types.js'
@@ -27,7 +27,6 @@ export class SoftPost {
   private readonly focus = uniform(5)
   private key = ''
   private readonly center = new Vector3(0, 0.5, 0)
-  private readonly size: [number, number] = [0, 0]
 
   constructor(
     private readonly u: TrackedUniforms,
@@ -72,10 +71,7 @@ export class SoftPost {
   }
 
   frame(f: StyleFrame): void {
-    this.size[0] = f.width
-    this.size[1] = f.height
     const cam = f.camera
-    if (this.aoNode && this.camera && cam !== this.camera) this.invalidate()
     const fwd = cam.getWorldDirection(new Vector3())
     const camPos = new Vector3().setFromMatrixPosition(cam.matrixWorld)
     this.focus.value = Math.max(0.05, this.center.clone().sub(camPos).dot(fwd))
@@ -87,17 +83,13 @@ export class SoftPost {
     const u = this.u
     const f = input.frame
     const texel = vec2(1, 1).div(f.resolution)
-    this.camera = (input.scenePass.camera as Camera) ?? new PerspectiveCamera()
+    this.camera = input.camera
     let color: N = input.color
 
-    // DOF first, straight on the scene pass texture: DOF sizes its targets from its input texture's image in
-    // updateBefore, so a converted (render-to-texture) input would still be 1×1 there and collapse the frame.
+    // DOF first, straight on the scene pass texture (a converted render-to-texture input would be mis-sized).
     if (this.on(params, 'post:dof.on') && this.quality !== 'low') {
-      const d: N = dof(input.color, input.scenePass.getViewZNode(), this.focus, u.float('post:dof.range'), u.float('post:dof.amount'))
-      // DOF also reads that size before the scene pass is sized on the first frame of a one-shot render (1×1 → the
-      // whole frame becomes one colour): size it from the frame's drawing buffer instead.
-      const setSize = d.setSize.bind(d)
-      d.setSize = (w: number, h: number) => (this.size[0] > 1 ? setSize(this.size[0], this.size[1]) : setSize(w, h))
+      // Sized from the drawing buffer (see shared/dof.ts): the scene pass is not sized on the first one-shot frame.
+      const d: N = postDof(input, this.focus, u.float('post:dof.range'), u.float('post:dof.amount'))
       this.disposables.push(d)
       // DOF's composite writes alpha 1 everywhere: keep the scene's alpha so transparent renders stay clear around
       // the content.

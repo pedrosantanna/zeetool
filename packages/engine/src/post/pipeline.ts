@@ -183,7 +183,13 @@ export class PostPipeline {
   }
 
   setCamera(camera: Camera): void {
+    const changed = camera !== this.camera
     this.camera = camera
+    // The style post reads the camera at build time (AO, DOF): rebuild it for another camera object.
+    if (changed && this.stylePost && this.active) {
+      this.rebuild()
+      return
+    }
     if (this.scenePass) this.scenePass.camera = camera
     if (this.idPass) this.idPass.camera = camera
   }
@@ -294,6 +300,7 @@ export class PostPipeline {
           return ids().getTextureNode('depth')
         },
         frame: this.styleFrame,
+        camera: this.camera,
       }
       styleColor = this.stylePost(input)
     }

@@ -12,6 +12,14 @@ export function shadowRadius(kind: StyleLightSpec['kind'], softness: number): nu
   return kind === 'soft' ? 2 + s * 14 : 1 + s * 6
 }
 
+/** Tuning of the rig's shadow cameras. */
+export interface StyleLightRigOptions {
+  /** Half extent of a directional shadow camera in content radii (default 1.6). Long low shadows need more. */
+  shadowScale?: number
+  /** Multiplier of the shadow camera's far plane (default 1). */
+  shadowFarScale?: number
+}
+
 interface Entry {
   spec: StyleLightSpec
   light: Light
@@ -31,10 +39,14 @@ export class StyleLightRig {
   private quality: StyleQuality
   private readonly sphere = new Sphere(new Vector3(0, 0.5, 0), 1)
   private cameraAzimuth = 45
+  private shadowScale: number
+  private shadowFarScale: number
 
-  constructor(specs: readonly StyleLightSpec[], values: StyleParamValues, quality: StyleQuality = 'normal') {
+  constructor(specs: readonly StyleLightSpec[], values: StyleParamValues, quality: StyleQuality = 'normal', options: StyleLightRigOptions = {}) {
     this.values = values
     this.quality = quality
+    this.shadowScale = options.shadowScale ?? 1.6
+    this.shadowFarScale = options.shadowFarScale ?? 1
     for (const spec of specs) {
       let light: Light
       let target: Object3D | null = null
@@ -152,14 +164,14 @@ export class StyleLightRig {
       shadow.mapSize.set(SHADOW_MAP_SIZE[this.quality], SHADOW_MAP_SIZE[this.quality])
       const cam = shadow.camera as unknown as { left: number; right: number; top: number; bottom: number; near: number; far: number; updateProjectionMatrix(): void }
       if (light instanceof DirectionalLight) {
-        const r = radius * 1.6
+        const r = radius * this.shadowScale
         cam.left = -r
         cam.right = r
         cam.top = r
         cam.bottom = -r
       }
       cam.near = Math.max(dist - radius * 3, 0.01)
-      cam.far = dist + radius * 3
+      cam.far = (dist + radius * 3) * this.shadowFarScale
       cam.updateProjectionMatrix()
     }
   }

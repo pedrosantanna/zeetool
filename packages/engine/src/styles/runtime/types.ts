@@ -109,6 +109,8 @@ export interface PostInput {
   /** Depth texture node of the id pass (matches `ids`). */
   readonly idsDepth: AnyNode
   frame: StyleFrameUniforms
+  /** The camera the frame is drawn with (the pipeline rebuilds the style post when it changes; build AO/DOF against it). */
+  camera: Camera
 }
 
 /** The look in effect, with the automatic background resolved by the Stage (view, scene or stage colour). */
@@ -162,6 +164,12 @@ export interface StyleRuntime {
   post?(input: PostInput): AnyNode
   /** Extra objects added to the scene (water plane, sky mesh). Objects that must follow a mesh go under it in `attach`. */
   extras?: Object3D[]
+  /**
+   * Image-based lighting while the style is active: `undefined` keeps the scene's environment, `null` turns it off
+   * (the style's own rig is the only light), a texture replaces it. Read after creation, after every `update` and
+   * `attach`; the Stage restores the scene's environment when the style goes away.
+   */
+  environment?(): Texture | null | undefined
   /** Called on every parameter change (no rebuild when uniforms can do it). */
   update(params: StyleParamValues, look: Look, env: StyleEnv): void
   /** Stage time in seconds; an animated style must be a pure function of it. */

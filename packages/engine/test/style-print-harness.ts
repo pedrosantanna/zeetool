@@ -122,6 +122,7 @@ export function makeHarness(id: StyleId, given: Record<string, unknown> = {}): H
       throw new Error('print styles do not read the id pass')
     },
     frame: frameProxy,
+    camera: new PerspectiveCamera(),
   })
   runtime.attach?.({ roots: [root], groundY: 0, bounds: new Box3().setFromObject(root), mode: 'object' })
   runtime.update(track(values), look, envOf(values))

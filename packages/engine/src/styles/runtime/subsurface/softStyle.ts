@@ -5,7 +5,7 @@ import { Box3, Color, HemisphereLight, Vector3 } from 'three'
 import { styleParamId } from '../../params.js'
 import { StyleBackground } from '../shared/background.js'
 import { GroundShadow } from '../shared/groundShadow.js'
-import { applySourceState, sourceAlphaNode, StyleMaterialCache } from '../shared/material.js'
+import { sourceAlphaNode, StyleMaterialCache } from '../shared/material.js'
 import { StyleLightRig } from '../shared/softLight.js'
 import { SoftPost } from '../clay/post.js'
 import { linearRgb, toneMappedOutput, TrackedUniforms, type SoftShadingMaterial } from './shading.js'
@@ -39,7 +39,6 @@ export function createSoftStyle(ctx: StyleContext, opts: SoftStyleOptions): Soft
     if (u.has('post:tone.mapping')) m.outputNode = toneMappedOutput(u.float('post:tone.mapping'), u.float('post:tone.exposure'))
     if (src.transparent || src.alphaTest > 0) m.opacityNode = sourceAlphaNode(src)
     m.userData.zeePreset = ctx.id
-    applySourceState(m, src)
     return m
   })
 
@@ -73,6 +72,8 @@ export function createSoftStyle(ctx: StyleContext, opts: SoftStyleOptions): Soft
     lights: rig.objects,
     ground: ground.object,
     backgroundNode: background.node,
+    // The rig owns the lighting: the scene's IBL environment does not light these materials.
+    environment: () => null,
     post: (input) => post.build(input, params),
     update: (next, _look, env) => {
       params = next

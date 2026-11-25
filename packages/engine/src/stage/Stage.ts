@@ -60,7 +60,8 @@ import { type AnimationInfo, collectExportClips, deformMeshes, disposeOriginals,
 import { loadMesh } from './loadMesh.js'
 import { wrapInZeeRoot } from './zeeRoot.js'
 import { loadRig } from './rigLoader.js'
-import { MaterialBinder, SHELL_NAME } from './materialBinding.js'
+import { MaterialBinder } from './materialBinding.js'
+import { isZeeHelper } from './zeeHelper.js'
 import { StyleBinding, type StyleBindingState } from './styleBinding.js'
 import { type ResolvedLookStyle, resolveLookStyle } from '../styles/catalog.js'
 import { normalizeStyleId, type StyleId } from '../styles/ids.js'
@@ -99,6 +100,8 @@ export interface StageOptions {
   background?: number
   /** Absolute URL that `builtin:` texture refs resolve against, ending with `/`. Default: the app's `/__zee/builtin/` route. */
   builtinBaseUrl?: string
+  /** Use the WebGL2 backend even when WebGPU is available. Default: only when `navigator.gpu` is absent. */
+  forceWebGL?: boolean
 }
 
 const FOV = 45
@@ -153,7 +156,7 @@ function setTransform(obj: Object3D, t: { position: Vec3; rotation: Vec3; scale:
 
 function enableShadows(root: Object3D): void {
   root.traverse((node) => {
-    if (node instanceof Mesh && node.name !== SHELL_NAME) {
+    if (node instanceof Mesh && !isZeeHelper(node)) {
       node.castShadow = true
       node.receiveShadow = true
     }
@@ -402,7 +405,7 @@ export class Stage {
   private readonly gizmoListeners = new Set<(e: GizmoEvent) => void>()
 
   static async create(opts: StageOptions): Promise<Stage> {
-    const { renderer, backend } = await createRenderer(opts.canvas)
+    const { renderer, backend } = await createRenderer(opts.canvas, opts.forceWebGL)
     return new Stage(opts, renderer, backend)
   }
 
@@ -1626,7 +1629,7 @@ export class Stage {
     this.appliedCamera = null
     this.isPlaying = false
     this.timeValue = 0
-    this.scene.environment = null
+    this.styles.setSceneEnvironment(null)
     this.scene.environmentIntensity = 1
     this.scene.background = this.defaultBackground
     this.scene.backgroundBlurriness = 0
@@ -1646,7 +1649,7 @@ export class Stage {
     }
     const env = file.environment
     const texture = this.env?.handle?.texture ?? null
-    this.scene.environment = texture
+    this.styles.setSceneEnvironment(texture)
     if (env.background === 'transparent') this.scene.background = null
     else if (env.background === 'environment' && texture) this.scene.background = texture
     else this.scene.background = this.sceneBackground.set(env.color)

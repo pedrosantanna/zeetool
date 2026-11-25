@@ -11,7 +11,7 @@ import { StyleLightRig } from './shared/softLight.js'
 import { StyleUniforms } from './shared/uniforms.js'
 import { buildFeltShell, buildFeltSurface, FeltObjectScales, type FeltUniforms } from './felt/material.js'
 import { buildFeltPost, feltPostFlags, type FeltPostFlags, FeltPostState } from './felt/post.js'
-import { FELT_SHELL_NAME, FeltShells } from './felt/shells.js'
+import { FeltShells } from './felt/shells.js'
 import { registerStyle } from './registry.js'
 import type { StyleEnv, StyleFactory, StyleQuality, StyleSource } from './types.js'
 
@@ -80,7 +80,6 @@ export const createFeltStyle: StyleFactory = (ctx) => {
 
   return {
     materialFor: (src) => {
-      if (src.mesh.name === FELT_SHELL_NAME) return null
       const list = sources.get(src.mesh) ?? []
       list[src.slot] = src
       sources.set(src.mesh, list)

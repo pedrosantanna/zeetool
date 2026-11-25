@@ -182,11 +182,7 @@ export const createHologramStyle: StyleFactory = (ctx) => {
 
   return {
     materialFor: (src) => {
-      // The cache copies the source's side/transparency onto the material; the hologram needs its own.
-      const m = materials.get(src)
-      m.side = DoubleSide
-      additive(m)
-      return m
+      return materials.get(src)
     },
     lights: [],
     ground: grid,

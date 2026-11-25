@@ -2,10 +2,11 @@
 // when deformers swap it), skeleton (SkinnedMesh bound like the source) and morph influences, drawn `count` times
 // (instance i = shell i). Fibre length scales with the object (its content root) and is capped by the part size.
 import { Box3, type Material, Mesh, type Object3D, SkinnedMesh, Sphere, Vector3 } from 'three'
+import { isZeeHelper, STYLE_EXTRA_NAME } from '../../../stage/zeeHelper.js'
 import type { StyleContent, StyleSource } from '../types.js'
 import type { FeltObjectScales } from './material.js'
 
-export const FELT_SHELL_NAME = '__zee_style_extra'
+export const FELT_SHELL_NAME = STYLE_EXTRA_NAME
 
 export interface FeltShellSettings {
   /** Fibre length as a fraction of the object radius. */
@@ -38,14 +39,11 @@ function partSizeLocal(mesh: Mesh): number {
   return dims[1]!
 }
 
-const isShell = (o: Object3D) => o.name === FELT_SHELL_NAME
-const helper = (o: Object3D) => o.name === '__zee_shell' || o.userData.zeeHelper === true
-
 /** The meshes a felt shell can grow on under `root`. */
 function contentMeshes(root: Object3D): Mesh[] {
   const out: Mesh[] = []
   root.traverse((n) => {
-    if (n instanceof Mesh && !isShell(n) && !helper(n)) out.push(n)
+    if (n instanceof Mesh && !isZeeHelper(n)) out.push(n)
   })
   return out
 }
@@ -121,7 +119,7 @@ export class FeltShells {
     }
   }
 
-  /** Per frame: geometry (deformers), materials, visibility, per-object scales and outline ids. */
+  /** Per frame: geometry (deformers), materials, visibility and per-object scales (the outline id follows the mesh). */
   frame(): void {
     const { length, partCap, count } = this.settings
     for (const e of this.entries) {
@@ -156,8 +154,6 @@ export class FeltShells {
         if (shell.material !== m) shell.material = m
       }
       shell.count = count
-      const id = src.userData.zeeOutlineId
-      if (typeof id === 'number') shell.userData.zeeOutlineId = id
     }
   }
 

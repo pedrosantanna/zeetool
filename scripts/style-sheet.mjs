@@ -3,7 +3,9 @@
 // procedural character in a walk pose, bottom left the delivery box illustration prop, bottom right a GLB with a
 // generated checker texture (checks that the style keeps texture maps).
 //
-// Usage: pnpm styles:sheet [--style <id>[,<id>…]] [--out <dir>]   (default: every style into docs/media/styles)
+// Usage: pnpm styles:sheet [--style <id>[,<id>…]] [--out <dir>] [--time <s>] [--suffix <text>]
+// (default: every style into docs/media/styles). `--time` renders every cell at that stage time (animated styles: ocean,
+// hologram) and names the file <id>-t<time>.png unless `--suffix` says otherwise (`--suffix ''` keeps <id>.png).
 // It works in a temporary workspace (never in examples/zee) and needs the built engine, cli and app node bundle
 // (`pnpm styles:sheet` builds them first). ZEE_CHROMIUM_PATH points at a local Chromium (see packages/cli).
 import fs from 'node:fs/promises'
@@ -36,11 +38,13 @@ const { values } = parseArgs({
   options: {
     style: { type: 'string', multiple: true },
     out: { type: 'string' },
+    time: { type: 'string' },
+    suffix: { type: 'string' },
     help: { type: 'boolean' },
   },
 })
 if (values.help) {
-  console.log('Usage: pnpm styles:sheet [--style <id>[,<id>…]] [--out <dir>]')
+  console.log('Usage: pnpm styles:sheet [--style <id>[,<id>…]] [--out <dir>] [--time <s>] [--suffix <text>]')
   process.exit(0)
 }
 
@@ -56,6 +60,12 @@ for (const id of requested) {
   }
 }
 const styles = requested.length > 0 ? requested : [...engine.STYLE_IDS]
+const time = values.time === undefined ? null : Number(values.time)
+if (time !== null && !Number.isFinite(time)) {
+  console.error(`--time expects seconds, got "${values.time}"`)
+  process.exit(2)
+}
+const suffix = values.suffix ?? (time === null ? '' : `-t${time}`)
 const outDir = path.resolve(process.cwd(), values.out ?? fromRoot('docs/media/styles'))
 
 // ------------------------------------------------------------------------------------------------
@@ -176,6 +186,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function renderOne(page, base, target) {
   const query = new URLSearchParams({ render: target, preset: PRESET })
+  if (time !== null) query.set('time', String(time))
   await page.goto(`${base}/?${query}`)
   const deadline = Date.now() + 120_000
   for (;;) {
@@ -235,7 +246,7 @@ async function main() {
         for (const line of w) warnings.add(line)
         blit(png, sheet, (i % 2) * CELL, Math.floor(i / 2) * CELL)
       }
-      const file = path.join(outDir, `${id}.png`)
+      const file = path.join(outDir, `${id}${suffix}.png`)
       await fs.writeFile(file, PNG.sync.write(sheet))
       console.log(`${id}: ${path.relative(process.cwd(), file)}${warnings.size ? ` (${[...warnings].join('; ')})` : ''}`)
     }
