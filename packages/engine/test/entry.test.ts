@@ -273,13 +273,17 @@ describe('object file motion', () => {
     expect(() => parseObjectFile({ ...base, motion: { spin: true } }, 'thing.object.json')).toThrow()
   })
 
-  it('is on for every example illustration, which opens in the illustration look and round-trips byte for byte', () => {
+  it('is on for every example illustration, which opens with a look and round-trips byte for byte', () => {
+    const styles = new Set<string>()
     for (const f of fs.readdirSync(ILLUSTRATIONS).filter((x) => x.endsWith('.object.json'))) {
       const raw = fs.readFileSync(path.join(ILLUSTRATIONS, f), 'utf8')
       const file = parseObjectFile(JSON.parse(raw), f)
-      expect(file.motion).toEqual({ entry: true, idle: true })
-      expect(file.look).toMatchObject({ style: 'illustration', background: { color: '#F4F1ED', dark: '#1a1714' }, shadow: 'flat' })
+      expect(file.motion, f).toEqual({ entry: true, idle: true })
+      expect(file.look, f).toBeDefined()
+      styles.add(file.look!.style)
       expect(serializeObjectFile(file)).toBe(raw)
     }
+    // The library is the illustration set; a few props showcase other styles.
+    expect(styles.has('illustration')).toBe(true)
   })
 })

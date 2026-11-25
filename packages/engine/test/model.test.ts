@@ -227,7 +227,8 @@ describe('example illustrations', () => {
     it(`${file} builds in Node with meshes, finite bounds and a deterministic idle`, async () => {
       const parsed = parseObjectFile(JSON.parse(fs.readFileSync(path.join(ILLUSTRATIONS, file), 'utf8')), file)
       expect(parsed.id).toBe(file.replace('.object.json', ''))
-      expect(parsed.materials).toEqual([])
+      // Props keep the kit's per-part colours; a material override is allowed (the mannequin example has one).
+      expect(Array.isArray(parsed.materials)).toBe(true)
       if (parsed.mesh.kind !== 'model') throw new Error('expected a model mesh')
       const source = fs.readFileSync(path.resolve(ILLUSTRATIONS, parsed.mesh.module), 'utf8')
       expect(hasModuleImports(source)).toBe(false)
