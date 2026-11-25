@@ -16,7 +16,7 @@ export const posterFit = fit({
     ],
   },
   palette: {
-    maxColors: 16,
+    maxColors: 17,
     names: ['poster-5x3'],
     notes: [
       '5 hues x 3 tones plus black; one hue per object, cream for neutrals; adjacent faces differ in tone, adjacent objects differ in hue.',

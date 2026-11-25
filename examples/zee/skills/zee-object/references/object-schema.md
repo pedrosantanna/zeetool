@@ -145,7 +145,7 @@ View look: style, background, key light, outlines and cast shadow. Absent keeps 
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `style` | "source" \| "illustration" \| "lineart" \| "grain" \| "toon" \| "pixel" \| "retro" \| "dither" \| "subsurface" \| "vinyl" \| "clay" \| "felt" \| "lowpoly" \| "riso" \| "ink" \| "hatch" \| "wire" \| "hologram" \| "ocean" | no | `"source"` | Style: material, light rig, ground, background and post together ("source" keeps the materials). See the style catalog; the legacy "plush" reads as "felt". |
+| `style` | "source" \| "illustration" \| "lineart" \| "grain" \| "toon" \| "pixel" \| "retro" \| "dither" \| "subsurface" \| "vinyl" \| "clay" \| "felt" \| "lowpoly" \| "poster" \| "riso" \| "ink" \| "hatch" \| "wire" \| "hologram" \| "ocean" | no | `"source"` | Style: material, light rig, ground, background and post together ("source" keeps the materials). See the style catalog; the legacy "plush" reads as "felt". |
 | `background` | "auto" \| object | no | `"auto"` | "auto" uses the stage background and derives its dark tone; or an explicit { color, dark }. |
 | `light` | object | no | `{"azimuth":-30,"elevation":62,"followCamera":false}` | One key light by azimuth and elevation. |
 | `outline` | object | no | `{"enabled":true,"width":1.25,"crease":35,"color":"#1a1714"}` | Outlines from object id, normal creases and depth jumps. |

@@ -20,6 +20,7 @@ The recipes in `../SKILL.md` say how to use them; `zee-tool style <target> --sty
 | `clay` | smooth | smooth | 0.9 | 0.045 | 0.02 | 7 | perspective | 15 | 0.15 |
 | `felt` | smooth | smooth | 0.85 | 0.04 | 0.03 | 6 | perspective | 5 | 0.1 |
 | `lowpoly` | lowpoly | facet | 0.05 | 0 | 0.04 | 12 | perspective | 20 | 0.2 |
+| `poster` | lowpoly | facet | 0.1 | 0.008 | 0.02 | 17 | perspective | 30 | 0.04 |
 | `riso` | medium | smooth | 0.5 | 0.02 | 0.04 | 4 | orthographic | 25 | 0.12 |
 | `ink` | medium | smooth | 0.2 | 0.01 | 0.015 | 2 | orthographic | 35.264 | 0.1 |
 | `hatch` | medium | smooth | 0.35 | 0.015 | 0.025 | 6 | perspective | 10 | 0.1 |
@@ -93,7 +94,7 @@ Two tones, ink outlines and a flat cast shadow that take their colour from the b
 
 ## lineart: Line art
 
-Flat white fills with a single-colour ink outline and a pale flat shadow.
+Flat white fills with a single-colour ink outline, a heavier silhouette and a pale flat shadow.
 
 ### Geometry
 
@@ -129,7 +130,7 @@ Flat white fills with a single-colour ink outline and a pale flat shadow.
 
 ## grain: Grain
 
-Saturated poster gradients broken up by film grain in the shade.
+Saturated poster gradients broken up by film grain in the shade, with a long hard shadow.
 
 ### Geometry
 
@@ -490,9 +491,45 @@ Faceted flat colour: two tones per surface split by a hard terminator and hard s
 - Coplanar faces (z-fighting reads as noise).
 - Tiny shadow-casting details (speckle).
 
+## poster: Poster
+
+Hard-edge painting: three flat tones per hue on canvas, no gradients, no outlines.
+
+### Geometry
+
+- Segments `lowpoly`, normals `facet`, roundness 0.1, bevel radius 0.008, smallest feature 0.02.
+- Separate parts: yes.
+- Hard-surface, low-poly, chunky objects: straight planes, rounded parts as 12-20 sided prisms.
+- A single chamfer (1 segment) so edges create a thin lighter tone strip.
+- Each part a separate colour so palette assignment is clear; no screws or labels unless bold.
+
+### Palette
+
+- At most 17 colours. Built-in palettes: `poster-5x3`.
+- 5 hues x 3 tones plus black; one hue per object, cream for neutrals; adjacent faces differ in tone, adjacent objects differ in hue.
+
+### Scene
+
+- Perspective 35 mm, elevation 30 deg, azimuth 35 deg, margin 0.04.
+- Ground: none, or a black plane. Background: black or cream.
+- Three-quarter high angle or axonometric, a tight crop filling the frame with overlapping objects.
+
+### Adapt ops (`--adapt`)
+
+```json
+[{"op":"facet"},{"op":"snapColors","palette":"poster-5x3"}]
+```
+
+### Avoid
+
+- Gradients and ambient occlusion.
+- Outlines and specular.
+- Smooth normals and soft shadows.
+- Too many hues per object.
+
 ## riso: Riso
 
-Two to four spot inks with halftone and stipple shade.
+Two to four spot inks with halftone and stipple shade, overprint and misregistration on paper.
 
 ### Geometry
 
@@ -528,7 +565,7 @@ Two to four spot inks with halftone and stipple shade.
 
 ## ink: Ink
 
-Paper and one ink: solid shade and cast shadow.
+Paper and one ink: thin outlines, solid ink shade and cast shadows, misregistered print on grainy paper.
 
 ### Geometry
 
@@ -564,7 +601,7 @@ Paper and one ink: solid shade and cast shadow.
 
 ## hatch: Hatch
 
-Flat fills with engraved hatch lines in the shade.
+Flat fills and bold outlines with engraved hatch and cross-hatch in the shade, on cream paper.
 
 ### Geometry
 
@@ -673,7 +710,7 @@ Glowing fresnel edges, scanlines, flicker and glitch slices, with bloom on a dar
 
 ## ocean: Ocean
 
-Objects on an animated sea under an open sky.
+Objects afloat on an animated sea with sun glint and reflections under an open sky.
 
 ### Geometry
 

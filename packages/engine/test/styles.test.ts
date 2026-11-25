@@ -8,7 +8,7 @@ import { parseObjectFile, serializeObjectFile } from '../src/schema/object.js'
 import { createLookUniforms } from '../src/shaders/lookUniforms.js'
 import { compactLook, getStyleDef, resolveLookStyle, STYLE_CATALOG, STYLE_DEFS } from '../src/styles/catalog.js'
 import { normalizeStyleId, STYLE_IDS } from '../src/styles/ids.js'
-import { checkParamValue, effectiveLook, lightParams, resolveStyleParams, styleParamId } from '../src/styles/params.js'
+import { checkParamValue, effectiveLook, lightParams, resolveStyleParams, STUB_DEFAULTS, styleParamId, type StyleDef } from '../src/styles/params.js'
 import { getStyleFactory, registeredStyles, registerStyle, unregisterStyle } from '../src/styles/runtime/registry.js'
 import '../src/styles/runtime/index.js'
 import { styleSource } from '../src/styles/runtime/shared/material.js'
@@ -18,7 +18,7 @@ import type { StyleEnv, StyleFactory } from '../src/styles/runtime/types.js'
 import { MaterialBinder } from '../src/stage/materialBinding.js'
 import { StyleBinding } from '../src/stage/styleBinding.js'
 
-const PLAN_IDS = ['source', 'illustration', 'lineart', 'grain', 'toon', 'pixel', 'retro', 'dither', 'subsurface', 'vinyl', 'clay', 'felt', 'lowpoly', 'riso', 'ink', 'hatch', 'wire', 'hologram', 'ocean']
+const PLAN_IDS = ['source', 'illustration', 'lineart', 'grain', 'toon', 'pixel', 'retro', 'dither', 'subsurface', 'vinyl', 'clay', 'felt', 'lowpoly', 'poster', 'riso', 'ink', 'hatch', 'wire', 'hologram', 'ocean']
 
 describe('style catalog', () => {
   it('has an entry for every style of the plan, with unique valid parameters', () => {
@@ -102,9 +102,9 @@ describe('look schema: styles and params', () => {
   })
 
   it('stubs take the legacy look fields as they are', () => {
-    const toon = STYLE_CATALOG.toon
-    expect(toon.params).toEqual([])
-    const eff = effectiveLook(toon, {}, resolveLook({ style: 'toon', shadow: 'none', outline: { enabled: false } }))
+    // A style without parameters (what a catalog stub looks like).
+    const stub: StyleDef = { id: 'toon', label: 'Stub', description: 'Stub.', params: [], defaults: STUB_DEFAULTS }
+    const eff = effectiveLook(stub, {}, resolveLook({ style: 'toon', shadow: 'none', outline: { enabled: false } }))
     expect(eff.shadow).toBe('none')
     expect(eff.outline.enabled).toBe(false)
   })
@@ -239,9 +239,12 @@ describe('style binding', () => {
 
   it('falls back to source with a warning for a style without a runtime', () => {
     const { binding } = host()
+    const oceanFactory = getStyleFactory('ocean')
+    unregisterStyle('ocean')
     expect(getStyleFactory('ocean')).toBeUndefined()
     const look = resolveLook({ style: 'ocean' })
     const warnings = binding.apply(look, envOf(look))
+    if (oceanFactory) registerStyle('ocean', oceanFactory)
     expect(warnings.some((w) => w.includes('"ocean"') && w.includes('source'))).toBe(true)
     expect(binding.state.requested).toBe('ocean')
     expect(binding.state.active).toBe('source')
