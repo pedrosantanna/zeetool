@@ -90,7 +90,10 @@ export function facetNormal(n: readonly number[], bands: number): [number, numbe
 export function facetNormalNode(n: N, bands: N): { normal: N; index: N } {
   const step = PI.div(max(bands, 2))
   const li = floor(asin(clamp(n.y, -1, 1)).div(step).add(0.5))
-  const lo = floor(atan(n.x, n.z).div(step).add(0.5))
+  // atan2(0, 0) is undefined in WGSL (it comes out NaN on Metal and made every axis-aligned up/down face black on
+  // WebGPU); on the poles the longitude is arbitrary, so use 0 there, as Math.atan2 does.
+  const onPole = n.x.abs().add(n.z.abs()).lessThan(1e-6)
+  const lo = floor(select(onPole, float(0), atan(n.x, select(onPole, float(1), n.z))).div(step).add(0.5))
   const lat = clamp(li.mul(step), PI.mul(-0.5), PI.mul(0.5))
   const lon = lo.mul(step)
   return { normal: vec3(cos(lat).mul(sin(lon)), sin(lat), cos(lat).mul(cos(lon))), index: vec2(li, lo) }

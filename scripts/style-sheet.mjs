@@ -4,7 +4,10 @@
 // generated checker texture (checks that the style keeps texture maps).
 //
 // Usage: pnpm styles:sheet [--style <id>[,<id>…]] [--out <dir>] [--time <s>] [--suffix <text>]
-// (default: every style into docs/media/styles). `--time` renders every cell at that stage time (animated styles: ocean,
+// (default: every style into docs/media/styles). `--browser <path>` launches that binary instead (e.g. Google Chrome) and
+// `--flag=<arg>` (repeatable, with the `=`) adds Chromium flags, so the same sheets can be rendered on the real WebGPU backend:
+// `--browser "$HOME/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" --flag=--enable-unsafe-webgpu`.
+// Console errors and warnings per style are written to <out>/console.json. `--time` renders every cell at that stage time (animated styles: ocean,
 // hologram) and names the file <id>-t<time>.png unless `--suffix` says otherwise (`--suffix ''` keeps <id>.png).
 // It works in a temporary workspace (never in examples/zee) and needs the built engine, cli and app node bundle
 // (`pnpm styles:sheet` builds them first). ZEE_CHROMIUM_PATH points at a local Chromium (see packages/cli).
@@ -40,6 +43,8 @@ const { values } = parseArgs({
     out: { type: 'string' },
     time: { type: 'string' },
     suffix: { type: 'string' },
+    browser: { type: 'string' },
+    flag: { type: 'string', multiple: true },
     help: { type: 'boolean' },
   },
 })
@@ -51,6 +56,7 @@ if (values.help) {
 const engine = await importBuilt('packages/engine/dist/index.js')
 const cli = await importBuilt('packages/cli/dist/index.js')
 const { launchChromium } = await importBuilt('packages/cli/dist/headless/browser.js')
+const { chromium } = createRequire(fromRoot('packages/cli/package.json'))('playwright-core')
 
 const requested = (values.style ?? []).flatMap((s) => s.split(',')).map((s) => s.trim()).filter(Boolean)
 for (const id of requested) {
@@ -184,7 +190,19 @@ async function prepareWorkspace() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/** Retries when Vite reloads the page under the navigation (someone editing `packages/app/src` while the sheet renders). */
 async function renderOne(page, base, target) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await renderOnce(page, base, target)
+    } catch (err) {
+      if (attempt >= 5 || !/ERR_ABORTED|interrupted by another navigation|Execution context was destroyed|frame was detached/i.test(String(err))) throw err
+      await sleep(1000)
+    }
+  }
+}
+
+async function renderOnce(page, base, target) {
   const query = new URLSearchParams({ render: target, preset: PRESET })
   if (time !== null) query.set('time', String(time))
   await page.goto(`${base}/?${query}`)
@@ -233,14 +251,22 @@ async function main() {
   const { tmp, targets } = await prepareWorkspace()
   const port = await (await importBuilt('packages/cli/dist/headless/browser.js')).findFreePort()
   const dev = await cli.runDev({ cwd: tmp, port })
-  const browser = await launchChromium({})
+  const browser = values.browser
+    ? await chromium.launch({ executablePath: values.browser, headless: true, args: values.flag ?? [] })
+    : await launchChromium({})
+  const consoleLog = {}
   try {
     const page = await browser.newPage()
+    let current = ''
+    const note = (text) => (consoleLog[current] ??= []).push(text)
+    page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && note(`${m.type()}: ${m.text()}`))
+    page.on('pageerror', (e) => note(`pageerror: ${e.message}`))
     const base = dev.url.replace(/\/$/, '')
     await fs.mkdir(outDir, { recursive: true })
     for (const id of styles) {
       const sheet = new PNG({ width: SHEET, height: SHEET })
       const warnings = new Set()
+      current = id
       for (const [i, target] of targets[id].entries()) {
         const { png, warnings: w } = await renderOne(page, base, target)
         for (const line of w) warnings.add(line)
@@ -250,6 +276,7 @@ async function main() {
       await fs.writeFile(file, PNG.sync.write(sheet))
       console.log(`${id}: ${path.relative(process.cwd(), file)}${warnings.size ? ` (${[...warnings].join('; ')})` : ''}`)
     }
+    await fs.writeFile(path.join(outDir, 'console.json'), JSON.stringify(consoleLog, null, 2) + '\n')
   } finally {
     await browser.close().catch(() => {})
     await dev.close().catch(() => {})
