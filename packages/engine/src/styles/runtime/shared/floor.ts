@@ -1,4 +1,4 @@
-import { CircleGeometry, Color, Mesh, Sphere, Vector2 } from 'three'
+import { CircleGeometry, Color, Group, Mesh, Sphere, Vector2 } from 'three'
 import { float, length, mix, positionWorld, smoothstep, step, uniform, vec3 } from 'three/tsl'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
 import type { StyleParamValues } from '../../params.js'
@@ -20,7 +20,9 @@ const HOLD = 2.5
  * with the parameter values (`background.floor`, `background.floorColor`, `background.floorFade`).
  */
 export class StyleFloor {
-  readonly object: Mesh
+  /** A group, so its render order sorts against the flat shadow's group (three sorts group order before object order). */
+  readonly object = new Group()
+  private readonly mesh: Mesh
   private readonly material = new MeshBasicNodeMaterial({ depthWrite: false })
   private readonly color: AnyNode = uniform(new Color('#ffffff'))
   private readonly fade = uniform(0)
@@ -32,14 +34,17 @@ export class StyleFloor {
     const span: AnyNode = mix(float(40), float(3), this.fade)
     const melt: AnyNode = smoothstep(float(HOLD), float(HOLD).add(span), d).mul(step(0.001, this.fade))
     this.material.colorNode = backgroundNode ? vec3(mix(this.color, backgroundNode, melt)) : vec3(this.color)
-    this.object = new Mesh(new CircleGeometry(1, 96), this.material)
-    this.object.name = '__zee_style_floor'
+    this.mesh = new Mesh(new CircleGeometry(1, 96), this.material)
+    this.mesh.name = '__zee_style_floor'
+    this.mesh.userData.zeeHelper = true
+    this.mesh.userData.noShadow = true
+    this.mesh.rotation.x = -Math.PI / 2
+    this.mesh.frustumCulled = false
+    this.mesh.raycast = () => {}
+    this.object.name = '__zee_style_floor_group'
     this.object.userData.zeeHelper = true
-    this.object.userData.noShadow = true
-    this.object.rotation.x = -Math.PI / 2
     this.object.renderOrder = -2
-    this.object.frustumCulled = false
-    this.object.raycast = () => {}
+    this.object.add(this.mesh)
     this.object.visible = false
   }
 
@@ -67,13 +72,13 @@ export class StyleFloor {
     const r = Math.max(sphere.radius, 0.5)
     this.radius.value = r
     ;(this.center.value as Vector2).set(sphere.center.x, sphere.center.z)
-    this.object.scale.set(r * EXTENT, r * EXTENT, 1)
-    this.object.position.set(sphere.center.x, content.groundY - 0.001, sphere.center.z)
+    this.mesh.scale.set(r * EXTENT, r * EXTENT, 1)
+    this.mesh.position.set(sphere.center.x, content.groundY - 0.001, sphere.center.z)
   }
 
   dispose(): void {
     this.object.removeFromParent()
-    this.object.geometry.dispose()
+    this.mesh.geometry.dispose()
     this.material.dispose()
   }
 }
