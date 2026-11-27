@@ -15,6 +15,10 @@
 //   --time         renders every cell at that stage time (animated styles: ocean, hologram) and names the file
 //                  <id>-t<time>.png unless --suffix says otherwise (`--suffix ''` keeps <id>.png). Without it the
 //                  character cell renders at 0.35 s and every other cell at 0.
+//   --browser      launch this browser binary instead of the headless shell, with --flag=<arg> (repeatable, with the `=`)
+//                  as Chromium flags: the real WebGPU backend is
+//                  --browser "$HOME/Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" --flag=--enable-unsafe-webgpu
+//                  Console errors and warnings of a style are written to <id><suffix>.console.json when there are any.
 //   --preset       a preset of the style (StyleDef.presets, read from the built engine); its params go under --params
 //                  and the file is named <id>-<preset>.png unless --suffix says otherwise.
 //   --params       look params merged into the look of every cell, e.g. '{"material.x": 1, "light:key.azimuth": 20}'.
@@ -53,7 +57,7 @@ async function importBuilt(rel) {
 }
 
 const USAGE = `Usage: node scripts/style-sheet.mjs [--style <id>[,<id>…]] [--out <dir>] [--time <s>] [--suffix <text>]
-         [--preset <presetId>] [--params '<json>'] [--background '#rrggbb'] [--dark '#rrggbb'] [--cells ${CELL_IDS.join(',')}]
+         [--browser <path>] [--flag=<arg>…] [--preset <presetId>] [--params '<json>'] [--background '#rrggbb'] [--dark '#rrggbb'] [--cells ${CELL_IDS.join(',')}]
          [--cell-out] [--camera '<json>']`
 
 function fail(message) {
@@ -69,6 +73,8 @@ const { values } = parseArgs({
     suffix: { type: 'string' },
     params: { type: 'string' },
     preset: { type: 'string' },
+    browser: { type: 'string' },
+    flag: { type: 'string', multiple: true },
     background: { type: 'string' },
     dark: { type: 'string' },
     cells: { type: 'string' },
@@ -85,6 +91,7 @@ if (values.help) {
 const engine = await importBuilt('packages/engine/dist/index.js')
 const cli = await importBuilt('packages/cli/dist/index.js')
 const { launchChromium } = await importBuilt('packages/cli/dist/headless/browser.js')
+const { chromium } = createRequire(fromRoot('packages/cli/package.json'))('playwright-core')
 
 const requested = (values.style ?? []).flatMap((s) => s.split(',')).map((s) => s.trim()).filter(Boolean)
 for (const id of requested) {
@@ -364,7 +371,19 @@ async function prepareWorkspace() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/** Retries when Vite reloads the page under the navigation (someone editing sources while the sheet renders). */
 async function renderOne(page, base, target, at) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await renderOnce(page, base, target, at)
+    } catch (err) {
+      if (attempt >= 5 || !/ERR_ABORTED|interrupted by another navigation|Execution context was destroyed|frame was detached/i.test(String(err))) throw err
+      await sleep(1000)
+    }
+  }
+}
+
+async function renderOnce(page, base, target, at) {
   const query = new URLSearchParams({ render: target, preset: PRESET })
   if (at !== null) query.set('time', String(at))
   await page.goto(`${base}/?${query}`)
@@ -416,14 +435,20 @@ async function main() {
   const { tmp, targets } = await prepareWorkspace()
   const port = await (await importBuilt('packages/cli/dist/headless/browser.js')).findFreePort()
   const dev = await cli.runDev({ cwd: tmp, port })
-  const browser = await launchChromium({})
+  const browser = values.browser
+    ? await chromium.launch({ executablePath: values.browser, headless: true, args: values.flag ?? [] })
+    : await launchChromium({})
   try {
     const page = await browser.newPage()
+    let notes = []
+    page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && notes.push(`${m.type()}: ${m.text()}`))
+    page.on('pageerror', (e) => notes.push(`pageerror: ${e.message}`))
     const base = dev.url.replace(/\/$/, '')
     await fs.mkdir(outDir, { recursive: true })
     for (const id of styles) {
       const sheet = new PNG({ width: SHEET_W, height: SHEET_H })
       const warnings = new Set()
+      notes = []
       for (const [i, cell] of cells.entries()) {
         const { png, warnings: w } = await renderOne(page, base, targets[id][cell], cellTime(cell))
         for (const line of w) warnings.add(line)
@@ -432,7 +457,12 @@ async function main() {
       }
       const file = path.join(outDir, `${id}${suffix}.png`)
       await fs.writeFile(file, PNG.sync.write(sheet))
-      console.log(`${id}: ${path.relative(process.cwd(), file)}${warnings.size ? ` (${[...warnings].join('; ')})` : ''}`)
+      // Console errors and warnings of this style's pages (the WebGL2 fallback notice aside), next to the sheet.
+      const lines = [...new Set(notes)].filter((l) => !/WebGPU is not available/.test(l))
+      const consoleFile = path.join(outDir, `${id}${suffix}.console.json`)
+      if (lines.length > 0) await fs.writeFile(consoleFile, JSON.stringify(lines, null, 2) + '\n')
+      else await fs.rm(consoleFile, { force: true })
+      console.log(`${id}: ${path.relative(process.cwd(), file)}${warnings.size ? ` (${[...warnings].join('; ')})` : ''}${lines.length ? ` [${lines.length} console lines: ${path.basename(consoleFile)}]` : ''}`)
     }
   } finally {
     await browser.close().catch(() => {})
