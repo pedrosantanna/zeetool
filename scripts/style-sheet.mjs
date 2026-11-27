@@ -220,8 +220,10 @@ function streetCorners() {
 }
 
 /** Camera of the scene cell from the style's fit: the whole street fits with `margin` to spare, centred in the frame. */
-function sceneCamera(id, margin = 0.08) {
+function sceneCamera(id) {
   const fit = engine.getStyleFit(id).scene
+  // The look's own margin, kept within what still reads on a sheet cell.
+  const margin = Math.min(0.12, Math.max(0.02, fit.margin ?? 0.08))
   const ortho = fit.projection === 'orthographic'
   const fov = ortho ? 30 : fit.focalLength ? focalToFov(fit.focalLength) : 30
   const t = Math.tan((fov * Math.PI) / 360)
