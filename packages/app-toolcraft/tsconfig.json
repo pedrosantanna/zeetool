@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "resolveJsonModule": true,
+    "allowSyntheticDefaultImports": true,
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "#/*": ["./src/*"],
+      "@zee-app/*": ["../app/src/*"],
+      "@zee-tool/engine/stage": ["../engine/src/stage/index.ts"],
+      "@zee-tool/engine/mesh": ["../engine/src/mesh/index.ts"],
+      "@zee-tool/engine/rig": ["../engine/src/rig/index.ts"],
+      "@zee-tool/engine": ["../engine/src/index.ts"]
+    }
+  },
+  "include": ["src", "test", "e2e", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "../engine/src/render/gifenc.d.ts"]
+}

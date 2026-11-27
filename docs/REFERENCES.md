@@ -12,7 +12,7 @@ Conventions:
 
 | Project | URL | License | Use | Verified | Notes |
 |---|---|---|---|---|---|
-| Toolcraft (Pixel Point) | https://github.com/pixel-point/toolcraft · https://toolcraft.sh | MIT | reference (stack and visual language; own shell, see docs/superpowers/spikes/2026-11-24-toolcraft-fit.md) | yes | React, TanStack Router, Tailwind, Base UI. Dev server on port 3002. Ships its own agent skills under `docs/toolcraft`. |
+| Toolcraft (Pixel Point) | https://github.com/pixel-point/toolcraft · https://toolcraft.sh | MIT | forked runtime (`@pixel-point/toolcraft` starter 0.0.26, vendored and pruned in `packages/app-toolcraft`; every edit is recorded in `packages/app-toolcraft/FORK.md`) | yes | Replaces the own shell of the first version. Spikes: `docs/superpowers/spikes/2026-11-24-toolcraft-fit.md`, `docs/superpowers/spikes/2026-11-27-toolcraft-fork.md`. |
 | Blender MCP (ahujasid) | https://github.com/ahujasid/blender-mcp | MIT | reference | no (repo may have been renamed to `mcp-for-blender`) | Most adopted 3D MCP. Model for how to expose a 3D app to agents. |
 | three-live (Google) | https://github.com/google/three-live | Apache-2.0 | candidate | yes | Compiles Three.js scripts to GLB/USDZ in a sandbox, headless contact sheets, MCP server. Beta. Limits: 64 joints, TSL node count. |
 | threejs-devtools-mcp | https://github.com/dmitriygolub/threejs-devtools-mcp | MIT | reference / candidate | yes | Live inspection and editing of a running Three.js scene over WebSocket. Model for an optional Zee Tool MCP. |
@@ -109,7 +109,7 @@ Conventions:
 | Apple Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines | Fallback for every UI pattern Toolcraft does not cover. |
 | Autodesk Maya (conceptual model) | https://www.autodesk.com/products/maya | Stage, scene vs object files, rigs, deformers. Zee Tool is a simplified reading of this model, nothing is copied. |
 | Figma (interaction patterns) | https://www.figma.com | Right-hand properties drawer, tabs, left-hand layers/inventory. |
-| Snuffle illustrations (the maintainer's own work) | not public | Ported with the maintainer's go-ahead (2026-11-24), shipped under the project's MIT license: the modelling kit (`packages/engine/src/model/kit.ts`), the illustration palette (`model/palette.ts`) and the 32 code-modeled objects in `examples/zee/objects/illustrations/`. |
+| Snuffle illustrations (the maintainer's own work) | not public | Ported with the maintainer's go-ahead (2026-11-24), shipped under the project's MIT license: the modelling kit (`packages/engine/src/model/kit.ts`), the illustration palette (`model/palette.ts`) and the code-modeled test fixture `packages/engine/test/fixtures/models/box.model.js` (the rest of the library was removed from the repository). |
 
 ## Tooling
 
@@ -131,3 +131,18 @@ Conventions:
 | OKLab | https://bottosson.github.io/posts/oklab/ | public domain | reference | yes | Colour-space constants used for ink and palette matching in the print styles. |
 | Real-time hatching (Praun et al., 2001) | https://hhoppe.com/hatching.pdf | paper | reference | yes | Tonal-art-map idea behind the `hatch` style; concept only, no code. |
 | threejsdemos.com (toon, subsurface, hologram) | https://threejsdemos.com/demos/shaders/toon | all rights reserved | reference | yes | Visual targets only for the `toon`, `subsurface` and `hologram` styles; no code copied. |
+
+## Dependencies gained with the Toolcraft runtime fork
+
+| Project | URL | License | Use | Verified | Notes |
+|---|---|---|---|---|---|
+| dnd kit (`@dnd-kit/core` 6.3.1, `sortable` 10.0.0, `utilities` 3.2.2) | https://github.com/clauderic/dnd-kit | MIT | dependency (app) | yes | Drag and reorder in runtime panels. |
+| Motion (`motion` 11.18.2) | https://github.com/motiondivision/motion | MIT | dependency (app) | yes | Panel snap and transitions. Brings `framer-motion`, `motion-dom`, `motion-utils` and `@emotion/is-prop-valid` (MIT). |
+| Inter variable font (`@fontsource-variable/inter` 5.3.0) | https://github.com/fontsource/font-files | OFL-1.1 | font dependency (app) | yes | Installed from npm, not redistributed under `assets/`. |
+| Phosphor Icons (`@phosphor-icons/react` 2.1.10) | https://github.com/phosphor-icons/react | MIT | dependency (app) | yes | Runtime icons. |
+| Lucide (`lucide-react` 0.511.0) | https://github.com/lucide-icons/lucide | ISC | dependency (app) | yes | Runtime icons. |
+| class-variance-authority 0.7.1 | https://github.com/joe-bell/cva | Apache-2.0 | dependency (app) | yes | Component variants. |
+| clsx 2.1.1, tailwind-merge 3.7.1 | https://github.com/lukeed/clsx · https://github.com/dcastil/tailwind-merge | MIT | dependency (app) | yes | Class name helpers. |
+| react-resizable-panels 4.24.1 | https://github.com/bvaughn/react-resizable-panels | MIT | dependency (app) | yes | Resizable regions in the UI kit. |
+| Sonner 2.0.8 | https://github.com/emilkowalski/sonner | MIT | dependency (app) | yes | Toasts. |
+| tw-animate-css 1.4.0 | https://github.com/Wombosvideo/tw-animate-css | MIT | dev dependency (app) | yes | CSS animation utilities. |
