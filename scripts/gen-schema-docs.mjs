@@ -529,6 +529,12 @@ export function renderStylesDoc(ids, catalog, fits, palettes) {
     )
     lines.push('### Adapt ops (`--adapt`)', '', f.adapt.length ? '```json\n' + JSON.stringify(f.adapt) + '\n```' : 'None.', '')
     lines.push('### Avoid', '', ...(f.avoid.length ? list(f.avoid) : ['Nothing specific.']), '')
+    if (def.presets?.length) {
+      lines.push('### Presets', '', 'Named parameter sets of this style. To apply one, write its values into `look.params`.', '')
+      for (const preset of def.presets) {
+        lines.push(`**\`${preset.id}\`: ${cell(preset.label)}.** ${cell(preset.description)}`, '', '```json', JSON.stringify(preset.params, null, 2), '```', '')
+      }
+    }
   }
   lines.push('## Built-in palettes', '', 'Names for `adapt` `snapColors` and `kit.palette(style)`.', '', '| Name | Colours |', '| --- | --- |')
   for (const [name, colors] of Object.entries(palettes)) lines.push(`| \`${name}\` | ${colors.map((c) => '`' + c + '`').join(' ')} |`)
