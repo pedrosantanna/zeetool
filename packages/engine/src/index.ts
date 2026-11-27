@@ -22,6 +22,7 @@ export * from './model/moduleSource.js'
 // Browser-only Stage API lives at '@zee-tool/engine/stage' (see src/stage/index.ts); it is not re-exported here so Node consumers never load three/webgpu.
 export const ENGINE_VERSION = '0.0.0'
 export * from './styles/fit.js'
+export * from './styles/cameras.js'
 export * from './styles/parts.js'
 export * from './styles/surfaces/catalog.js'
 export * from './styles/patterns/ids.js'
