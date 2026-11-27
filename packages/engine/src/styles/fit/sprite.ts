@@ -1,39 +1,44 @@
-// Style fit data of `sprite`: see StyleFit in ./types.ts. Distilled from docs/superpowers/research/2026-11-27-look-references.md.
+// Style fit data of `sprite`: see StyleFit in ./types.ts. Distilled from docs/superpowers/research/2026-11-27-look-references.md (S03).
 import { fit } from './types.js'
 
 export const spriteFit = fit({
   geometry: {
-    roundness: 0.3,
-    bevelRadius: 0.01,
-    segments: 'medium',
-    minFeature: 0.01,
-    normals: 'smooth',
-    separateParts: false,
+    roundness: 0.1,
+    bevelRadius: 0.005,
+    segments: 'lowpoly',
+    minFeature: 0.05,
+    normals: 'facet',
+    separateParts: true,
     notes: [
-      'The style keeps the authored materials: model what the object needs, with no style-specific constraints.',
+      'Hard-edged, chunky forms: boxes, slabs and short cylinders with 8-12 radial segments; round things step through the tone ramp.',
+      'Minimum feature = 2x the pixel size in world units: smaller details disappear or turn into noise.',
+      'Separate parts into distinct meshes or tagged groups: the outline pass draws a one-pixel line between them.',
+      'Top faces should be flat and horizontal: they take the lightest tone and the edge highlight.',
     ],
   },
   palette: {
-    maxColors: 16,
-    names: ['illustration'],
+    maxColors: 32,
+    names: ['pixel-16'],
     notes: [
-      'Keep the authored colours.',
+      'One or two hues and a neutral per object, at mid saturation; the look derives light, mid, dark and deep tones with a hue shift.',
+      'Avoid pure white and pure black fills: the look clamps value into a ceiling and a floor.',
     ],
   },
   scene: {
-    projection: 'perspective',
-    elevation: 25,
-    azimuth: 35,
-    focalLength: 50,
-    margin: 0.12,
-    ground: 'as authored',
-    background: 'as authored',
+    projection: 'orthographic',
+    elevation: 30,
+    azimuth: 45,
+    margin: 0.08,
+    ground: 'none (no ground, no cast shadow)',
+    background: 'solid warm taupe (#968d80)',
     notes: [
-      'Nothing is forced; the scene lighting and environment apply.',
+      'Pixel isometric: orthographic, azimuth 45 degrees, elevation 30; the key light comes from the upper left of the camera.',
     ],
   },
   adapt: [],
   avoid: [
-    'Starting a style-specific adaptation: pick another style first.',
+    'Perspective cameras (the 2:1 isometric grid needs parallel projection).',
+    'Textures with fine detail (the grid keeps about 200-240 pixels across a render).',
+    'A ground plane or soft shadows (the reference has none).',
   ],
 })
