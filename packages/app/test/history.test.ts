@@ -101,4 +101,32 @@ describe('History', () => {
     h.push(e('b', 'c'))
     expect(cb).toHaveBeenCalledTimes(3)
   })
+
+  it('a group undoes both files', async () => {
+    const { io, files } = memoryIO({ 'a.object.json': 'a2', 'b.object.json': 'b2' })
+    const h = new History(io)
+    h.push([
+      { path: 'a.object.json', label: 'Apply', before: 'a1', after: 'a2' },
+      { path: 'b.object.json', label: 'Apply', before: 'b1', after: 'b2' },
+    ])
+    const undone = await h.undo()
+    expect(undone).toMatchObject({ status: 'applied' })
+    expect(undone.status === 'applied' && undone.entries).toHaveLength(2)
+    expect([files.get('a.object.json'), files.get('b.object.json')]).toEqual(['a1', 'b1'])
+    expect((await h.redo()).status).toBe('applied')
+    expect([files.get('a.object.json'), files.get('b.object.json')]).toEqual(['a2', 'b2'])
+  })
+
+  it('a group is skipped when one file changed', async () => {
+    const { io, files } = memoryIO({ 'a.object.json': 'a2', 'b.object.json': 'agent' })
+    const h = new History(io)
+    h.push([
+      { path: 'a.object.json', label: 'Apply', before: 'a1', after: 'a2' },
+      { path: 'b.object.json', label: 'Apply', before: 'b1', after: 'b2' },
+    ])
+    const result = await h.undo()
+    expect(result).toMatchObject({ status: 'skipped', reason: 'changed-on-disk', entry: { path: 'b.object.json' } })
+    expect([files.get('a.object.json'), files.get('b.object.json')]).toEqual(['a2', 'agent'])
+    expect(h.canUndo).toBe(false)
+  })
 })

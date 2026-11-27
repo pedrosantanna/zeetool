@@ -86,7 +86,7 @@ describe('workspacePlugin', () => {
     await expect(fsp.stat(path.join(ws.root, rel))).rejects.toThrow()
     const messy = JSON.stringify({ name: 'Shot', id: 'shot', version: 1 })
     const ok = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: messy })
-    expect(ok.status).toBe(204)
+    expect(ok.status).toBe(200)
     expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(serializeSceneFile(defaultSceneFile('shot', 'Shot')))
   })
 
@@ -138,8 +138,19 @@ describe('workspacePlugin', () => {
     const file = box('gamma')
     const messy = JSON.stringify({ name: file.name, id: file.id, mesh: file.mesh, version: 1, transform: file.transform, materials: [], rig: null, deformers: [], animations: [] })
     const res = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: messy })
-    expect(res.status).toBe(204)
+    expect(res.status).toBe(200)
     expect(await fsp.readFile(path.join(ws.root, rel), 'utf8')).toBe(serializeObjectFile(file))
+  })
+
+  it('PUT answers the stored text', async () => {
+    const rel = 'objects/delta.object.json'
+    const file = box('delta')
+    const messy = JSON.stringify({ name: file.name, id: file.id, mesh: file.mesh, version: 1, transform: file.transform, materials: [], rig: null, deformers: [], animations: [] })
+    const res = await fetch(`${base}/__zee/file/${rel}`, { method: 'PUT', body: messy })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { text: string }
+    expect(body.text).toBe(serializeObjectFile(file))
+    expect(body.text).toBe(await fsp.readFile(path.join(ws.root, rel), 'utf8'))
   })
 
   it('PUT with a traversal path returns 400', async () => {

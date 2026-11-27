@@ -166,6 +166,9 @@ export function workspacePlugin(ws: WorkspacePaths): Plugin {
               }
             }
             await atomicWrite(abs, content)
+            // A JSON document answers with the text it stored (the canonical form), so a client
+            // keeps history against the file's real text; other bodies are stored as is.
+            if (typeof content === 'string') return send(res, 200, JSON.stringify({ text: content }), 'application/json')
             return send(res, 204)
           }
           return send(res, 405)

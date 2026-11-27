@@ -51,20 +51,34 @@ async function fetchJsonFile<F>(path: string, parse: (json: unknown, path: strin
   return parse(json, path)
 }
 
-async function saveJsonFile(path: string, text: string, what: string): Promise<void> {
+/** The text the server stored, from a PUT answer (`{ text }`); the sent text when the body is empty or not JSON. */
+async function storedText(res: Response, sent: string): Promise<string> {
+  const raw = await res.text().catch(() => '')
+  if (!raw) return sent
+  try {
+    const body = JSON.parse(raw) as { text?: unknown }
+    return typeof body.text === 'string' ? body.text : sent
+  } catch {
+    return sent
+  }
+}
+
+async function saveJsonFile(path: string, text: string, what: string): Promise<string> {
   const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`, { method: 'PUT', body: text })
   if (res.status === 422) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null
     throw new SchemaError(path, [{ path: '', message: body?.error ?? `invalid ${what} file` }])
   }
   if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
+  return storedText(res, text)
 }
 
 export function fetchObject(path: string): Promise<ObjectFile> {
   return fetchJsonFile(path, parseObjectFile)
 }
 
-export function saveObject(path: string, file: ObjectFile): Promise<void> {
+/** Resolves to the text the server stored. */
+export function saveObject(path: string, file: ObjectFile): Promise<string> {
   return saveJsonFile(path, serializeObjectFile(file), 'object')
 }
 
@@ -72,7 +86,8 @@ export function fetchScene(path: string): Promise<SceneFile> {
   return fetchJsonFile(path, parseSceneFile)
 }
 
-export function saveScene(path: string, file: SceneFile): Promise<void> {
+/** Resolves to the text the server stored. */
+export function saveScene(path: string, file: SceneFile): Promise<string> {
   return saveJsonFile(path, serializeSceneFile(file), 'scene')
 }
 
@@ -84,10 +99,11 @@ export async function fetchText(path: string): Promise<string | null> {
   return res.text()
 }
 
-/** PUT text as is (the server validates and canonicalizes object files). */
-export async function saveText(path: string, text: string): Promise<void> {
+/** PUT text as is (the server validates and canonicalizes object files). Resolves to the text the server stored. */
+export async function saveText(path: string, text: string): Promise<string> {
   const res = await fetch(`${ZEE_HTTP_PREFIX}/file/${encodePath(path)}`, { method: 'PUT', body: text })
   if (!res.ok) throw new Error(`PUT ${path} failed: ${res.status}`)
+  return storedText(res, text)
 }
 
 /** PUT binary data byte for byte (renders). */
