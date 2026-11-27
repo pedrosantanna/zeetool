@@ -123,6 +123,9 @@ export class PostPipeline {
   private pipeline: RenderPipeline | null = null
   private scenePass: PassNodeLike | null = null
   private idPass: PassNodeLike | null = null
+  /** Editor overlay (rig bones) drawn over the final image in the same output pass; null when off. */
+  private overlay: Scene | null = null
+  private overlayPass: PassNodeLike | null = null
   private outline: OutlineSettings | null = null
   private readonly outlineUniforms: OutlineUniforms = createOutlineUniforms()
   private rebuilds = 0
@@ -149,7 +152,7 @@ export class PostPipeline {
   }
 
   get active(): boolean {
-    return this.effects.length > 0 || this.outline !== null || this.stylePost !== null
+    return this.effects.length > 0 || this.outline !== null || this.stylePost !== null || this.overlay !== null
   }
 
   /** Test seam: an id/normal pass exists (outlines on, or the style post stage read `ids`). */
@@ -169,6 +172,17 @@ export class PostPipeline {
   setStylePost(builder: StylePostBuilder | null): void {
     if (builder === null && this.stylePost === null) return
     this.stylePost = builder
+    this.rebuild()
+  }
+
+  /**
+   * An overlay scene (display-space colours, depth test off) composited over the final image inside the single output
+   * pass, after the style post, effects and outlines; null removes it. A second render to the canvas cannot keep the
+   * first (the canvas is redrawn from an output target), so overlays live in the graph. Rebuilds only on toggle.
+   */
+  setOverlay(scene: Scene | null): void {
+    if (scene === this.overlay) return
+    this.overlay = scene
     this.rebuild()
   }
 
@@ -192,6 +206,7 @@ export class PostPipeline {
     }
     if (this.scenePass) this.scenePass.camera = camera
     if (this.idPass) this.idPass.camera = camera
+    if (this.overlayPass) this.overlayPass.camera = camera
   }
 
   /**
@@ -260,6 +275,7 @@ export class PostPipeline {
   dispose(): void {
     this.teardown()
     this.stylePost = null
+    this.overlay = null
     this.outline = null
     this.effects = []
     this.kinds = ''
@@ -270,6 +286,8 @@ export class PostPipeline {
     this.pipeline?.dispose()
     this.scenePass?.dispose()
     this.idPass?.dispose()
+    this.overlayPass?.dispose()
+    this.overlayPass = null
     this.pipeline = null
     this.scenePass = null
     this.idPass = null
@@ -305,14 +323,31 @@ export class PostPipeline {
       styleColor = this.stylePost(input)
     }
     const color = buildPostGraph(this.scenePass, this.effects, this.uniforms, styleColor)
+    let out: any = color
+    let transformed = false
     if (this.outline) {
       // Ink goes over the output-transformed (sRGB) image like the reference, then FXAA smooths the lines.
       const idPass = ids()
-      const out = fxaa(outlineComposite(renderOutput(color), idPass, this.outlineUniforms))
-      this.pipeline = new RenderPipeline(this.renderer, out)
-      this.pipeline.outputColorTransform = false
-    } else {
-      this.pipeline = new RenderPipeline(this.renderer, color)
+      out = fxaa(outlineComposite(renderOutput(color), idPass, this.outlineUniforms))
+      transformed = true
     }
+    if (this.overlay) {
+      if (!transformed) out = renderOutput(out)
+      const overlayPass: PassNodeLike = pass(this.overlay, this.camera)
+      // The pass clears with the renderer's clear colour; the overlay needs a transparent one.
+      const before = overlayPass.updateBefore.bind(overlayPass)
+      overlayPass.updateBefore = (frame: unknown) => {
+        const alpha = this.renderer.getClearAlpha()
+        this.renderer.setClearAlpha(0)
+        before(frame)
+        this.renderer.setClearAlpha(alpha)
+      }
+      this.overlayPass = overlayPass
+      const o = overlayPass.getTextureNode()
+      out = vec4(mix(out.rgb, o.rgb, o.a), (out.a as any).max(o.a))
+      transformed = true
+    }
+    this.pipeline = new RenderPipeline(this.renderer, out)
+    if (transformed) this.pipeline.outputColorTransform = false
   }
 }

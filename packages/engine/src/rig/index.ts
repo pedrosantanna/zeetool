@@ -8,4 +8,6 @@ export * from './deformers.js'
 export * from './retarget.js'
 export * from './entry.js'
 export * from './explode.js'
+export { rigTree } from './tree.js'
+export type { RigBoneStatus, RigTreeInput, RigTreeNode } from './tree.js'
 export {}

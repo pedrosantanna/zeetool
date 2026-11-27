@@ -8,6 +8,7 @@ import { retargetClip } from '../rig/retarget.js'
 import { HUMANOID_BONES, type HumanoidBone } from '../rig/types.js'
 import type { ObjectFile } from '../schema/object.js'
 
+/** The runtime rig of an object. `rigTree` (rig/tree.ts) lists its bones with their humanoid slot and status. */
 export interface RigInstance {
   root: Object3D
   skinned: SkinnedMesh[]
