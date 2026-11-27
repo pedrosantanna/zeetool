@@ -95,32 +95,32 @@ describe('style lowpoly: look', () => {
 })
 
 describe('style lowpoly: coarse facets', () => {
-  it('snaps directions to a finite set of triangle facets; axis-aligned faces keep their normal', async () => {
-    const { facetCellsPerSide, facetCount, snapNormalCpu } = await import('../src/styles/runtime/lowpoly/coarse.js')
-    expect(facetCellsPerSide((22 * Math.PI) / 180)).toBe(5)
-    expect(facetCellsPerSide((30 * Math.PI) / 180)).toBe(3)
-    expect(facetCellsPerSide(Math.PI / 2)).toBe(1)
-    for (const k of [3, 5]) {
-      for (const axis of [[1, 0, 0], [0, -1, 0], [0, 0, 1]] as [number, number, number][]) {
-        expect(snapNormalCpu(axis, k).map((v) => Math.round(v * 1e6) / 1e6)).toEqual(axis.map((v) => v + 0))
-      }
+  it('maps facet size to a geodesic frequency and snaps directions to a finite set of triangle facets', async () => {
+    const { facetFrequency, facetCount, snapNormalCpu, ICOSAHEDRON } = await import('../src/styles/runtime/lowpoly/coarse.js')
+    expect(ICOSAHEDRON.length).toBe(20)
+    expect(facetFrequency((22 * Math.PI) / 180)).toBe(3)
+    expect(facetFrequency((30 * Math.PI) / 180)).toBe(2)
+    expect(facetFrequency(Math.PI / 2)).toBe(1)
+    for (const f of [1, 2, 3]) {
       const seen = new Set<string>()
-      for (let i = 0; i < 40000; i++) {
-        // Fibonacci sphere directions.
-        const y = 1 - (2 * (i + 0.5)) / 40000
+      for (let i = 0; i < 20000; i++) {
+        const y = 1 - (2 * (i + 0.5)) / 20000
         const r = Math.sqrt(1 - y * y)
         const t = i * 2.399963
-        seen.add(snapNormalCpu([r * Math.cos(t), y, r * Math.sin(t)], k).map((v) => v.toFixed(4)).join())
+        const d: [number, number, number] = [r * Math.cos(t), y, r * Math.sin(t)]
+        const n = snapNormalCpu(d, f)
+        expect(Math.hypot(...n)).toBeCloseTo(1, 5)
+        expect(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]).toBeGreaterThan(0.7)
+        seen.add(n.map((v) => v.toFixed(4)).join())
       }
-      expect(seen.size).toBe(facetCount(k))
+      expect(seen.size).toBe(facetCount(f))
     }
-  })
+  }, 30000)
 
-  it('the two halves of a cell shade differently (the terminator can run along the diagonal)', async () => {
+  it('a terminator can run along triangle edges: neighbouring facets differ', async () => {
     const { snapNormalCpu } = await import('../src/styles/runtime/lowpoly/coarse.js')
-    // Cell (0, 0) of the +z face for k = 3: face coordinates in [-1, -1/3]; points on either side of its diagonal.
-    const a = snapNormalCpu([-0.9, -0.5, 1], 3)
-    const b = snapNormalCpu([-0.5, -0.9, 1], 3)
+    const a = snapNormalCpu([0.3, 1, 0.1], 3)
+    const b = snapNormalCpu([-0.3, 1, 0.1], 3)
     expect(a.join()).not.toBe(b.join())
   })
 
@@ -135,5 +135,21 @@ describe('style lowpoly: coarse facets', () => {
     expect(isFacetedGeometry(faceted)).toBe(true)
     const src = readFileSync(new URL('../src/styles/runtime/lowpoly.ts', import.meta.url), 'utf8')
     expect(src).toContain('isFacetedGeometry(src.mesh.geometry)')
+  })
+})
+
+describe('style lowpoly: preset sky', () => {
+  it('only sets known parameters with valid values and switches to facet tones with a floor', () => {
+    const def = STYLE_CATALOG['lowpoly']
+    const sky = def.presets?.find((p) => p.id === 'sky')
+    expect(sky).toBeDefined()
+    for (const [k, v] of Object.entries(sky!.params)) {
+      const p = def.params.find((d) => styleParamId(d) === k)
+      expect(p, k).toBeDefined()
+      expect(checkParamValue(p!, v), k).not.toBeNull()
+      expect(v, `${k} must differ from the default`).not.toEqual(p!.default)
+    }
+    expect(sky!.params['material.tones']).toBe('facet')
+    expect(sky!.params['background.floor']).toBe(true)
   })
 })

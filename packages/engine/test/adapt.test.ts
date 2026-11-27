@@ -74,8 +74,9 @@ describe('applyAdapt', () => {
     expect(m.geometry.getAttribute('uv')).toBeDefined()
     expect(m.geometry.getAttribute('color')).toBeDefined()
     await applyAdapt(new Group().add(m), [{ op: 'simplify', triangles: 100 }])
-    // The target is approached until the shape error bound (2.5% of the extent) stops it: ~170 on a unit sphere.
-    expect(tris(m)).toBeLessThanOrEqual(200)
+    // The target is approached until the shape error bound (0.8% of the extent) stops it: ~500 on a unit sphere
+    // (a tight bound keeps a simplified character free of sliver triangles).
+    expect(tris(m)).toBeLessThanOrEqual(600)
   })
 
   it('simplify handles non-indexed geometry', async () => {

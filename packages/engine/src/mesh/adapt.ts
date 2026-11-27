@@ -225,7 +225,7 @@ function clusterDecimate(positions: Float32Array, indices: Uint32Array, targetIn
  * Largest deviation simplify may introduce, relative to the mesh extent: the triangle target is a goal, not a licence
  * to collapse whole parts (a character's head or hands are small closed shells that an unbounded error erases).
  */
-const SIMPLIFY_MAX_ERROR = 0.025
+const SIMPLIFY_MAX_ERROR = 0.008
 
 async function simplifyGeometry(g: BufferGeometry, mesh: Mesh, op: Extract<AdaptOp, { op: 'simplify' }>, warnings: string[]): Promise<BufferGeometry | null> {
   if (g.morphAttributes && Object.keys(g.morphAttributes).length > 0) {
