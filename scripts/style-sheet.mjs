@@ -21,6 +21,9 @@
 //                  Console errors and warnings of a style are written to <id><suffix>.console.json when there are any.
 //   --preset       a preset of the style (StyleDef.presets, read from the built engine); its params go under --params
 //                  and the file is named <id>-<preset>.png unless --suffix says otherwise.
+//   --surfaces     look.surfaces as JSON: '{"hair":{"surface":"wool"},"garment:sweater":{"pattern":{"kind":"stripes"}}}'
+//                  (keys: default, a part tag, or <tag>:<name>; judge it on the bust and character cells).
+//   --decals       look.decals as JSON (a list).
 //   --params       look params merged into the look of every cell, e.g. '{"material.x": 1, "light:key.azimuth": 20}'.
 //   --background   explicit look.background colour (--dark sets its dark tone; derived from the colour when omitted).
 //   --cells        render only these cells, laid out in one row (the sheet is 800 px tall and 800 px per cell wide).
@@ -57,7 +60,7 @@ async function importBuilt(rel) {
 }
 
 const USAGE = `Usage: node scripts/style-sheet.mjs [--style <id>[,<id>…]] [--out <dir>] [--time <s>] [--suffix <text>]
-         [--browser <path>] [--flag=<arg>…] [--preset <presetId>] [--params '<json>'] [--background '#rrggbb'] [--dark '#rrggbb'] [--cells ${CELL_IDS.join(',')}]
+         [--browser <path>] [--flag=<arg>…] [--preset <presetId>] [--surfaces '<json>'] [--decals '<json>'] [--params '<json>'] [--background '#rrggbb'] [--dark '#rrggbb'] [--cells ${CELL_IDS.join(',')}]
          [--cell-out] [--camera '<json>']`
 
 function fail(message) {
@@ -73,6 +76,8 @@ const { values } = parseArgs({
     suffix: { type: 'string' },
     params: { type: 'string' },
     preset: { type: 'string' },
+    surfaces: { type: 'string' },
+    decals: { type: 'string' },
     browser: { type: 'string' },
     flag: { type: 'string', multiple: true },
     background: { type: 'string' },
@@ -281,6 +286,8 @@ function lookFor(id) {
     }
     presetParams = preset.params
   }
+  if (values.surfaces !== undefined) look.surfaces = parseJson('surfaces', values.surfaces, (v) => v && typeof v === 'object' && !Array.isArray(v))
+  if (values.decals !== undefined) look.decals = parseJson('decals', values.decals, (v) => Array.isArray(v))
   const params = { ...presetParams, ...extraParams }
   if (Object.keys(params).length > 0) look.params = params
   return look
