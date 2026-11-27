@@ -59,7 +59,9 @@ import { FrameStats } from './FrameStats.js'
 import { type AnimationInfo, collectExportClips, deformMeshes, disposeOriginals, instanceAnimation, RigPlayer } from './animationTime.js'
 import { loadMesh } from './loadMesh.js'
 import { wrapInZeeRoot } from './zeeRoot.js'
-import { loadRig } from './rigLoader.js'
+import { loadRig, type RigInstance } from './rigLoader.js'
+import { RigOverlay } from './rigOverlay.js'
+import { type RigTreeNode, rigTree } from '../rig/tree.js'
 import { MaterialBinder } from './materialBinding.js'
 import { isZeeHelper } from './zeeHelper.js'
 import { StyleBinding, type StyleBindingState } from './styleBinding.js'
@@ -179,15 +181,18 @@ function withProblems<T extends MaterialReport>(report: T, problems: string[]): 
  * The clip player for a loaded object (`loadRig`), or null when the object has neither a rig nor
  * animations. Rig problems come back for the report; loops on an object without a rig are reported too.
  */
-async function buildPlayer(file: ObjectFile, root: Object3D): Promise<{ player: RigPlayer | null; problems: string[] }> {
-  if (!file.rig && file.animations.length === 0) return { player: null, problems: [] }
+async function buildPlayer(
+  file: ObjectFile,
+  root: Object3D,
+): Promise<{ player: RigPlayer | null; problems: string[]; rig: RigInstance | null }> {
+  if (!file.rig && file.animations.length === 0) return { player: null, problems: [], rig: null }
   const glbClips: unknown = root.userData.zeeClips
   const rig = await loadRig(file, root, Array.isArray(glbClips) ? (glbClips as AnimationClip[]) : [])
   const problems = [...rig.problems]
   if (!file.rig) {
     for (const a of file.animations) if (a.source.kind === 'loop') problems.push(`Animation "${a.id}": loops need a rig`)
   }
-  return { player: new RigPlayer(rig.root, rig.clips, file.animations), problems }
+  return { player: new RigPlayer(rig.root, rig.clips, file.animations), problems, rig }
 }
 
 /** Object-mode runtime state of the loaded object: what `setObject` can reuse when only deformers, rig or animations change. */
@@ -200,6 +205,8 @@ interface ObjectRuntime {
   /** JSON of `[rig, animations]` the player was built from. */
   rigKey: string
   player: RigPlayer | null
+  /** The loaded rig (bone map and root) the skeleton overlay draws; null without rig or animations. */
+  rig: RigInstance | null
   problems: string[]
   /** mesh → original geometry, for meshes the deformers replaced. */
   originals: Map<Mesh, BufferGeometry>
@@ -360,6 +367,11 @@ export class Stage {
   private isPlaying = false
   private lastTick: number | null = null
   private exporting = false
+  private readonly rigOverlay = new RigOverlay()
+  /** Wanted visibility of the skeleton overlay; it draws only in object mode. */
+  private rigVisibleValue = false
+  /** True while a render or export hides the editor helpers. */
+  private rigHelpersHidden = false
   private readonly timeListeners = new Set<(t: number, playing: boolean) => void>()
 
   // Look (illustration renderer)
@@ -541,7 +553,7 @@ export class Stage {
     }
     const originals = new Map<Mesh, BufferGeometry>()
     const deformWarnings = deformMeshes(next, file.deformers, originals)
-    const { player, problems } = await buildPlayer(file, next)
+    const { player, problems, rig } = await buildPlayer(file, next)
     if (token !== this.loadToken || this.disposed) {
       player?.dispose()
       disposeObject(next)
@@ -557,12 +569,14 @@ export class Stage {
       modelVersion,
       rigKey: JSON.stringify([file.rig, file.animations]),
       player,
+      rig,
       problems,
       originals,
       fileActive: file.activeAnimation,
     }
     this.materials.attach(next, baseUrl)
     this.scene.add(next)
+    this.syncRigOverlay()
     this.applyTransform(file.transform)
     this.startObjectAnimation(file.activeAnimation)
     this.lookValue = file.look ? resolveLook(file.look) : null
@@ -804,14 +818,16 @@ export class Stage {
       rt.player?.dispose()
       rt.player = null
       rt.rigKey = ''
-      const { player, problems } = await buildPlayer(file, obj)
+      const { player, problems, rig } = await buildPlayer(file, obj)
       if (token !== this.loadToken || this.disposed || this.objectRuntime !== rt) {
         player?.dispose()
         return { warnings: [], error: null }
       }
       rt.player = player
+      rt.rig = rig
       rt.problems = problems
       rt.rigKey = rigKey
+      this.syncRigOverlay()
       if (player && prevActive !== null && player.has(prevActive) && file.activeAnimation === rt.fileActive) {
         player.select(prevActive) // same animation: the clock and playing state carry on
         player.pose(this.animClock)
@@ -865,6 +881,8 @@ export class Stage {
   private disposeCurrentObject(): void {
     const rt = this.objectRuntime
     this.objectRuntime = null
+    this.rigOverlay.setRig(null)
+    this.refreshRigOverlay()
     this.animPlaying = false
     this.lastAnimTick = null
     this.animClock = 0
@@ -1119,6 +1137,7 @@ export class Stage {
     this.styles.setTime(this.styleTime())
     this.updateLookFrame()
     if (this.exporting) this.post.nextFrame() // export frames come faster than the browser's
+    if (this.rigOverlay.visible) this.rigOverlay.update()
     this.post.render()
   }
 
@@ -1251,6 +1270,40 @@ export class Stage {
     }
   }
 
+  // -------------------------------------------------------------------------------------------
+  // Rig overlay
+  // -------------------------------------------------------------------------------------------
+
+  /** Shows the skeleton of the loaded object over the content (object mode only; never in a render or export). */
+  setRigVisible(visible: boolean): void {
+    this.rigVisibleValue = visible
+    this.refreshRigOverlay()
+  }
+
+  get rigVisible(): boolean {
+    return this.rigVisibleValue
+  }
+
+  /** Bones of the loaded object with their humanoid slot and status; [] without a rig or in scene mode. */
+  get rigTree(): RigTreeNode[] {
+    const rig = this.modeValue === 'object' ? this.objectRuntime?.rig : null
+    return rig ? rigTree({ root: rig.root, map: rig.map }) : []
+  }
+
+  /** Rebuilds the overlay from the loaded object's rig (object mode), or empties it. */
+  private syncRigOverlay(): void {
+    const rig = this.modeValue === 'object' ? this.objectRuntime?.rig : null
+    this.rigOverlay.setRig(rig ? { root: rig.root, map: rig.map } : null)
+    this.refreshRigOverlay()
+  }
+
+  /** The overlay is composited by the post pipeline only while shown, so it costs nothing (and never reaches an export) otherwise. */
+  private refreshRigOverlay(): void {
+    const on = this.rigVisibleValue && this.modeValue === 'object' && !this.rigHelpersHidden && this.rigOverlay.boneCount > 0
+    this.rigOverlay.setVisible(on)
+    this.post.setOverlay(on ? this.rigOverlay.scene : null)
+  }
+
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
   renderImage(preset: RenderPreset): Promise<RenderResult> {
     const restore = this.hideEditorHelpers()
@@ -1334,6 +1387,7 @@ export class Stage {
     this.styles.dispose()
     this.materials.dispose()
     this.post.dispose()
+    this.rigOverlay.dispose()
     this.lookShadows.dispose()
     for (const h of this.helpers) {
       this.scene.remove(h)
@@ -1457,8 +1511,15 @@ export class Stage {
   private hideEditorHelpers(): () => void {
     const hidden = [...this.helpers.filter((h) => h instanceof GridHelper), this.gizmoHelper]
     const wasVisible = hidden.map((g) => g.visible)
+    const helpersWereHidden = this.rigHelpersHidden
     for (const g of hidden) g.visible = false
-    return () => hidden.forEach((g, i) => (g.visible = wasVisible[i]!))
+    this.rigHelpersHidden = true
+    this.refreshRigOverlay()
+    return () => {
+      hidden.forEach((g, i) => (g.visible = wasVisible[i]!))
+      this.rigHelpersHidden = helpersWereHidden
+      this.refreshRigOverlay()
+    }
   }
 
   // -------------------------------------------------------------------------------------------
