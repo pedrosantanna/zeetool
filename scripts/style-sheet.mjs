@@ -287,7 +287,14 @@ function lookFor(id) {
     presetParams = preset.params
   }
   if (values.surfaces !== undefined) look.surfaces = parseJson('surfaces', values.surfaces, (v) => v && typeof v === 'object' && !Array.isArray(v))
-  if (values.decals !== undefined) look.decals = parseJson('decals', values.decals, (v) => Array.isArray(v))
+  if (values.decals !== undefined) {
+    try {
+      look.decals = JSON.parse(values.decals)
+    } catch (e) {
+      fail(`--decals expects JSON: ${e.message}`)
+    }
+    if (!Array.isArray(look.decals)) fail(`--decals expects a JSON list, got ${values.decals}`)
+  }
   const params = { ...presetParams, ...extraParams }
   if (Object.keys(params).length > 0) look.params = params
   return look
