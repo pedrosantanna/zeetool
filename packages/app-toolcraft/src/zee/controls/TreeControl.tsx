@@ -30,7 +30,8 @@ export interface TreeControlProps {
   trailing?(node: TreeNode): React.ReactNode
   empty: string
   testId: string
-  rowTestId?: string
+  /** One test id for every row, or a function that picks it per node. */
+  rowTestId?: string | ((node: TreeNode) => string | undefined)
 }
 
 interface Flat { node: TreeNode; depth: number; parent: string | null }
@@ -54,6 +55,7 @@ function Row({ f, p, tabbable, setRef }: { f: Flat; p: TreeControlProps; tabbabl
     else next.add(node.id)
     p.onExpandedChange(next)
   }
+  const rowTestId = typeof p.rowTestId === 'function' ? p.rowTestId(node) : p.rowTestId
   const dataAttrs = Object.fromEntries(Object.entries(node.data ?? {}).map(([k, v]) => [`data-${k}`, v]))
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -66,7 +68,7 @@ function Row({ f, p, tabbable, setRef }: { f: Flat; p: TreeControlProps; tabbabl
         aria-selected={p.selected === node.id}
         className={`${ROW_CLASS} cursor-default ${TONE[node.tone ?? 'default']}`}
         data-id={node.id}
-        data-testid={p.rowTestId}
+        data-testid={rowTestId}
         data-tone={node.tone ?? 'default'}
         onClick={() => p.onSelect?.(node.id)}
         onDoubleClick={() => p.onActivate?.(node.id)}
@@ -80,7 +82,7 @@ function Row({ f, p, tabbable, setRef }: { f: Flat; p: TreeControlProps; tabbabl
           <span
             aria-hidden
             className="inline-flex size-3.5 shrink-0 items-center justify-center"
-            data-testid={p.rowTestId ? `${p.rowTestId}-toggle` : undefined}
+            data-testid={rowTestId ? `${rowTestId}-toggle` : undefined}
             onClick={(e) => { e.stopPropagation(); toggle() }}
           >
             <PrimitiveArrowIcon direction={open ? 'down' : 'right'} />
