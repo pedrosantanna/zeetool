@@ -2,7 +2,7 @@ import { PerspectiveCamera } from 'three'
 import { describe, expect, it } from 'vitest'
 import { STYLE_CATALOG } from '../src/styles/catalog.js'
 import { cellCount, cellDevicePx, cellIndexAt, gridPhase, PixelGrid } from '../src/styles/runtime/pixel/grid.js'
-import { depthUnitOf } from '../src/styles/runtime/pixel.js'
+import { depthUnitOf, pixelDepthJump } from '../src/styles/runtime/pixel.js'
 import { applyAndSwitch, checkCatalog, checkParamsReachRuntime, createFrameUniformsForTest } from './styleLowResHelpers.js'
 
 describe('pixel style: catalog', () => {
@@ -24,6 +24,26 @@ describe('pixel style: catalog', () => {
   it('applies, updates in place and leaves nothing behind when switched', async () => {
     await applyAndSwitch('pixel')
     await applyAndSwitch('pixel', { 'material.flat': true, 'post:pixel.aligned': false })
+  })
+
+  it('defaults to the soft shadow-map ground (contact shadows on the floor, as in the example)', () => {
+    expect(STYLE_CATALOG.pixel.defaults.shadow).toBe('soft')
+  })
+
+  it('a ground plane seen at a grazing angle is not a depth edge; a silhouette is', () => {
+    // View distance along screen rows of a plane under a perspective camera: z = h / (sin(a) - y cos(a)) grows faster
+    // and faster toward the horizon (the old rule darkened that far part of the catcher as a band).
+    const zAt = (row: number) => 2 / (0.35 - row * 0.004) / 5 // depth units of a content radius of 1
+    for (const row of [0, 20, 40, 60]) {
+      const z = zAt(row)
+      const old = Math.max(0, zAt(row + 1) - z) + Math.max(0, zAt(row - 1) - z)
+      const now = pixelDepthJump(z, z, z, zAt(row - 1), zAt(row + 1))
+      expect(now).toBeLessThan(0.01)
+      if (row >= 40) expect(old).toBeGreaterThan(0.02)
+    }
+    // Near side of a silhouette: background far behind on one side.
+    expect(pixelDepthJump(1, 1.01, 0.99, 1, 1)).toBeLessThan(0.01)
+    expect(pixelDepthJump(1, 9, 0.99, 1, 1)).toBeGreaterThan(0.5)
   })
 
   it('depth edges scale with the content size', () => {

@@ -467,6 +467,7 @@ Faceted flat colour: two tones per surface split by a hard terminator and hard s
 - Normals strictly faceted (no smoothing groups).
 - Keep parts separated (head, torso, arms) so self-shadows read and joints bend on rigid pivots.
 - Light-coloured parts need a visible shade tone: avoid pure white.
+- Adapting existing geometry: simplify to about 400 triangles per mesh (a character keeps its skin/outfit groups), then facet; the style keeps faceted meshes' own faces. Smooth meshes left unadapted get coarse shader facets instead.
 
 ### Palette
 
@@ -482,7 +483,7 @@ Faceted flat colour: two tones per surface split by a hard terminator and hard s
 ### Adapt ops (`--adapt`)
 
 ```json
-[{"op":"simplify","triangles":1000},{"op":"facet"}]
+[{"op":"simplify","triangles":400},{"op":"facet"}]
 ```
 
 ### Avoid

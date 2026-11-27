@@ -221,13 +221,15 @@ function clusterDecimate(positions: Float32Array, indices: Uint32Array, targetIn
   return best
 }
 
+/**
+ * Largest deviation simplify may introduce, relative to the mesh extent: the triangle target is a goal, not a licence
+ * to collapse whole parts (a character's head or hands are small closed shells that an unbounded error erases).
+ */
+const SIMPLIFY_MAX_ERROR = 0.025
+
 async function simplifyGeometry(g: BufferGeometry, mesh: Mesh, op: Extract<AdaptOp, { op: 'simplify' }>, warnings: string[]): Promise<BufferGeometry | null> {
   if (g.morphAttributes && Object.keys(g.morphAttributes).length > 0) {
     warnings.push(`simplify skipped on "${mesh.name || 'mesh'}": it has morph targets`)
-    return null
-  }
-  if (g.groups.length > 1) {
-    warnings.push(`simplify skipped on "${mesh.name || 'mesh'}": it has several material groups`)
     return null
   }
   const merged = mergeVertices(g, 1e-5)
@@ -240,17 +242,40 @@ async function simplifyGeometry(g: BufferGeometry, mesh: Mesh, op: Extract<Adapt
   const positions = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) positions.set([pos.getX(i), pos.getY(i), pos.getZ(i)], i * 3)
   const s = await loadSimplifier()
-  let result: Uint32Array
-  if (s) result = s.simplify(indices, positions, 3, target, 1)[0]
-  else {
-    warnings.push('simplify used the vertex-clustering fallback: meshoptimizer WASM is unavailable here')
-    result = clusterDecimate(positions, indices, target)
+  if (!s) warnings.push('simplify used the vertex-clustering fallback: meshoptimizer WASM is unavailable here')
+  // Several material groups (a character's skin and outfit): each group is simplified on its own with its share of
+  // the target and its borders locked, so the groups stay watertight where they meet.
+  const groups = merged.groups.length > 1 ? merged.groups.map((gr) => ({ start: gr.start, count: Math.min(gr.count, indices.length - gr.start), materialIndex: gr.materialIndex ?? 0 })) : [{ start: 0, count: indices.length, materialIndex: 0 }]
+  const parts: { tris: Uint32Array; materialIndex: number }[] = []
+  for (const gr of groups) {
+    const sub = indices.subarray(gr.start, gr.start + gr.count)
+    if (sub.length === 0) continue
+    const share = Math.max(1, Math.round((target / 3) * (sub.length / indices.length))) * 3
+    let result: Uint32Array
+    if (share >= sub.length) result = Uint32Array.from(sub)
+    else if (s) result = s.simplify(Uint32Array.from(sub), positions, 3, share, SIMPLIFY_MAX_ERROR, groups.length > 1 ? ['LockBorder'] : undefined)[0]
+    else result = clusterDecimate(positions, Uint32Array.from(sub), share)
+    parts.push({ tris: result.length > 0 ? result : Uint32Array.from(sub), materialIndex: gr.materialIndex })
   }
-  if (result.length === 0) {
+  const total = parts.reduce((n, p) => n + p.tris.length, 0)
+  if (total === 0) {
     warnings.push(`simplify left "${mesh.name || 'mesh'}" unchanged: no triangle survived`)
     return merged
   }
-  const out = withIndex(merged, result)
+  const all = new Uint32Array(total)
+  let at = 0
+  for (const p of parts) {
+    all.set(p.tris, at)
+    at += p.tris.length
+  }
+  const out = withIndex(merged, all)
+  if (groups.length > 1) {
+    at = 0
+    for (const p of parts) {
+      out.addGroup(at, p.tris.length, p.materialIndex)
+      at += p.tris.length
+    }
+  }
   if (merged !== g) merged.dispose()
   return out
 }

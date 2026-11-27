@@ -74,7 +74,8 @@ describe('applyAdapt', () => {
     expect(m.geometry.getAttribute('uv')).toBeDefined()
     expect(m.geometry.getAttribute('color')).toBeDefined()
     await applyAdapt(new Group().add(m), [{ op: 'simplify', triangles: 100 }])
-    expect(tris(m)).toBeLessThanOrEqual(130)
+    // The target is approached until the shape error bound (2.5% of the extent) stops it: ~170 on a unit sphere.
+    expect(tris(m)).toBeLessThanOrEqual(200)
   })
 
   it('simplify handles non-indexed geometry', async () => {
@@ -140,5 +141,19 @@ describe('adapt schema', () => {
     expect(back.adapt).toEqual(withAdapt.adapt)
     expect(parseObjectFile(JSON.parse(serializeObjectFile(file)), 'x').adapt).toBeUndefined()
     expect(objectFileSchema.safeParse({ ...file, adapt: [{ op: 'bogus' }] }).success).toBe(false)
+  })
+})
+
+describe('adapt: simplify with material groups', () => {
+  it('simplifies each group of a character (skin, outfit) and keeps both groups', async () => {
+    const { buildMannequin } = await import('../src/rig/mannequin.js')
+    const { mesh } = buildMannequin('stylized', {} as never, { skin: '#ffffff', outfit: '#000000' })
+    const before = tris(mesh)
+    const report = await applyAdapt(mesh, [{ op: 'simplify', triangles: 400 }])
+    expect(report.warnings.filter((w) => w.includes('skipped'))).toEqual([])
+    expect(tris(mesh)).toBeLessThan(before / 4)
+    expect(mesh.geometry.groups.map((g) => g.materialIndex)).toEqual([0, 1])
+    expect(mesh.geometry.groups.reduce((n, g) => n + g.count, 0)).toBe(mesh.geometry.index!.count)
+    expect(mesh.geometry.getAttribute('skinIndex')).toBeDefined()
   })
 })

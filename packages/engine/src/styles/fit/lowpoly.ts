@@ -14,6 +14,7 @@ export const lowpolyFit = fit({
       'Normals strictly faceted (no smoothing groups).',
       'Keep parts separated (head, torso, arms) so self-shadows read and joints bend on rigid pivots.',
       'Light-coloured parts need a visible shade tone: avoid pure white.',
+      'Adapting existing geometry: simplify to about 400 triangles per mesh (a character keeps its skin/outfit groups), then facet; the style keeps faceted meshes\' own faces. Smooth meshes left unadapted get coarse shader facets instead.',
     ],
   },
   palette: {
@@ -35,7 +36,7 @@ export const lowpolyFit = fit({
       'Longer lens (fov 25-35) or orthographic, three-quarter view slightly above eye level; frame the full body with generous empty space.',
     ],
   },
-  adapt: [{ op: 'simplify', triangles: 1000 }, { op: 'facet' }],
+  adapt: [{ op: 'simplify', triangles: 400 }, { op: 'facet' }],
   avoid: [
     'Smooth normals, specular and gradients.',
     'Coplanar faces (z-fighting reads as noise).',

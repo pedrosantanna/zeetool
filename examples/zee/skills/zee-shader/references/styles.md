@@ -13,14 +13,14 @@ reaches meshes whose object has `materials: []` (see `../SKILL.md`). Fit data pe
 | `lineart` | Line art | 0 | none | flat | on | 8 | Flat white fills with a single-colour ink outline, a heavier silhouette and a pale flat shadow. |
 | `grain` | Grain | 2 | `grain`, `grade` | soft | off | 7 | Saturated poster gradients broken up by film grain in the shade, with a long hard shadow. |
 | `toon` | Toon | 2 | `grade` | contact | on | 15 | Banded cel shading with a tinted shade, a hard highlight, a rim light and an ink outline. |
-| `pixel` | Pixel | 3 | `pixel` | flat | off | 4 | Chunky pixels with normal and depth edge highlights. |
+| `pixel` | Pixel | 3 | `pixel` | soft | off | 4 | Chunky pixels with normal and depth edge highlights. |
 | `retro` | Retro | 2 | `retro` | none | off | 7 | Low-res faceted shading with posterized colour and vertex jitter. |
 | `dither` | Dither | 0 | `pixel`, `dither`, `palette`, `outline` | flat | off | 10 | Cel bands in a small fixed palette with ordered dithering. |
 | `subsurface` | Subsurface | 3 | `tone`, `bloom`, `grain`, `vignette` | soft | off | 18 | Light glowing through the surface, lit from behind. |
 | `vinyl` | Vinyl | 4 | `tone`, `ao`, `bloom`, `dof`, `grain`, `vignette` | soft | off | 22 | Smooth toy plastic with a soft glow and a saturated gradient. |
 | `clay` | Clay | 3 | `tone`, `ao`, `bevel`, `grain`, `vignette` | soft | off | 17 | Matte pastel clay under a large soft light. |
 | `felt` | Felt | 4 | `ao`, `dof`, `bloom`, `grain`, `vignette`, `tone` | soft | off | 23 | Needle-felted wool: fibre shells with flyaways, a fuzzy rim, warm soft light on a red gradient. |
-| `lowpoly` | Low poly | 1 | none | soft | off | 15 | Faceted flat colour: two tones per surface split by a hard terminator and hard self-shadows. |
+| `lowpoly` | Low poly | 1 | none | soft | off | 16 | Faceted flat colour: two tones per surface split by a hard terminator and hard self-shadows. |
 | `poster` | Poster | 1 | `canvas` | none | off | 11 | Hard-edge painting: three flat tones per hue on canvas, no gradients, no outlines. |
 | `riso` | Riso | 2 | `screen`, `print` | flat | off | 15 | Two to four spot inks with halftone and stipple shade, overprint and misregistration on paper. |
 | `ink` | Ink | 1 | `print`, `paper` | flat | on | 7 | Paper and one ink: thin outlines, solid ink shade and cast shadows, misregistered print on grainy paper. |
@@ -259,8 +259,9 @@ No material parameters: the style does not change the authored materials, or has
 | `material.shadeSaturation` | Shade saturation | number | `1.08` | 0.5–1.6 x |  |
 | `material.shadeMix` | Shade colour mix | number | `0.12` | 0–1 | Mixes the shade toward the background dark tone. |
 | `material.selfShadow` | Self-shadow strength | number | `1` | 0–1 | How fully cast shadows on the object take the shade tone. |
-| `material.facetMode` | Facets | select | `"coarse"` | `coarse` \| `mesh` \| `smooth` | Coarse snaps the normal to large facets so dense meshes read low-poly; Mesh faces uses the triangles. |
-| `material.facetAngle` | Facet size | number | `22` | 8–90 deg | Angular width of a coarse facet: 22 gives 150 facets on a sphere, 30 gives 54, 90 a cube. |
+| `material.facetMode` | Facets | select | `"coarse"` | `coarse` \| `mesh` \| `smooth` | Coarse snaps smooth normals to the triangles of a low-poly ball (already faceted meshes keep their faces); Mesh faces uses the triangles. |
+| `material.facetAngle` | Facet size | number | `22` | 8–90 deg | Angular width of a coarse facet: 22 gives a 294-facet ball, 30 gives 102 facets, 90 a cube. |
+| `material.facetTone` | Facet tone | number | `0.2` | 0–0.5 | Flat brightness step between facets inside each tone, so big planes read; 0 keeps exactly two tones. |
 | `material.facet` | Mesh facet blend | number | `1` | 0–1 | Mesh faces mode: 1 = flat triangles; 0 = the mesh normals. |
 | `material.shadowMargin` | Self-shadow margin | number | `0.35` | 0–0.8 | Cast shadows only where the surface faces the light by more than this N·L; below it the facets decide. |
 | `material.accent` | Accent colour | color | `"#e4572e"` |  | Parts close to this colour get the accent boost. |

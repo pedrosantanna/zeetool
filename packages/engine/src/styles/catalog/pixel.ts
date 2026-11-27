@@ -3,13 +3,13 @@ import { backgroundParams, boolParam, lightParams, numParam, shadowParams, type 
 
 /**
  * three.js `webgpu_postprocessing_pixel` (Kody King, MIT) look: the scene point-sampled on a grid of chunky pixels
- * (6 output px), Phong shading, a warm key with a hard (flat, pixel-crisp) ground shadow and self-shadowing, a high cool ambient so shadows stay readable, a tight
- * warm spot accent, a neutral solid background, and the example's edge rule computed on the low-res grid: depth jumps darken the near side
+ * (6 output px), Phong shading, a warm key whose hard shadow map lands on a shadow-catcher ground (pixel-crisp contact shadows,
+ * as on the example's floor) and on the content itself, a high cool ambient so shadows stay readable, a tight warm spot accent, a neutral solid background, and the example's edge rule computed on the low-res grid: depth jumps darken the near side
  * (0.4), creases between faces brighten the side facing the bias normal (0.3). The grid is pinned to the content so
  * it does not swim when the camera pans (the example's pixel-aligned frustum).
  */
 const LIGHTS: StyleLightSpec[] = [
-  { id: 'key', label: 'Key', kind: 'directional', color: '#fffecd', intensity: 1.5, azimuth: 45, elevation: 48, softness: 0, shadow: true },
+  { id: 'key', label: 'Key', kind: 'directional', color: '#fffecd', intensity: 1.5, azimuth: -40, elevation: 48, softness: 0, shadow: true },
   { id: 'ambient', label: 'Ambient', kind: 'ambient', color: '#757f8e', intensity: 3 },
   { id: 'spot', label: 'Accent spot', kind: 'spot', color: '#ffc100', intensity: 2.5, azimuth: 100, elevation: 40, softness: 0.35, angle: 16, shadow: false },
 ]
@@ -25,8 +25,8 @@ export const pixelStyle: StyleDef = {
   lights: LIGHTS,
   defaults: {
     background: { color: PIXEL_BACKGROUND, dark: PIXEL_DARK },
-    light: { azimuth: 45, elevation: 48, followCamera: false },
-    shadow: 'flat',
+    light: { azimuth: -40, elevation: 48, followCamera: false },
+    shadow: 'soft',
     outline: { ...LOOK_DEFAULTS.outline, enabled: false },
   },
   params: [
@@ -44,7 +44,7 @@ export const pixelStyle: StyleDef = {
     ...lightParams(LIGHTS[0]!, ['intensity']),
     ...lightParams(LIGHTS[1]!),
     ...lightParams(LIGHTS[2]!),
-    ...shadowParams({ type: 'flat', strength: 0.55 }, ['flat', 'soft', 'contact', 'none']),
+    ...shadowParams({ type: 'soft', strength: 0.6 }, ['soft', 'flat', 'contact', 'none']),
     ...backgroundParams({ color: PIXEL_BACKGROUND, dark: PIXEL_DARK }, [], ['color']),
   ],
 }

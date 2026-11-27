@@ -5,7 +5,7 @@
 // own shade tone (or the flat projection, or nothing).
 import { Color, Mesh, PlaneGeometry, Sphere } from 'three'
 import { clamp, dot, float, length, mix, normalWorld, select, smoothstep, step, vec3 } from 'three/tsl'
-import { coarseNormalWorld } from './lowpoly/coarse.js'
+import { coarseNormalWorld, isFacetedGeometry } from './lowpoly/coarse.js'
 import { registerStyle } from './registry.js'
 import { StyleBackground } from './shared/background.js'
 import { GroundShadow } from './shared/groundShadow.js'
@@ -41,13 +41,20 @@ export const createLowpolyStyle: StyleFactory = (ctx) => {
     return [lit, shade]
   }
 
+  // Sources whose geometry is already faceted (adapt `facet`, flat-shaded exports) keep their own faces in coarse mode.
+  let facetedSource = false
   const materials = new StyleMaterialCache((src) => {
-    const [lit, shade] = tones(sourceColorNode(src))
+    const [lit0, shade0] = tones(sourceColorNode(src))
     // Facet mode: 0 coarse (snapped normal, any mesh), 1 mesh faces (screen derivatives), 2 smooth.
     const mode = f('material.facetMode')
     const meshFacet = mix(normalWorld, flatNormalWorld(), f('material.facet')).normalize()
-    const coarse = coarseNormalWorld(f('material.facetAngle').mul(Math.PI / 180))
+    const coarse = facetedSource ? flatNormalWorld() : coarseNormalWorld(f('material.facetAngle').mul(Math.PI / 180))
     const n = select(mode.lessThan(0.5), coarse, select(mode.lessThan(1.5), meshFacet, normalWorld.normalize()))
+    // Facet tone: each facet gets its own flat brightness inside its tone (lit facets by N·L, shade facets by how much
+    // they face the sky), so big planes read while the two-tone split and the hard terminator stay.
+    const ft = f('material.facetTone')
+    const lit = lit0.mul(float(1).sub(ft.mul(float(1).sub(clamp(dot(n, lightDir), 0, 1)))))
+    const shade = shade0.mul(float(1).sub(ft.mul(0.7).mul(float(0.5).sub(n.y.mul(0.5)))))
     const ndl = dot(n, lightDir).sub(f('material.threshold'))
     // Self-shadow only where the real surface faces the light clearly: near the terminator the facets decide, so
     // the shadow map's smooth grazing edge never cuts a facet.
@@ -96,7 +103,10 @@ export const createLowpolyStyle: StyleFactory = (ctx) => {
   apply(ctx.params, ctx.env)
 
   return {
-    materialFor: (src) => materials.get(src),
+    materialFor: (src) => {
+      facetedSource = isFacetedGeometry(src.mesh.geometry)
+      return materials.get(src, facetedSource ? '|faceted' : '')
+    },
     lights: rig.objects,
     ground: flat.object,
     backgroundNode: background.node,

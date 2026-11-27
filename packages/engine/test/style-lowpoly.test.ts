@@ -93,3 +93,47 @@ describe('style lowpoly: look', () => {
     expect(STYLE_CATALOG.lowpoly.lights?.length).toBe(1)
   })
 })
+
+describe('style lowpoly: coarse facets', () => {
+  it('snaps directions to a finite set of triangle facets; axis-aligned faces keep their normal', async () => {
+    const { facetCellsPerSide, facetCount, snapNormalCpu } = await import('../src/styles/runtime/lowpoly/coarse.js')
+    expect(facetCellsPerSide((22 * Math.PI) / 180)).toBe(5)
+    expect(facetCellsPerSide((30 * Math.PI) / 180)).toBe(3)
+    expect(facetCellsPerSide(Math.PI / 2)).toBe(1)
+    for (const k of [3, 5]) {
+      for (const axis of [[1, 0, 0], [0, -1, 0], [0, 0, 1]] as [number, number, number][]) {
+        expect(snapNormalCpu(axis, k).map((v) => Math.round(v * 1e6) / 1e6)).toEqual(axis.map((v) => v + 0))
+      }
+      const seen = new Set<string>()
+      for (let i = 0; i < 40000; i++) {
+        // Fibonacci sphere directions.
+        const y = 1 - (2 * (i + 0.5)) / 40000
+        const r = Math.sqrt(1 - y * y)
+        const t = i * 2.399963
+        seen.add(snapNormalCpu([r * Math.cos(t), y, r * Math.sin(t)], k).map((v) => v.toFixed(4)).join())
+      }
+      expect(seen.size).toBe(facetCount(k))
+    }
+  })
+
+  it('the two halves of a cell shade differently (the terminator can run along the diagonal)', async () => {
+    const { snapNormalCpu } = await import('../src/styles/runtime/lowpoly/coarse.js')
+    // Cell (0, 0) of the +z face for k = 3: face coordinates in [-1, -1/3]; points on either side of its diagonal.
+    const a = snapNormalCpu([-0.9, -0.5, 1], 3)
+    const b = snapNormalCpu([-0.5, -0.9, 1], 3)
+    expect(a.join()).not.toBe(b.join())
+  })
+
+  it('detects already faceted geometry (adapt facet) and lets it keep its own faces', async () => {
+    const { SphereGeometry } = await import('three')
+    const { isFacetedGeometry } = await import('../src/styles/runtime/lowpoly/coarse.js')
+    const smooth = new SphereGeometry(1, 24, 16)
+    expect(isFacetedGeometry(smooth)).toBe(false)
+    expect(isFacetedGeometry(smooth.toNonIndexed())).toBe(false)
+    const faceted = smooth.toNonIndexed()
+    faceted.computeVertexNormals()
+    expect(isFacetedGeometry(faceted)).toBe(true)
+    const src = readFileSync(new URL('../src/styles/runtime/lowpoly.ts', import.meta.url), 'utf8')
+    expect(src).toContain('isFacetedGeometry(src.mesh.geometry)')
+  })
+})

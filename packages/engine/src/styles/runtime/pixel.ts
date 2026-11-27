@@ -13,12 +13,24 @@ import { StyleBackground } from './shared/background.js'
 import { StyleLightRig } from './shared/softLight.js'
 import { StyleUniforms } from './shared/uniforms.js'
 import { PixelGrid, viewDistance } from './pixel/grid.js'
+import { FIRST_OUTLINE_ID } from '../../post/outline.js'
 import type { AnyNode, StyleEnv, StyleFactory } from './types.js'
 
 type N = AnyNode
 
 /** World depth that counts as one unit of the example's 0..1 orthographic depth (its scene: ~2 units, depth range 9.9). */
 export const depthUnitOf = (radius: number, reach: number): number => Math.max(radius, 0.05) * 5 * reach
+
+/**
+ * CPU mirror of the depth term of `pixelEdgeFactor` (depths in depth units): the summed depth rise toward the four
+ * neighbours, each minus the slope the surface already has toward the opposite neighbour. A plane seen at a grazing
+ * angle rises steadily and gives ~0; the near side of a silhouette gives the jump.
+ */
+export function pixelDepthJump(z: number, zE: number, zW: number, zN: number, zS: number): number {
+  const c = (v: number) => Math.min(1, Math.max(0, v))
+  const jump = (a: number, b: number) => c(a - z - Math.max(z - b, 0))
+  return jump(zE, zW) + jump(zW, zE) + jump(zN, zS) + jump(zS, zN)
+}
 
 /**
  * The example's edge rule on the cell grid: returns the colour multiplier (1 − depthEdge × strength on the near side
@@ -38,8 +50,15 @@ export function pixelEdgeFactor(grid: PixelGrid, ids: N, idsDepth: N, frame: N, 
     const zW = sampleZ(-1, 0).toVar()
     const zN = sampleZ(0, -1).toVar()
     const zS = sampleZ(0, 1).toVar()
-    const diff = clamp(zE.sub(z), 0, 1).add(clamp(zW.sub(z), 0, 1)).add(clamp(zN.sub(z), 0, 1)).add(clamp(zS.sub(z), 0, 1))
-    const dei = floor(smoothstep(0.01, 0.02, diff).mul(2)).div(2).toVar()
+    // The example's rule sums the depth rise toward each neighbour. Under a perspective camera a plane seen at a grazing
+    // angle (the soft-shadow catcher, a floor) rises steadily from cell to cell and the whole far part of it read as a
+    // "depth edge" (a dark band at the top of each cell). The rise expected from the opposite neighbour (the surface's
+    // own slope) is subtracted first, so only real jumps count.
+    const jump = (a: N, b: N): N => clamp(a.sub(z).sub(max(z.sub(b), 0)), 0, 1)
+    const diff = jump(zE, zW).add(jump(zW, zE)).add(jump(zN, zS)).add(jump(zS, zN))
+    // Only content darkens: the ground catcher and the flat shadow draw into the id pass as background (id < 2).
+    const content = step(FIRST_OUTLINE_ID - 0.5, ids.sample(grid.uvOf(cell)).w)
+    const dei = floor(smoothstep(0.01, 0.02, diff).mul(2)).div(2).mul(content).toVar()
     const neighbour = (dx: number, dy: number, zn: N): N => {
       const nn = sampleN(dx, dy)
       const depthIndicator = clamp(sign(zn.sub(z).mul(0.25).add(0.0025)), 0, 1)
