@@ -32,3 +32,9 @@ zee/renders/
 
 # large downloaded assets go through the asset fetch script, not git
 assets/cache/
+
+# Third-party reference images (not redistributable)
+docs/references/characters/*
+!docs/references/characters/README.md
+docs/references/shaders/*
+!docs/references/shaders/README.md
