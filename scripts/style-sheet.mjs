@@ -458,7 +458,7 @@ async function main() {
       const file = path.join(outDir, `${id}${suffix}.png`)
       await fs.writeFile(file, PNG.sync.write(sheet))
       // Console errors and warnings of this style's pages (the WebGL2 fallback notice aside), next to the sheet.
-      const lines = [...new Set(notes)].filter((l) => !/WebGPU is not available/.test(l))
+      const lines = [...new Set(notes)].filter((l) => !/WebGPU is not available|No available adapters|GPU stall due to ReadPixels/.test(l))
       const consoleFile = path.join(outDir, `${id}${suffix}.console.json`)
       if (lines.length > 0) await fs.writeFile(consoleFile, JSON.stringify(lines, null, 2) + '\n')
       else await fs.rm(consoleFile, { force: true })
