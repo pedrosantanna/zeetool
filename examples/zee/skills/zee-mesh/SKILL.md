@@ -49,7 +49,7 @@ Every field of every op: `references/mesh-ops.md`.
 
 ## Example: bracket with two holes
 
-An L bracket: two boxes joined, then two cylinders (rotated 90 degrees on X so they point along z) drilled through the flat bar. The same file is in `examples/zee/objects/csg-bracket.object.json`.
+An L bracket: two boxes joined, then two cylinders (rotated 90 degrees on X so they point along z) drilled through the flat bar. The e2e fixture workspace holds the same file at `packages/app/e2e/fixtures/workspace/objects/csg-bracket.object.json`.
 
 ```json
 {
@@ -195,7 +195,7 @@ Options: `pos`, `rot` (radians, XYZ), `scale` (`[x, y, z]`); `part` (meshes with
 
 ### Examples
 
-`examples/zee/objects/illustrations/` holds 33 code-modeled objects (shops, street furniture, props, people, two street scenes), ported from the maintainer's Snuffle illustration library. `shop-plain.object.json` reuses `shop.model.js` with `"params": { "sign": false }`. Start a new model by copying the closest one.
+A model module is a single file with no imports that returns a `THREE.Group` built with `kit`; one module can serve several objects through `"params"` (for example a shop with `"params": { "sign": false }`). The small fixtures in `packages/engine/test/fixtures/models/` (`box`, `parts`) show the pattern, including part groups tagged with `entryDelay`. Start a new model by copying a similar module from the workspace.
 
 ### Troubleshooting
 

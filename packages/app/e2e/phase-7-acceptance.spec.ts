@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './helpers/test'
-import { createWorkspace, type DevServer, EXAMPLES, removeWorkspace, startDev, type Workspace, writeRawObject } from './helpers/workspace'
+import { createWorkspace, type DevServer, FIXTURE_WORKSPACE, removeWorkspace, startDev, type Workspace, writeRawObject } from './helpers/workspace'
 import { frameCount, STYLE_IDS } from '../../engine/dist/index.js'
 
 // Phase 7 acceptance (styles), driven on one Stage in the dev server's page (the engine source through Vite):
@@ -17,7 +17,7 @@ let dev: DevServer
 test.beforeEach(async () => {
   ws = await createWorkspace()
   // The example's own look is dropped: the baseline is the unstyled stage.
-  const { look: _look, ...hero } = JSON.parse(await fs.readFile(path.join(EXAMPLES, 'objects/hero-stylized.object.json'), 'utf8'))
+  const { look: _look, ...hero } = JSON.parse(await fs.readFile(path.join(FIXTURE_WORKSPACE, 'objects/hero-stylized.object.json'), 'utf8'))
   await writeRawObject(ws, 'hero', { ...hero, id: 'hero', activeAnimation: 'walk' })
   dev = await startDev(ws)
 })

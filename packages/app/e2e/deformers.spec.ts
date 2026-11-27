@@ -1,7 +1,7 @@
 import { expect, test } from './helpers/test'
 import {
   blurInputs,
-  copyExampleWorkspace,
+  copyFixtureWorkspace,
   expectViewportChangedFrom,
   expectViewportRendered,
   openFromInventory,
@@ -20,7 +20,7 @@ let ws: Workspace
 let server: DevServer
 
 test.beforeEach(async () => {
-  ws = await copyExampleWorkspace()
+  ws = await copyFixtureWorkspace()
   server = await startDev(ws)
 })
 

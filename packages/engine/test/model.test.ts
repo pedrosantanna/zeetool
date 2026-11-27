@@ -12,7 +12,7 @@ import { parseObjectFile } from '../src/schema/object.js'
 import * as root from '../src/index.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const ILLUSTRATIONS = path.resolve(here, '../../../examples/zee/objects/illustrations')
+const MODEL_FIXTURES = path.resolve(here, 'fixtures/models')
 
 const close = (a: Vector3, b: [number, number, number]) => {
   expect(a.x).toBeCloseTo(b[0], 6)
@@ -215,22 +215,17 @@ describe('loadMesh (model)', () => {
   })
 })
 
-describe('example illustrations', () => {
-  const objects = fs.readdirSync(ILLUSTRATIONS).filter((f) => f.endsWith('.object.json'))
-
-  it('ports the whole reference library', () => {
-    expect(objects.length).toBe(33)
-    expect(fs.readdirSync(ILLUSTRATIONS).filter((f) => f.endsWith('.model.js')).length).toBe(32)
-  })
+describe('fixture models', () => {
+  const objects = fs.readdirSync(MODEL_FIXTURES).filter((f) => f.endsWith('.object.json'))
 
   for (const file of objects) {
     it(`${file} builds in Node with meshes, finite bounds and a deterministic idle`, async () => {
-      const parsed = parseObjectFile(JSON.parse(fs.readFileSync(path.join(ILLUSTRATIONS, file), 'utf8')), file)
+      const parsed = parseObjectFile(JSON.parse(fs.readFileSync(path.join(MODEL_FIXTURES, file), 'utf8')), file)
       expect(parsed.id).toBe(file.replace('.object.json', ''))
-      // Props keep the kit's per-part colours; a material override is allowed (the mannequin example has one).
+      // Props keep the kit's per-part colours; a material override is allowed .
       expect(Array.isArray(parsed.materials)).toBe(true)
       if (parsed.mesh.kind !== 'model') throw new Error('expected a model mesh')
-      const source = fs.readFileSync(path.resolve(ILLUSTRATIONS, parsed.mesh.module), 'utf8')
+      const source = fs.readFileSync(path.resolve(MODEL_FIXTURES, parsed.mesh.module), 'utf8')
       expect(hasModuleImports(source)).toBe(false)
       const obj = await loadModelFromSource(source, { module: parsed.mesh.module, params: parsed.mesh.params })
       const list = meshes(obj)

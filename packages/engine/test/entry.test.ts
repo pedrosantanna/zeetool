@@ -22,7 +22,7 @@ import { loadModelFromSource } from '../src/model/loadModel.js'
 import { parseObjectFile, serializeObjectFile } from '../src/schema/object.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const ILLUSTRATIONS = path.resolve(here, '../../../examples/zee/objects/illustrations')
+const MODEL_FIXTURES = path.resolve(here, 'fixtures/models')
 
 const box = (w: number, h: number, d: number, y = 0) => {
   const m = new Mesh(new BoxGeometry(w, h, d).translate(0, h / 2, 0), new MeshStandardMaterial())
@@ -39,9 +39,9 @@ function snapshot(root: Object3D): string[] {
 }
 
 async function buildExample(id: string): Promise<Object3D> {
-  const file = parseObjectFile(JSON.parse(fs.readFileSync(path.join(ILLUSTRATIONS, `${id}.object.json`), 'utf8')), id)
+  const file = parseObjectFile(JSON.parse(fs.readFileSync(path.join(MODEL_FIXTURES, `${id}.object.json`), 'utf8')), id)
   if (file.mesh.kind !== 'model') throw new Error('expected a model mesh')
-  const source = fs.readFileSync(path.resolve(ILLUSTRATIONS, file.mesh.module), 'utf8')
+  const source = fs.readFileSync(path.resolve(MODEL_FIXTURES, file.mesh.module), 'utf8')
   const content = await loadModelFromSource(source, { module: file.mesh.module, params: file.mesh.params })
   // The Stage runs motion on the content under zeeRoot, under the file transform.
   const outer = new Group()
@@ -185,7 +185,7 @@ describe('PartMotion', () => {
   })
 
   it('is deterministic: the same time gives the same transforms whatever came before', async () => {
-    for (const id of ['box', 'bench', 'corner']) {
+    for (const id of ['box', 'parts']) {
       const content = await buildExample(id)
       const m = new PartMotion(content, { entry: true, idle: true })
       const times = [0.05, 0.4, 0.9, m.entryDuration - 0.01, m.entryDuration + 1.3, m.entryDuration + 7.7]
@@ -273,17 +273,23 @@ describe('object file motion', () => {
     expect(() => parseObjectFile({ ...base, motion: { spin: true } }, 'thing.object.json')).toThrow()
   })
 
-  it('is on for every example illustration, which opens with a look and round-trips byte for byte', () => {
+  it('parts fixture finds three entry parts with delays [0, 0.1, 0.5]', async () => {
+    const content = await buildExample('parts')
+    expect(findEntryParts(content).map((p) => p.delay)).toEqual([0, 0.1, 0.5])
+    const file = parseObjectFile(JSON.parse(fs.readFileSync(path.join(MODEL_FIXTURES, 'parts.object.json'), 'utf8')), 'parts')
+    expect(file.motion).toEqual({ entry: true, idle: true })
+  })
+
+  it('is on for every model fixture, which opens with a look and round-trips byte for byte', () => {
     const styles = new Set<string>()
-    for (const f of fs.readdirSync(ILLUSTRATIONS).filter((x) => x.endsWith('.object.json'))) {
-      const raw = fs.readFileSync(path.join(ILLUSTRATIONS, f), 'utf8')
+    for (const f of fs.readdirSync(MODEL_FIXTURES).filter((x) => x.endsWith('.object.json'))) {
+      const raw = fs.readFileSync(path.join(MODEL_FIXTURES, f), 'utf8')
       const file = parseObjectFile(JSON.parse(raw), f)
       expect(file.motion, f).toEqual({ entry: true, idle: true })
       expect(file.look, f).toBeDefined()
       styles.add(file.look!.style)
       expect(serializeObjectFile(file)).toBe(raw)
     }
-    // The library is the illustration set; a few props showcase other styles.
     expect(styles.has('illustration')).toBe(true)
   })
 })

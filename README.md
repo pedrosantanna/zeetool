@@ -7,7 +7,7 @@ Zee Tool is an open-source toolkit for AI-assisted production of 3D assets: illu
 | ![Toon torus](docs/media/toon-torus.png) | ![CSG bracket](docs/media/csg-bracket.png) | ![Stylized character](docs/media/hero-stylized.png) |
 | Toon shader preset | Procedural CSG | Generated character |
 
-Rendered with `zee-tool render` from `examples/zee`.
+Committed screenshots, rendered with `zee-tool render` from the fixture workspace in `packages/app/e2e/fixtures/workspace`.
 
 ## Features
 
@@ -55,7 +55,7 @@ From source (Node 22 or newer, pnpm 10):
 
 ```bash
 pnpm install
-pnpm dev               # app on http://localhost:3002, workspace in examples/zee
+pnpm dev               # app on http://localhost:3002, workspace in examples/zee (a copy of the init template)
 ```
 
 ## Use it with agents
@@ -74,7 +74,7 @@ packages/engine   Three.js core: schemas, shader presets, rig, deformers, animat
 packages/app      the UI (React, Vite, Tailwind, Base UI) with its own shell
 packages/cli      the zee-tool binary
 skills/           SKILL.md files for agents
-examples/zee/     example workspace used by pnpm dev
+examples/zee/     workspace used by pnpm dev (a copy of the init template)
 assets/base/      redistributed CC0 base assets, each with a license
 docs/             design spec, REFERENCES.md, media
 scripts/          fixtures, doc generation, packaging check

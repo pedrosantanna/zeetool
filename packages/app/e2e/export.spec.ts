@@ -4,7 +4,7 @@ import { expect, test } from './helpers/test'
 import { primitiveGeometry } from '../../engine/dist/mesh/index.js'
 import { glbStats } from './helpers/gltf'
 import {
-  copyExampleWorkspace,
+  copyFixtureWorkspace,
   openFromInventory,
   readObject,
   removeWorkspace,
@@ -21,7 +21,7 @@ let ws: Workspace
 let server: DevServer
 
 test.beforeEach(async () => {
-  ws = await copyExampleWorkspace()
+  ws = await copyFixtureWorkspace()
   server = await startDev(ws)
 })
 
@@ -91,7 +91,7 @@ test('toon torus exports to GLB, OBJ, STL, PLY and USDZ; the GLB keeps the trian
   expect(usdz.toString('latin1', 30, 30 + usdz.readUInt16LE(26))).toMatch(/\.usda?$/)
 
   expect((await fs.readdir(path.join(ws.root, 'exports'))).sort()).toEqual(
-    ['.gitignore', 'toon-torus.glb', 'toon-torus.obj', 'toon-torus.ply', 'toon-torus.stl', 'toon-torus.usdz'].sort(),
+    ['.gitkeep', 'toon-torus.glb', 'toon-torus.obj', 'toon-torus.ply', 'toon-torus.stl', 'toon-torus.usdz'].sort(),
   )
 })
 

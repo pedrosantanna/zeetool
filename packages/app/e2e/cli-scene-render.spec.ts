@@ -1,7 +1,7 @@
 import { expect, test } from './helpers/test'
 import { frameCount } from '../../engine/dist/index.js'
 import {
-  copyExampleWorkspace,
+  copyFixtureWorkspace,
   gifFrameCount,
   nonBackgroundRatio,
   readScene,
@@ -20,7 +20,7 @@ import {
 let ws: Workspace
 
 test.beforeEach(async () => {
-  ws = await copyExampleWorkspace()
+  ws = await copyFixtureWorkspace()
 })
 
 test.afterEach(async () => {

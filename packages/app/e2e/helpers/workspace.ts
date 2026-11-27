@@ -27,8 +27,10 @@ type PrimitiveKind = Extract<ObjectFile['mesh'], { kind: 'primitive' }>['primiti
 const FIXTURE_GLB = path.resolve(import.meta.dirname, '../../../engine/test/fixtures/cube.glb')
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const CLI_BIN = path.join(REPO_ROOT, 'packages/cli/bin/zee-tool.mjs')
-/** Example content shipped with the repo (`examples/zee/`). */
-export const EXAMPLES = path.join(REPO_ROOT, 'examples/zee')
+/** Mini workspace used by the e2e specs (objects, scenes, a shader module, `zee.config.ts`). */
+export const FIXTURE_WORKSPACE = path.join(REPO_ROOT, 'packages/app/e2e/fixtures/workspace')
+/** @deprecated Use `FIXTURE_WORKSPACE`; kept as an alias for one task. */
+export const EXAMPLES = FIXTURE_WORKSPACE
 
 /** Stage background (#1e1e1e). */
 const BG = 30
@@ -128,9 +130,9 @@ export async function writeShader(ws: Workspace, name: string, source: string): 
   return `../shaders/${name}`
 }
 
-/** Reads a file from the repo's example workspace, e.g. `shaders/stripes.tsl.js`. */
+/** Reads a file from the fixture workspace, e.g. `shaders/stripes.tsl.js`. */
 export async function readExample(rel: string): Promise<string> {
-  return fs.readFile(path.join(EXAMPLES, rel), 'utf8')
+  return fs.readFile(path.join(FIXTURE_WORKSPACE, rel), 'utf8')
 }
 
 export interface CliResult {
@@ -300,11 +302,11 @@ export async function expectViewportRendered(page: Page): Promise<PNG> {
 // Phase 2: scenes, timeline, video
 // ---------------------------------------------------------------------------------------------
 
-/** A temp folder holding a copy of the repo's example workspace (`examples/zee/` → `<tmp>/zee/`). */
-export async function copyExampleWorkspace(): Promise<Workspace> {
+/** A temp folder holding a copy of the fixture workspace (`e2e/fixtures/workspace/` → `<tmp>/zee/`). */
+export async function copyFixtureWorkspace(): Promise<Workspace> {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'zee-e2e-'))
   const root = path.join(tmp, 'zee')
-  await fs.cp(EXAMPLES, root, { recursive: true })
+  await fs.cp(FIXTURE_WORKSPACE, root, { recursive: true })
   return { tmp, root, objects: path.join(root, 'objects') }
 }
 

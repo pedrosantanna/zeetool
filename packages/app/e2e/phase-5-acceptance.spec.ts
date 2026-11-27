@@ -6,7 +6,7 @@ import type { ShaderGraph } from '../../engine/dist/index.js'
 import { glbStats } from './helpers/gltf'
 import {
   blurInputs,
-  copyExampleWorkspace,
+  copyFixtureWorkspace,
   expectViewportChangedFrom,
   expectViewportRendered,
   openFromInventory,
@@ -34,7 +34,7 @@ const CONFIG = `export default {
 `
 
 test.beforeEach(async () => {
-  ws = await copyExampleWorkspace()
+  ws = await copyFixtureWorkspace()
   await fs.writeFile(path.join(ws.root, 'zee.config.ts'), CONFIG)
   server = await startDev(ws)
 })

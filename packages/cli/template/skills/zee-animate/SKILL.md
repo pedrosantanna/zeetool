@@ -66,11 +66,11 @@ Motions are offsets on top of the object's own `transform`, and they export in G
 "activeAnimation": "idle"
 ```
 
-`examples/zee/objects/hero-stylized.object.json` is the full file.
+This is the full pattern: a character object with two loop animations and `activeAnimation` set.
 
 ## Example: spinning gem
 
-`examples/zee/objects/spinning-gem.object.json`:
+A gem with one loop animation that spins it:
 
 ```json
 "animations": [
@@ -81,7 +81,7 @@ Motions are offsets on top of the object's own `transform`, and they export in G
 
 ## Example: two instances, out of step
 
-`examples/zee/scenes/walk-cycle.scene.json`: the hero walks and the runner runs, 0.3 s later.
+A scene that plays the same loop on two character instances with different offsets: the hero walks and the runner runs, 0.3 s later.
 
 ```json
 { "id": "runner", "object": "../objects/runner-videogame.object.json",
@@ -91,7 +91,7 @@ Motions are offsets on top of the object's own `transform`, and they export in G
 
 ## Example: twisted, tapered column
 
-`examples/zee/objects/twisted-column.object.json`:
+A column with a taper and a twist deformer:
 
 ```json
 "deformers": [

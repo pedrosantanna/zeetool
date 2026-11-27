@@ -39,7 +39,7 @@ Params, ranges and styles: `references/character-params.md`.
 
 ## Example: stylized hero
 
-`examples/zee/objects/hero-stylized.object.json` (abridged):
+A stylized hero (abridged):
 
 ```json
 {
@@ -55,9 +55,9 @@ Params, ranges and styles: `references/character-params.md`.
 
 ## Example: low-poly runner
 
-`examples/zee/objects/runner-videogame.object.json` uses `"style": "videogame"`, `genderPresentation` -0.3 and a `run` loop at speed 1.2.
+A runner object uses `"style": "videogame"`, `genderPresentation` -0.3 and a `run` loop at speed 1.2.
 
-Put both in `examples/zee/scenes/walk-cycle.scene.json` to see them move.
+Put both in one scene file to see them move.
 
 ## Troubleshooting
 

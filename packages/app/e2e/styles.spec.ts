@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './helpers/test'
-import { createWorkspace, type DevServer, EXAMPLES, removeWorkspace, startDev, type Workspace, writeRawObject } from './helpers/workspace'
+import { createWorkspace, type DevServer, FIXTURE_WORKSPACE, removeWorkspace, startDev, type Workspace, writeRawObject } from './helpers/workspace'
 import { STYLE_IDS } from '../../engine/dist/index.js'
 
 // Style foundation (phase 7.1), driven on a Stage in the dev server's page (the engine source through Vite):
@@ -20,7 +20,7 @@ let dev: DevServer
 test.beforeEach(async () => {
   ws = await createWorkspace()
   // The example's own look (if the example workspace sets one) is dropped: the baseline is the unstyled stage.
-  const { look: _look, ...hero } = JSON.parse(await fs.readFile(path.join(EXAMPLES, 'objects/hero-stylized.object.json'), 'utf8'))
+  const { look: _look, ...hero } = JSON.parse(await fs.readFile(path.join(FIXTURE_WORKSPACE, 'objects/hero-stylized.object.json'), 'utf8'))
   await writeRawObject(ws, 'hero', { ...hero, id: 'hero', activeAnimation: 'walk' })
   await fs.copyFile(FIXTURE, path.join(ws.objects, 'checker.glb'))
   await writeRawObject(ws, 'checker', { version: 3, id: 'checker', name: 'Checker', mesh: { kind: 'glb', src: './checker.glb' } })

@@ -4,7 +4,7 @@ import { PNG } from 'pngjs'
 import { expect, test } from './helpers/test'
 import {
   createWorkspace,
-  EXAMPLES,
+  FIXTURE_WORKSPACE,
   gifFrameCount,
   gifFrameData,
   readWorkspaceFile,
@@ -23,8 +23,8 @@ let ws: Workspace
 
 test.beforeEach(async () => {
   ws = await createWorkspace()
-  await fs.copyFile(path.join(EXAMPLES, 'objects/illustrations/box.model.js'), path.join(ws.objects, 'box.model.js'))
-  const file = JSON.parse(await fs.readFile(path.join(EXAMPLES, 'objects/illustrations/box.object.json'), 'utf8'))
+  await fs.copyFile(path.join(FIXTURE_WORKSPACE, 'objects/illustrations/box.model.js'), path.join(ws.objects, 'box.model.js'))
+  const file = JSON.parse(await fs.readFile(path.join(FIXTURE_WORKSPACE, 'objects/illustrations/box.object.json'), 'utf8'))
   file.look = { style: 'illustration', background: { color: '#96A2FF', dark: '#222169' }, shadow: 'flat' }
   file.motion = { entry: true, idle: true }
   await writeRawObject(ws, 'box', file)

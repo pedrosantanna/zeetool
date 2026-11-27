@@ -62,7 +62,7 @@ When the result is not what you expected, check in this order: `materials` (expl
 ]
 ```
 
-See `examples/zee/objects/toon-torus.object.json`. Params you leave out use the defaults.
+A toon material is a `preset: "toon"` entry in `materials`. Params you leave out use the defaults.
 
 ## Example: module material
 

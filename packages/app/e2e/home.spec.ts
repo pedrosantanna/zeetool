@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from './helpers/test'
 import {
-  copyExampleWorkspace,
+  copyFixtureWorkspace,
   removeWorkspace,
   startDev,
   waitForViewportReady,
@@ -17,7 +17,7 @@ let ws: Workspace
 let server: DevServer
 
 test.beforeEach(async () => {
-  ws = await copyExampleWorkspace()
+  ws = await copyFixtureWorkspace()
   server = await startDev(ws)
 })
 

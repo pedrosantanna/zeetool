@@ -130,10 +130,10 @@ async function prepareWorkspace() {
   const sheet = path.join(objects, 'sheet')
   await fs.mkdir(sheet, { recursive: true })
   await fs.writeFile(path.join(sheet, 'shape.model.js'), SHAPE_MODULE)
-  await fs.copyFile(fromRoot('examples/zee/objects/illustrations/box.model.js'), path.join(sheet, 'box.model.js'))
+  await fs.copyFile(fromRoot('packages/app/e2e/fixtures/workspace/objects/illustrations/box.model.js'), path.join(sheet, 'box.model.js'))
   await fs.copyFile(fromRoot('packages/engine/test/fixtures/checker.glb'), path.join(sheet, 'checker.glb'))
-  const hero = JSON.parse(await fs.readFile(fromRoot('examples/zee/objects/hero-stylized.object.json'), 'utf8'))
-  const box = JSON.parse(await fs.readFile(fromRoot('examples/zee/objects/illustrations/box.object.json'), 'utf8'))
+  const hero = JSON.parse(await fs.readFile(fromRoot('packages/app/e2e/fixtures/workspace/objects/hero-stylized.object.json'), 'utf8'))
+  const box = JSON.parse(await fs.readFile(fromRoot('packages/app/e2e/fixtures/workspace/objects/illustrations/box.object.json'), 'utf8'))
   for (const shape of ['sphere', 'rbox', 'knot']) {
     await writeJson(path.join(sheet, `${shape}.object.json`), {
       version: 3,

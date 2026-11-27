@@ -4,7 +4,7 @@ import { frameCount } from '../../engine/dist/index.js'
 import {
   addToScene,
   blurInputs,
-  copyExampleWorkspace,
+  copyFixtureWorkspace,
   diffRatio,
   gifFrameCount,
   gifFrameData,
@@ -35,7 +35,7 @@ let ws: Workspace
 let server: DevServer
 
 test.beforeEach(async () => {
-  ws = await copyExampleWorkspace()
+  ws = await copyFixtureWorkspace()
   server = await startDev(ws)
 })
 

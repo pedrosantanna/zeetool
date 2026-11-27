@@ -53,7 +53,7 @@ npx zee-tool render <scene-id|path> --preset <image-or-video-preset-id> [--time 
 
 ## Example: static product shot
 
-`examples/zee/scenes/product-shot.scene.json` (abridged): one cube, softbox light, sky environment, and a slow camera dolly.
+A product shot scene (abridged): one cube, softbox light, sky environment, and a slow camera dolly.
 
 ```json
 {
@@ -73,7 +73,7 @@ For a still: `npx zee-tool render product-shot --preset hd`. For a clip: `--pres
 
 ## Example: looping turntable
 
-`examples/zee/scenes/showcase.scene.json` spins three objects with one track each over 4 s. Add `bloom` and `vignette` under `post.effects` for polish.
+A showcase scene can spin three objects with one track each over 4 s. Add `bloom` and `vignette` under `post.effects` for polish.
 
 ```json
 "timeline": {
