@@ -11,9 +11,14 @@ reaches meshes whose object has `materials: []` (see `../SKILL.md`). Fit data pe
 | `source` | Source | 0 | none | flat | on | 0 | The mesh keeps its own materials, the scene its lights and post. |
 | `illustration` | Illustration | 0 | none | flat | on | 4 | Two tones, ink outlines and a flat cast shadow that take their colour from the background. |
 | `lineart` | Line art | 0 | none | flat | on | 8 | Flat white fills with a single-colour ink outline, a heavier silhouette and a pale flat shadow. |
+| `sketch` | Sketch | 0 | none | contact | off | 0 | One-ink construction sketch: tinted tone fills under thick-thin lines that overshoot. |
 | `grain` | Grain | 2 | `grain`, `grade` | soft | off | 7 | Saturated poster gradients broken up by film grain in the shade, with a long hard shadow. |
 | `toon` | Toon | 2 | `grade` | contact | on | 15 | Banded cel shading with a tinted shade, a hard highlight, a rim light and an ink outline. |
+| `paint` | Paint | 0 | none | contact | off | 0 | Gouache planes with warm light, violet shade and brush-broken edges. |
+| `drybrush` | Dry brush | 0 | none | contact | off | 0 | Flat gouache with dry-brush shadow edges and a coloured hand-drawn line. |
+| `screentone` | Screentone | 0 | none | contact | off | 0 | Vector realism: smooth gradients, hard shadow shapes, halftone highlights and grain. |
 | `pixel` | Pixel | 3 | `pixel` | soft | off | 4 | Chunky pixels with normal and depth edge highlights. |
+| `sprite` | Sprite | 0 | none | contact | off | 0 | Isometric pixel-art sprite: three flat tones per hue and a dark one-pixel outline. |
 | `retro` | Retro | 2 | `retro` | none | off | 7 | Low-res faceted shading with posterized colour and vertex jitter. |
 | `dither` | Dither | 0 | `pixel`, `dither`, `palette`, `outline` | flat | off | 10 | Cel bands in a small fixed palette with ordered dithering. |
 | `subsurface` | Subsurface | 3 | `tone`, `bloom`, `grain`, `vignette` | soft | off | 18 | Light glowing through the surface, lit from behind. |
@@ -21,12 +26,15 @@ reaches meshes whose object has `materials: []` (see `../SKILL.md`). Fit data pe
 | `clay` | Clay | 3 | `tone`, `ao`, `bevel`, `grain`, `vignette` | soft | off | 17 | Matte pastel clay under a large soft light. |
 | `felt` | Felt | 4 | `ao`, `dof`, `bloom`, `grain`, `vignette`, `tone` | soft | off | 23 | Needle-felted wool: fibre shells with flyaways, a fuzzy rim, warm soft light on a red gradient. |
 | `lowpoly` | Low poly | 1 | none | soft | off | 16 | Faceted flat colour: two tones per surface split by a hard terminator and hard self-shadows. |
+| `gradient` | Gradient | 0 | none | contact | off | 0 | Hand-painted gradients: hue-shifted top-to-bottom ramps and soft blob shadows. |
 | `poster` | Poster | 1 | `canvas` | none | off | 11 | Hard-edge painting: three flat tones per hue on canvas, no gradients, no outlines. |
 | `riso` | Riso | 2 | `screen`, `print` | flat | off | 15 | Two to four spot inks with halftone and stipple shade, overprint and misregistration on paper. |
 | `ink` | Ink | 1 | `print`, `paper` | flat | on | 7 | Paper and one ink: thin outlines, solid ink shade and cast shadows, misregistered print on grainy paper. |
+| `duotone` | Duotone | 0 | none | contact | off | 0 | Clay render mapped to two colours, with ambient occlusion, a thin line and halation. |
 | `hatch` | Hatch | 2 | `paper` | soft | on | 15 | Flat fills and bold outlines with engraved hatch and cross-hatch in the shade, on cream paper. |
 | `wire` | Wire | 0 | `silhouette` | none | off | 11 | Duotone: a solid ink fill with the mesh edges drawn as thin lines in the background colour. |
 | `hologram` | Hologram | 0 | `bloom`, `chroma`, `crt` | none | off | 23 | Glowing fresnel edges, scanlines, flicker and glitch slices, with bloom on a dark grid. |
+| `nocturne` | Nocturne | 0 | none | contact | off | 0 | Night gradient: forms glow from the waterline up under a starry sky. |
 | `ocean` | Ocean | 3 | `tone`, `bloom` | contact | off | 19 | Objects afloat on an animated sea with sun glint and reflections under an open sky. |
 
 ## source
@@ -58,6 +66,10 @@ No material parameters: the style does not change the authored materials, or has
 | `material.flatShade` | Flat shade | number | `0.82` | 0–1 | Flat colour: brightness of the shaded side. |
 | `material.flatTint` | Flat ambient tint | number | `0.35` | 0–1 | Flat colour: how much of the background hue tints the shade. |
 | `material.flatDark` | Flat dark mix | number | `0.05` | 0–1 | Flat colour: how far the shade mixes toward the background dark tone. |
+
+## sketch
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
 
 ## grain
 
@@ -95,6 +107,18 @@ No material parameters: the style does not change the authored materials, or has
 | `material.rimStrength` | Rim strength | number | `0.75` | 0–1 |  |
 | `material.rimLitOnly` | Rim only toward the rim light | boolean | `true` |  |  |
 
+## paint
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
+
+## drybrush
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
+
+## screentone
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
+
 ## pixel
 
 `look.params` key, then type, default and range.
@@ -105,6 +129,10 @@ No material parameters: the style does not change the authored materials, or has
 | `material.specular` | Specular | number | `0.25` | 0–1 | Strength of the Phong highlight. |
 | `material.emissive` | Self-illumination | number | `0` | 0–1 | Adds the base colour as emission (the example crystal glows). |
 | `material.flat` | Flat shading | boolean | `false` |  | Faceted normals (crystals, low-poly props). |
+
+## sprite
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
 
 ## retro
 
@@ -268,6 +296,10 @@ No material parameters: the style does not change the authored materials, or has
 | `material.accentBoost` | Accent boost | number | `0` | 0–1 | Saturation and value boost of the accent parts. |
 | `material.accentRange` | Accent range | number | `0.25` | 0.02–1 |  |
 
+## gradient
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
+
 ## poster
 
 `look.params` key, then type, default and range.
@@ -321,6 +353,10 @@ No material parameters: the style does not change the authored materials, or has
 | `material.density` | Ink density | number | `0.95` | 0.5–1 |  |
 | `material.toneBand` | Second tone band | number | `0.18` | 0–0.6 | Width (in light) of a lighter tint just above the shade threshold. |
 | `material.tone` | Second tone density | number | `0` | 0–0.6 | 0 turns the second tone off; 0.35 is a classic 35% screen. |
+
+## duotone
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
 
 ## hatch
 
@@ -391,6 +427,10 @@ No material parameters: the style does not change the authored materials, or has
 | `material.glitchRate` | Glitch rate | number | `3` | 0–20 Hz |  |
 | `material.glitchSlices` | Glitch slices | number | `24` | 2–120 | Slices over the content height. |
 | `material.glitchOffset` | Glitch offset | number | `0.05` | 0–0.3 | Largest sideways jump, as a fraction of the content height. |
+
+## nocturne
+
+No material parameters: the style does not change the authored materials, or has nothing to tune there.
 
 ## ocean
 

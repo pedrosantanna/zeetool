@@ -200,6 +200,19 @@ export function backgroundParams(
   return out
 }
 
+/**
+ * `background.floor` (a ground plane in its own colour), `background.floorColor` and `background.floorFade` (0 keeps a
+ * crisp horizon, 1 melts the floor into the background a few content radii away). Runtime: `shared/floor.ts`.
+ */
+export function floorParams(def: { on: boolean; color: string; fade?: number }, primary: readonly string[] = []): StyleParamDef[] {
+  const p = (key: string): Extra => (primary.includes(key) ? { primary: true } : {})
+  return [
+    boolParam('background', 'floor', 'Floor', def.on, { description: 'A ground plane in its own colour under the content.', ...p('floor') }),
+    colorParam('background', 'floorColor', 'Floor colour', def.color, p('floorColor')),
+    numParam('background', 'floorFade', 'Floor fade', def.fade ?? 0, 0, 1, 0.01, { description: '0 keeps a crisp horizon; 1 melts the floor into the background with distance.', ...p('floorFade') }),
+  ]
+}
+
 /** `outline.on`, `outline.width` (px), `outline.crease` (degrees) and `outline.color`. */
 export function outlineParams(def: LookOutline, primary: readonly string[] = []): StyleParamDef[] {
   const p = (key: string): Extra => (primary.includes(key) ? { primary: true } : {})
@@ -223,6 +236,21 @@ export interface StyleDefaults {
   outline: LookOutline
 }
 
+/**
+ * A named set of parameter values of a style: another reference the same technique reaches. Applying a preset writes
+ * its `params` into `look.params` (over the style defaults); nothing else is stored, so a preset is a starting point
+ * like the style itself.
+ */
+export interface StylePreset {
+  /** Lower-case id, unique within the style. */
+  id: string
+  label: string
+  /** One line: what it looks like and where it comes from. */
+  description: string
+  /** Values keyed `<group>.<key>`; only the ones that differ from the style defaults. */
+  params: Readonly<Record<string, ParamValue>>
+}
+
 export interface StyleDef {
   id: StyleId
   label: string
@@ -233,6 +261,8 @@ export interface StyleDef {
   defaults: StyleDefaults
   /** The light rig (each light's parameters are in `params`, group `light:<id>`). */
   lights?: readonly StyleLightSpec[]
+  /** Named parameter sets (see `StylePreset`). */
+  presets?: readonly StylePreset[]
 }
 
 /** Defaults for catalog stubs: automatic background, the look key light, a contact shadow, no outline. */

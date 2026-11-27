@@ -3,7 +3,7 @@
 // Each style owns its file under catalog/; this file only aggregates them.
 import { STYLE_IDS, type StyleId, normalizeStyleId } from './ids.js'
 import type { Look } from '../schema/look.js'
-import { compactStyleParams, effectiveLook, resolveStyleParams, type EffectiveLook, type StyleDef, type StyleParamValues } from './params.js'
+import { compactStyleParams, effectiveLook, resolveStyleParams, type EffectiveLook, type StyleDef, type StyleParamValues, type StylePreset } from './params.js'
 import { sourceStyle } from './catalog/source.js'
 import { illustrationStyle } from './catalog/illustration.js'
 import { lineartStyle } from './catalog/lineart.js'
@@ -24,6 +24,14 @@ import { posterStyle } from './catalog/poster.js'
 import { wireStyle } from './catalog/wire.js'
 import { hologramStyle } from './catalog/hologram.js'
 import { oceanStyle } from './catalog/ocean.js'
+import { sketchStyle } from './catalog/sketch.js'
+import { paintStyle } from './catalog/paint.js'
+import { drybrushStyle } from './catalog/drybrush.js'
+import { screentoneStyle } from './catalog/screentone.js'
+import { spriteStyle } from './catalog/sprite.js'
+import { gradientStyle } from './catalog/gradient.js'
+import { duotoneStyle } from './catalog/duotone.js'
+import { nocturneStyle } from './catalog/nocturne.js'
 
 export { STYLE_IDS, STYLE_ALIASES, isStyleId, normalizeStyleId, type StyleId, type LegacyStyleId } from './ids.js'
 
@@ -32,9 +40,14 @@ export const STYLE_CATALOG: Readonly<Record<StyleId, StyleDef>> = Object.freeze(
   source: sourceStyle,
   illustration: illustrationStyle,
   lineart: lineartStyle,
+  sketch: sketchStyle,
   grain: grainStyle,
   toon: toonStyle,
+  paint: paintStyle,
+  drybrush: drybrushStyle,
+  screentone: screentoneStyle,
   pixel: pixelStyle,
+  sprite: spriteStyle,
   retro: retroStyle,
   dither: ditherStyle,
   subsurface: subsurfaceStyle,
@@ -42,12 +55,15 @@ export const STYLE_CATALOG: Readonly<Record<StyleId, StyleDef>> = Object.freeze(
   clay: clayStyle,
   felt: feltStyle,
   lowpoly: lowpolyStyle,
+  gradient: gradientStyle,
   poster: posterStyle,
   riso: risoStyle,
   ink: inkStyle,
+  duotone: duotoneStyle,
   hatch: hatchStyle,
   wire: wireStyle,
   hologram: hologramStyle,
+  nocturne: nocturneStyle,
   ocean: oceanStyle,
 })
 
@@ -57,6 +73,11 @@ export const STYLE_DEFS: readonly StyleDef[] = STYLE_IDS.map((id) => STYLE_CATAL
 /** The definition of a style id (aliases such as `plush` resolved); `source` for an unknown id. */
 export function getStyleDef(id: string): StyleDef {
   return STYLE_CATALOG[normalizeStyleId(id) ?? 'source']
+}
+
+/** The preset `presetId` of a style, or undefined. */
+export function getStylePreset(styleId: string, presetId: string): StylePreset | undefined {
+  return getStyleDef(styleId).presets?.find((p) => p.id === presetId)
 }
 
 export interface ResolvedLookStyle {

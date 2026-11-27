@@ -22,10 +22,18 @@ import { wireFit } from './fit/wire.js'
 import { hologramFit } from './fit/hologram.js'
 import { oceanFit } from './fit/ocean.js'
 import { posterFit } from './fit/poster.js'
+import { sketchFit } from './fit/sketch.js'
+import { paintFit } from './fit/paint.js'
+import { drybrushFit } from './fit/drybrush.js'
+import { screentoneFit } from './fit/screentone.js'
+import { spriteFit } from './fit/sprite.js'
+import { gradientFit } from './fit/gradient.js'
+import { duotoneFit } from './fit/duotone.js'
+import { nocturneFit } from './fit/nocturne.js'
 
 export { fit, focalToFov, type StyleFit, type FitSegments } from './fit/types.js'
 
-/** Fit data by style id (the `poster` entry is staged for when the catalog gains that id). */
+/** Fit data by style id. */
 const ALL: Record<string, StyleFit> = {
   source: sourceFit,
   illustration: illustrationFit,
@@ -47,6 +55,14 @@ const ALL: Record<string, StyleFit> = {
   hologram: hologramFit,
   ocean: oceanFit,
   poster: posterFit,
+  sketch: sketchFit,
+  paint: paintFit,
+  drybrush: drybrushFit,
+  screentone: screentoneFit,
+  sprite: spriteFit,
+  gradient: gradientFit,
+  duotone: duotoneFit,
+  nocturne: nocturneFit,
 }
 
 export const STYLE_FIT = Object.freeze(ALL) as Readonly<Record<StyleId, StyleFit>>

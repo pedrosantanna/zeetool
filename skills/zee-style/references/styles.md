@@ -10,9 +10,14 @@ The recipes in `../SKILL.md` say how to use them; `zee-tool style <target> --sty
 | `source` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `illustration` | smooth | smooth | 0.4 | 0.012 | 0.02 | 10 | orthographic | 35.264 | 0.1 |
 | `lineart` | medium | smooth | 0.25 | 0.01 | 0.03 | 8 | orthographic | 35.264 | 0.08 |
+| `sketch` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `grain` | medium | smooth | 0.5 | 0.02 | 0.03 | 6 | perspective | 12 | 0.1 |
 | `toon` | medium | smooth | 0.35 | 0.015 | 0.025 | 6 | perspective | 10 | 0.12 |
+| `paint` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
+| `drybrush` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
+| `screentone` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `pixel` | lowpoly | facet | 0.15 | 0.01 | 0.04 | 16 | orthographic | 30 | 0.2 |
+| `sprite` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `retro` | lowpoly | facet | 0.1 | 0 | 0.04 | 16 | perspective | 10 | 0.25 |
 | `dither` | medium | smooth | 0.3 | 0.01 | 0.05 | 16 | orthographic | 10 | 0.12 |
 | `subsurface` | smooth | smooth | 0.7 | 0.04 | 0.05 | 5 | perspective | 15 | 0.15 |
@@ -20,12 +25,15 @@ The recipes in `../SKILL.md` say how to use them; `zee-tool style <target> --sty
 | `clay` | smooth | smooth | 0.9 | 0.045 | 0.02 | 7 | perspective | 15 | 0.15 |
 | `felt` | smooth | smooth | 0.85 | 0.04 | 0.03 | 6 | perspective | 5 | 0.1 |
 | `lowpoly` | lowpoly | facet | 0.05 | 0 | 0.04 | 12 | perspective | 20 | 0.2 |
+| `gradient` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `poster` | lowpoly | facet | 0.1 | 0.008 | 0.02 | 17 | perspective | 30 | 0.04 |
 | `riso` | medium | smooth | 0.5 | 0.02 | 0.04 | 4 | orthographic | 25 | 0.12 |
 | `ink` | medium | smooth | 0.2 | 0.01 | 0.015 | 2 | orthographic | 35.264 | 0.1 |
+| `duotone` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `hatch` | medium | smooth | 0.35 | 0.015 | 0.025 | 6 | perspective | 10 | 0.1 |
 | `wire` | medium | smooth | 0.2 | 0.01 | 0.03 | 2 | orthographic | 30 | 0.2 |
 | `hologram` | smooth | smooth | 0.4 | 0.01 | 0.02 | 4 | perspective | -5 | 0.15 |
+| `nocturne` | medium | smooth | 0.3 | 0.01 | 0.01 | 16 | perspective | 25 | 0.12 |
 | `ocean` | medium | smooth | 0.5 | 0.02 | 0.03 | 6 | perspective | 10 | 0.1 |
 
 ## source: Source
@@ -128,6 +136,35 @@ Flat white fills with a single-colour ink outline, a heavier silhouette and a pa
 - Details smaller than 3 px.
 - Coplanar surfaces without separate parts.
 
+## sketch: Sketch
+
+One-ink construction sketch: tinted tone fills under thick-thin lines that overshoot.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
+
 ## grain: Grain
 
 Saturated poster gradients broken up by film grain in the shade, with a long hard shadow.
@@ -199,6 +236,93 @@ Banded cel shading with a tinted shade, a hard highlight, a rim light and an ink
 - Open meshes with an outline hull.
 - Heavy textures.
 
+## paint: Paint
+
+Gouache planes with warm light, violet shade and brush-broken edges.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
+
+## drybrush: Dry brush
+
+Flat gouache with dry-brush shadow edges and a coloured hand-drawn line.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
+
+## screentone: Screentone
+
+Vector realism: smooth gradients, hard shadow shapes, halftone highlights and grain.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
+
 ## pixel: Pixel
 
 Chunky pixels with normal and depth edge highlights.
@@ -235,6 +359,35 @@ Chunky pixels with normal and depth edge highlights.
 - Mipmaps and linear filtering.
 - Subpixel camera motion.
 - Tiny geometry and high-frequency textures (shimmer).
+
+## sprite: Sprite
+
+Isometric pixel-art sprite: three flat tones per hue and a dark one-pixel outline.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
 
 ## retro: Retro
 
@@ -492,6 +645,35 @@ Faceted flat colour: two tones per surface split by a hard terminator and hard s
 - Coplanar faces (z-fighting reads as noise).
 - Tiny shadow-casting details (speckle).
 
+## gradient: Gradient
+
+Hand-painted gradients: hue-shifted top-to-bottom ramps and soft blob shadows.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
+
 ## poster: Poster
 
 Hard-edge painting: three flat tones per hue on canvas, no gradients, no outlines.
@@ -599,6 +781,35 @@ Paper and one ink: thin outlines, solid ink shade and cast shadows, misregistere
 - Colour variety.
 - Perspective.
 - Soft shadows.
+
+## duotone: Duotone
+
+Clay render mapped to two colours, with ambient occlusion, a thin line and halation.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
 
 ## hatch: Hatch
 
@@ -708,6 +919,35 @@ Glowing fresnel edges, scanlines, flicker and glitch slices, with bloom on a dar
 - Lighting-dependent shading (it is emissive).
 - Dense wireframes that alias.
 - Bright backgrounds (additive blending vanishes).
+
+## nocturne: Nocturne
+
+Night gradient: forms glow from the waterline up under a starry sky.
+
+### Geometry
+
+- Segments `medium`, normals `smooth`, roundness 0.3, bevel radius 0.01, smallest feature 0.01.
+- Separate parts: no.
+- The style keeps the authored materials: model what the object needs, with no style-specific constraints.
+
+### Palette
+
+- At most 16 colours. Built-in palettes: `illustration`.
+- Keep the authored colours.
+
+### Scene
+
+- Perspective 50 mm, elevation 25 deg, azimuth 35 deg, margin 0.12.
+- Ground: as authored. Background: as authored.
+- Nothing is forced; the scene lighting and environment apply.
+
+### Adapt ops (`--adapt`)
+
+None.
+
+### Avoid
+
+- Starting a style-specific adaptation: pick another style first.
 
 ## ocean: Ocean
 

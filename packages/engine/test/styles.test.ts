@@ -18,7 +18,7 @@ import type { StyleEnv, StyleFactory } from '../src/styles/runtime/types.js'
 import { MaterialBinder } from '../src/stage/materialBinding.js'
 import { StyleBinding } from '../src/stage/styleBinding.js'
 
-const PLAN_IDS = ['source', 'illustration', 'lineart', 'grain', 'toon', 'pixel', 'retro', 'dither', 'subsurface', 'vinyl', 'clay', 'felt', 'lowpoly', 'poster', 'riso', 'ink', 'hatch', 'wire', 'hologram', 'ocean']
+const PLAN_IDS = ['source', 'illustration', 'lineart', 'sketch', 'grain', 'toon', 'paint', 'drybrush', 'screentone', 'pixel', 'sprite', 'retro', 'dither', 'subsurface', 'vinyl', 'clay', 'felt', 'lowpoly', 'gradient', 'poster', 'riso', 'ink', 'duotone', 'hatch', 'wire', 'hologram', 'nocturne', 'ocean']
 
 describe('style catalog', () => {
   it('has an entry for every style of the plan, with unique valid parameters', () => {
@@ -32,6 +32,27 @@ describe('style catalog', () => {
       for (const p of def.params) {
         expect(checkParamValue(p, p.default), `${def.id} ${styleParamId(p)} default`).not.toBeNull()
         expect(lookSchema.safeParse({ style: def.id, params: { [styleParamId(p)]: p.default } }).success, styleParamId(p)).toBe(true)
+      }
+    }
+  })
+
+  it('presets have unique ids and only valid values of parameters the style defines', () => {
+    for (const def of STYLE_DEFS) {
+      const ids = (def.presets ?? []).map((p) => p.id)
+      expect(new Set(ids).size, `${def.id}: duplicate preset`).toBe(ids.length)
+      for (const preset of def.presets ?? []) {
+        expect(preset.id, def.id).toMatch(/^[a-z][a-z0-9-]*$/)
+        expect(preset.label.length, `${def.id}/${preset.id}`).toBeGreaterThan(0)
+        expect(preset.description.length, `${def.id}/${preset.id}`).toBeGreaterThan(0)
+        expect(Object.keys(preset.params).length, `${def.id}/${preset.id}`).toBeGreaterThan(0)
+        for (const [key, value] of Object.entries(preset.params)) {
+          const param = def.params.find((p) => styleParamId(p) === key)
+          expect(param, `${def.id}/${preset.id}: unknown parameter ${key}`).toBeDefined()
+          const checked = checkParamValue(param!, value)
+          expect(checked, `${def.id}/${preset.id} ${key}`).not.toBeNull()
+          expect(checked!.warning, `${def.id}/${preset.id} ${key}`).toBeUndefined()
+          expect(checked!.value, `${def.id}/${preset.id} ${key}`).toBe(value)
+        }
       }
     }
   })
