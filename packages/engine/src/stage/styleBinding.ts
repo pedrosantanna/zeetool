@@ -166,7 +166,7 @@ export class StyleBinding {
       this.paramWarnings = []
       return []
     }
-    const surfaces = (look as { surfaces?: SurfaceRecord }).surfaces
+    const surfaces: SurfaceRecord | undefined = look.surfaces
     const resolved = resolveLookStyle(look)
     this.paramWarnings = resolved.warnings
     const requested = normalizeStyleId(look.style) ?? 'source'

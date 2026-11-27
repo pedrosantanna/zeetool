@@ -3,9 +3,10 @@ import { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PostPipeline } from '../src/post/pipeline.js'
 import { assignOutlineIds } from '../src/post/outline.js'
-import { resolveLook } from '../src/schema/look.js'
+import { lookSchema, resolveLook } from '../src/schema/look.js'
+import { parseObjectFile, serializeObjectFile } from '../src/schema/object.js'
 import { createLookUniforms } from '../src/shaders/lookUniforms.js'
-import { resolveLookStyle, STYLE_DEFS } from '../src/styles/catalog.js'
+import { compactLook, resolveLookStyle, STYLE_DEFS } from '../src/styles/catalog.js'
 import { numParam, checkParamValue, styleParamId, type StyleDef } from '../src/styles/params.js'
 import { PART_TAGS, partOf, partTag, SURFACE_KEY_PATTERN, surfaceEntriesFor } from '../src/styles/parts.js'
 import { getStyleFactory, registerStyle, unregisterStyle } from '../src/styles/runtime/registry.js'
@@ -178,11 +179,56 @@ function figure() {
   return { root, head, hat, sweater, glasses, base }
 }
 
-/** The look with a `surfaces` record (the schema field arrives with the Phase 8A merge; the binding reads it as is). */
-const lookWith = (style: string, surfaces: SurfaceRecord | undefined) => {
-  const look = resolveLook({ style })
-  return (surfaces ? { ...look, surfaces } : look) as ReturnType<typeof resolveLook>
-}
+const lookWith = (style: string, surfaces: SurfaceRecord | undefined) => resolveLook(surfaces ? { style, surfaces } : { style })
+
+describe('look schema: surfaces and decals', () => {
+  it('accepts tags, default and named parts; rejects other keys, surfaces and parameter ids', () => {
+    const look = resolveLook({
+      style: 'clay',
+      surfaces: {
+        default: { surface: 'clay' },
+        garment: { surface: 'knit', params: { 'material.scale': 40 } },
+        'garment:sweater': { pattern: { kind: 'stripes', colors: ['#ffffff', '#112233'] } },
+      },
+      decals: [{ on: 'skin', shape: 'dot', center: [0.3, 0.2], mirror: true }],
+    })
+    expect(look.surfaces!['garment:sweater']!.pattern).toEqual({ kind: 'stripes', colors: ['#ffffff', '#112233'], scale: 8, angle: 0, size: 0.5, mapping: 'limb', seed: 0 })
+    expect(look.decals![0]).toEqual({ on: 'skin', shape: 'dot', side: 'front', center: [0.3, 0.2], size: [0.1, 0.1], rotation: 0, color: '#1a1714', stroke: 0.25, mirror: true })
+    expect(lookSchema.safeParse({ surfaces: { tape: { surface: 'clay' } } }).success).toBe(false)
+    expect(lookSchema.safeParse({ surfaces: { garment: { surface: 'velvet' } } }).success).toBe(false)
+    expect(lookSchema.safeParse({ surfaces: { garment: { params: { 'light:key.on': true } } } }).success).toBe(false)
+    expect(lookSchema.safeParse({ decals: [{ on: 'face', shape: 'dot' }] }).success).toBe(false)
+    expect(resolveLook({ style: 'clay' }).surfaces).toBeUndefined()
+    expect(resolveLook({ style: 'clay' }).decals).toBeUndefined()
+  })
+
+  it('compacts surface parameters against the surface defaults and drops empty entries', () => {
+    const def = SURFACE_CATALOG.flat as { params: unknown[] }
+    const saved = def.params
+    def.params = [numParam('material', 'a', 'A', 1, 0, 2, 0.1)]
+    const look = resolveLook({
+      style: 'illustration',
+      surfaces: { garment: { surface: 'flat', params: { 'material.a': 1 } }, hair: { surface: 'flat', params: { 'material.a': 2 } }, skin: {}, accessory: { params: { 'material.a': 1 } } },
+      decals: [],
+    })
+    const compact = compactLook(look)
+    def.params = saved
+    expect(compact.surfaces).toEqual({ garment: { surface: 'flat' }, hair: { surface: 'flat', params: { 'material.a': 2 } }, accessory: { params: { 'material.a': 1 } } })
+    expect(compact.decals).toBeUndefined()
+    expect(compactLook(resolveLook({ style: 'clay', surfaces: { skin: {} } })).surfaces).toBeUndefined()
+  })
+
+  it('round-trips through an object file', () => {
+    const file = parseObjectFile(
+      { version: 3, id: 'a', name: 'A', mesh: { kind: 'primitive', primitive: 'box' }, look: { style: 'clay', surfaces: { hair: { surface: 'wool' } }, decals: [{ on: 'skin', shape: 'arc' }] } },
+      'a.object.json',
+    )
+    const again = parseObjectFile(JSON.parse(serializeObjectFile(file)), 'a.object.json')
+    expect(again.look!.surfaces).toEqual({ hair: { surface: 'wool' } })
+    expect(again.look!.decals).toHaveLength(1)
+    expect(serializeObjectFile(again)).toBe(serializeObjectFile(file))
+  })
+})
 
 describe('surface routing', () => {
   const made: { id: string; params: Record<string, unknown>; disposed: boolean; attached: number; material: MeshBasicNodeMaterial }[] = []

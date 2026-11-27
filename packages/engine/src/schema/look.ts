@@ -1,5 +1,9 @@
 import { z } from 'zod'
+import { DECAL_SHAPES, DECAL_SIDES, type DecalShape, type DecalSide } from '../styles/decals/ids.js'
 import { normalizeStyleId, STYLE_IDS, type LegacyStyleId, type StyleId } from '../styles/ids.js'
+import { SURFACE_KEY_PATTERN } from '../styles/parts.js'
+import { PATTERN_IDS, PATTERN_MAPPINGS, type PatternId, type PatternMapping } from '../styles/patterns/ids.js'
+import { SURFACE_IDS, type SurfaceId } from '../styles/surfaces/ids.js'
 
 /**
  * View look of an object or scene: shading style, background with the dark tone shade and shadow mix
@@ -64,6 +68,51 @@ export interface LookExplode {
   axis: 'x' | 'y' | 'z'
 }
 
+/** A procedural pattern as a part's base colour, under whatever surface the part has. */
+export interface LookPattern {
+  kind: PatternId
+  /** Motif colours as #rrggbb (one to three); the part's own colour stays the ground. */
+  colors: string[]
+  /** Repeats across the part (along its long axis for `limb`, across its largest side otherwise). */
+  scale: number
+  /** Rotation of the pattern in degrees. */
+  angle: number
+  /** 0..1: how much of a cell the motif fills (stripe width, dot size). */
+  size: number
+  mapping: PatternMapping
+  /** Changes the random placement of irregular patterns (speckle, flowers). */
+  seed: number
+}
+
+/** What a look gives one kind of part (or one named part): a surface, its parameters, a pattern. */
+export interface LookSurface {
+  /** A surface of the stage's family; absent keeps what a more general entry, or the style itself, gives the part. */
+  surface?: SurfaceId
+  /** Surface parameters keyed `material.<key>`; only values that differ from the surface defaults are stored. */
+  params?: Record<string, LookParamValue>
+  pattern?: LookPattern
+}
+
+/** A flat mark on a part's face plane (a drawn eye, mouth, brow or cheek), composited into the base colour. */
+export interface LookDecal {
+  /** The part it is drawn on: a tag (`skin`) or a named part (`skin:head`). */
+  on: string
+  shape: DecalShape
+  side: DecalSide
+  /** Centre in the side's plane, -1..1 across the part's bounds (x to the viewer's right, y up). */
+  center: [number, number]
+  /** Width and height as fractions of the part's bounds on that side. */
+  size: [number, number]
+  /** Degrees, counter-clockwise. */
+  rotation: number
+  /** #rrggbb */
+  color: string
+  /** Stroke width of `ring`, `arc` and `line` as a fraction of the decal's height. */
+  stroke: number
+  /** Also draw it mirrored across the side's vertical axis (a pair of eyes from one entry). */
+  mirror: boolean
+}
+
 export interface Look {
   style: LookStyle
   background: LookBackground | 'auto'
@@ -74,9 +123,55 @@ export interface Look {
   params?: Record<string, LookParamValue>
   /** Exploded view of the parts (object parts, or the instances of a scene); absent or amount 0 = assembled. */
   explode?: LookExplode
+  /**
+   * Surfaces per part, keyed `default`, a tag (`skin`, `hair`, `garment`, `footwear`, `accessory`, `prop`) or one named
+   * part (`garment:sweater`). Entries merge most general first. Absent: every part gets the style's own material.
+   */
+  surfaces?: Record<string, LookSurface>
+  /** Marks drawn on parts (faces). */
+  decals?: LookDecal[]
 }
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb')
+
+const paramValue = z.union([z.number(), z.boolean(), z.string()])
+
+export const lookPatternSchema = z
+  .object({
+    kind: z.enum(PATTERN_IDS).describe('Pattern: stripes, dots, checks, cross (small crosses, a knit), stars, flowers, waves or speckle.'),
+    colors: z.array(hex).min(1).max(3).default(['#ffffff']).describe('Motif colours as #rrggbb (one to three); the part\'s own colour is the ground.'),
+    scale: z.number().min(0.25).max(200).default(8).describe('Repeats across the part (along its long axis with the limb mapping).'),
+    angle: z.number().min(-180).max(180).default(0).describe('Rotation of the pattern in degrees.'),
+    size: z.number().min(0.02).max(0.98).default(0.5).describe('How much of a cell the motif fills: stripe width, dot size.'),
+    mapping: z.enum(PATTERN_MAPPINGS).default('limb').describe('"limb" wraps around and along the part\'s long axis; "object" projects from the part\'s own space; "uv" uses the mesh\'s texture coordinates.'),
+    seed: z.number().int().min(0).max(9999).default(0).describe('Changes the random placement of irregular patterns.'),
+  })
+  .strict()
+
+export const lookSurfaceSchema = z
+  .object({
+    surface: z.enum(SURFACE_IDS).optional().describe('Surface for the part, of the same family as the style (see the surface catalog). Absent keeps what a more general entry or the style gives it.'),
+    params: z
+      .record(z.string().regex(/^material\.[a-zA-Z0-9]+$/, 'Expected material.<key>'), paramValue)
+      .optional()
+      .describe('Surface parameters keyed material.<key>; only values that differ from the surface defaults are stored.'),
+    pattern: lookPatternSchema.optional().describe('A procedural pattern as the part\'s base colour, under any surface.'),
+  })
+  .strict()
+
+export const lookDecalSchema = z
+  .object({
+    on: z.string().regex(SURFACE_KEY_PATTERN, 'Expected a tag or <tag>:<name>').describe('The part it is drawn on: a tag ("skin") or a named part ("skin:head").'),
+    shape: z.enum(DECAL_SHAPES).describe('dot, ellipse, ring, arc (a smile; rotate 180 for a frown) or line.'),
+    side: z.enum(DECAL_SIDES).default('front').describe('Side of the part it is projected on, in the part\'s own space (front is +Z).'),
+    center: z.tuple([z.number().min(-1).max(1), z.number().min(-1).max(1)]).default([0, 0]).describe('Centre on that side, -1..1 across the part\'s bounds (x to the viewer\'s right, y up).'),
+    size: z.tuple([z.number().min(0.005).max(2), z.number().min(0.005).max(2)]).default([0.1, 0.1]).describe('Width and height as fractions of the part\'s bounds on that side.'),
+    rotation: z.number().min(-180).max(180).default(0).describe('Degrees, counter-clockwise.'),
+    color: hex.default(LOOK_INK).describe('Colour as #rrggbb.'),
+    stroke: z.number().min(0.02).max(1).default(0.25).describe('Stroke width of ring, arc and line as a fraction of the decal\'s height.'),
+    mirror: z.boolean().default(false).describe('Also draw it mirrored left to right (a pair of eyes from one entry).'),
+  })
+  .strict()
 
 export const lookSchema = z
   .object({
@@ -131,6 +226,11 @@ export const lookSchema = z
       .strict()
       .optional()
       .describe('Exploded view: the parts (direct children or userData.part groups of an object, the instances of a scene) spread along an axis in sorted order about the centre. Deterministic; included in renders.'),
+    surfaces: z
+      .record(z.string().regex(SURFACE_KEY_PATTERN, 'Expected default, a part tag or <tag>:<name>'), lookSurfaceSchema)
+      .optional()
+      .describe('Surfaces per part. Keys: "default", a tag (skin, hair, garment, footwear, accessory, prop: the text before the colon of a part\'s userData.part) or one named part ("garment:sweater"). Entries merge most general first. Absent: every part gets the style\'s own material.'),
+    decals: z.array(lookDecalSchema).max(32).optional().describe('Flat marks drawn on parts, for drawn faces (eyes, mouth, brows, cheeks).'),
   })
   .strict()
 

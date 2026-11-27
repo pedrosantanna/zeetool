@@ -2,8 +2,9 @@
 // schema, the CLI and the UI read it; each style's runtime (browser) lives in styles/runtime/<id>.ts.
 // Each style owns its file under catalog/; this file only aggregates them.
 import { STYLE_IDS, type StyleId, normalizeStyleId } from './ids.js'
-import type { Look } from '../schema/look.js'
+import type { Look, LookSurface } from '../schema/look.js'
 import { compactStyleParams, effectiveLook, resolveStyleParams, type EffectiveLook, type StyleDef, type StyleParamValues, type StylePreset } from './params.js'
+import { compactSurfaceParams, getSurfaceDef } from './surfaces/catalog.js'
 import { sourceStyle } from './catalog/source.js'
 import { illustrationStyle } from './catalog/illustration.js'
 import { lineartStyle } from './catalog/lineart.js'
@@ -96,11 +97,30 @@ export function resolveLookStyle(look: Look): ResolvedLookStyle {
   return { def, values, effective: effectiveLook(def, values, look), warnings }
 }
 
-/** The look as a file stores it: `params` without values equal to the style's defaults, and no empty `params`. */
+/** The look as a file stores it: `params` and surface `params` without default values, and no empty records. */
 export function compactLook(look: Look): Look {
-  const { params, ...rest } = look
+  const { params, surfaces, decals, ...rest } = look
   const style = normalizeStyleId(look.style) ?? look.style
-  if (!params) return { ...rest, style }
-  const compact = compactStyleParams(getStyleDef(style), params)
-  return Object.keys(compact).length > 0 ? { ...rest, style, params: compact } : { ...rest, style }
+  const out: Look = { ...rest, style }
+  if (params) {
+    const compact = compactStyleParams(getStyleDef(style), params)
+    if (Object.keys(compact).length > 0) out.params = compact
+  }
+  if (surfaces) {
+    const kept: NonNullable<Look['surfaces']> = {}
+    for (const [key, entry] of Object.entries(surfaces)) {
+      const { params: surfaceParams, ...other } = entry
+      const next: LookSurface = { ...other }
+      if (surfaceParams) {
+        // Parameters of an entry without a surface belong to whatever surface a more general entry names: keep them all.
+        const def = entry.surface ? getSurfaceDef(entry.surface) : undefined
+        const compact = def ? compactSurfaceParams(def, surfaceParams) : surfaceParams
+        if (Object.keys(compact).length > 0) next.params = compact
+      }
+      if (Object.keys(next).length > 0) kept[key] = next
+    }
+    if (Object.keys(kept).length > 0) out.surfaces = kept
+  }
+  if (decals && decals.length > 0) out.decals = decals
+  return out
 }
