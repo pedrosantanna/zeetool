@@ -20,7 +20,9 @@ import {
   parseSliderValueLabel,
 } from "./slider-value";
 import {
+  cancelControlHistoryGroup,
   createControlHistoryGroupId,
+  endControlHistoryGroup,
   type ControlChangeMeta,
   type ControlValueChangeHandler,
 } from "../control-types";
@@ -64,6 +66,10 @@ export function SliderControl({
   const [currentValue, setCurrentValue] = React.useState(value);
   const [editError, setEditError] = React.useState<string>();
   const liveHistoryGroupRef = React.useRef<string | null>(null);
+  // zee-fork: E10 start and latest values of the open group; cancelled drags ignore further moves.
+  const groupStartValueRef = React.useRef(value);
+  const latestValueRef = React.useRef(value);
+  const cancelledRef = React.useRef(false);
 
   React.useEffect(() => {
     setCurrentValue(value);
@@ -75,16 +81,30 @@ export function SliderControl({
       : formatSliderValueWithUnit(currentValue, step, unit);
 
   function getLiveHistoryMeta(): ControlChangeMeta {
+    if (liveHistoryGroupRef.current === null) {
+      groupStartValueRef.current = currentValue; // zee-fork: E10
+    }
     liveHistoryGroupRef.current ??= createControlHistoryGroupId(`slider:${name}`);
 
     return {
       history: "merge",
       historyGroup: liveHistoryGroupRef.current,
+      phase: "live", // zee-fork: E10
     };
   }
 
   function finishLiveHistoryGroup(): void {
-    liveHistoryGroupRef.current = null;
+    cancelledRef.current = false; // zee-fork: E10
+    endControlHistoryGroup(liveHistoryGroupRef, latestValueRef.current, onValueChange); // zee-fork: E10
+  }
+
+  // zee-fork: E10 Escape or pointercancel restores the start value and sends one 'cancel'.
+  function cancelLiveHistoryGroup(): void {
+    if (liveHistoryGroupRef.current === null) return;
+    cancelledRef.current = true;
+    latestValueRef.current = groupStartValueRef.current;
+    setCurrentValue(groupStartValueRef.current);
+    cancelControlHistoryGroup(liveHistoryGroupRef, groupStartValueRef.current, onValueChange);
   }
 
   function commitValue(nextValue: number, meta?: ControlChangeMeta): void {
@@ -92,6 +112,7 @@ export function SliderControl({
     const clampedValue = clampSliderValue(nextValue, min, max);
 
     setCurrentValue(clampedValue);
+    latestValueRef.current = clampedValue; // zee-fork: E10
     onValueChange?.(clampedValue, meta);
   }
 
@@ -109,7 +130,13 @@ export function SliderControl({
   }
 
   return (
-    <Field className={cn("min-w-0 gap-1!", className)} data-disabled={disabled} data-invalid={Boolean(editError)}>
+    <Field
+      className={cn("min-w-0 gap-1!", className)}
+      data-disabled={disabled}
+      data-invalid={Boolean(editError)}
+      onKeyDown={(event: React.KeyboardEvent) => { if (event.key === "Escape") cancelLiveHistoryGroup(); }} // zee-fork: E10
+      onPointerCancel={cancelLiveHistoryGroup} // zee-fork: E10
+    >
       <div className="flex w-full min-w-0 items-center justify-between gap-3">
         <ControlFieldLabel>{name}</ControlFieldLabel>
         <div className="inline-flex h-5 shrink-0 items-center gap-1.5">
@@ -148,6 +175,8 @@ export function SliderControl({
         disabled={disabled}
         onValueChange={(nextValue) => {
           const resolvedValue = getSliderControlValue(nextValue);
+
+          if (cancelledRef.current) return; // zee-fork: E10
 
           if (typeof resolvedValue === "number") {
             commitValue(resolvedValue, getLiveHistoryMeta());

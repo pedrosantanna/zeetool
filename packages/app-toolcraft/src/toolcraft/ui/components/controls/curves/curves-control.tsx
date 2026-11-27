@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   createControlHistoryGroupId,
+  endControlHistoryGroup,
   type ControlChangeMeta,
   type ControlValueChangeHandler,
   type CurveChannel,
@@ -73,6 +74,7 @@ function useCurveEditor({
 }: CurveEditorProps) {
   const graphRef = useRef<SVGSVGElement>(null);
   const dragHistoryGroupRef = useRef<string | null>(null);
+  const latestLiveCurveRef = useRef<Parameters<NonNullable<CurveEditorProps["onValueChange"]>>[0] | undefined>(undefined); // zee-fork: E10
   const [draggingPoint, setDraggingPoint] = useState<DraggingPoint | null>(
     null,
   );
@@ -83,14 +85,14 @@ function useCurveEditor({
     nextSelectedIndex: number | null,
     meta?: ControlChangeMeta,
   ): void {
-    onValueChange?.(
-      {
-        activeChannel,
-        points: { ...points, [activeChannel]: normalizeCurvePoints(nextPoints) },
-        selectedPointIndex: nextSelectedIndex ?? undefined,
-      },
-      meta,
-    );
+    const nextValue = {
+      activeChannel,
+      points: { ...points, [activeChannel]: normalizeCurvePoints(nextPoints) },
+      selectedPointIndex: nextSelectedIndex ?? undefined,
+    };
+
+    if (meta?.phase === "live") latestLiveCurveRef.current = nextValue; // zee-fork: E10
+    onValueChange?.(nextValue, meta);
   }
 
   function pointFromEvent(
@@ -154,6 +156,10 @@ function useCurveEditor({
     pointFromEvent,
     setDraggingPoint,
     stopDragging: () => {
+      // zee-fork: E10 a drag that moved closes its group with one 'end'.
+      const latest = latestLiveCurveRef.current;
+      latestLiveCurveRef.current = undefined;
+      if (latest) endControlHistoryGroup(dragHistoryGroupRef, latest, onValueChange);
       dragHistoryGroupRef.current = null;
       setDraggingPoint(null);
     },
@@ -293,6 +299,7 @@ function useCurveDragging({
         movePoint(activeDrag.index, pointFromEvent(event), {
           history: "merge",
           historyGroup: dragHistoryGroupRef.current,
+          phase: "live", // zee-fork: E10
         });
         setDraggingPoint((currentPoint) =>
           currentPoint === activeDrag

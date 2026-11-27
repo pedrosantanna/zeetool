@@ -42,6 +42,7 @@ import {
 import { renderSettingsTransferControl } from "../renderers/controls-panel-settings-transfer-renderer";
 import { formatControlValueLabel } from "../values/controls-panel-values";
 import { withControlLabelHelp } from "./controls-panel-help";
+import { withControlFieldStatus } from "./controls-panel-field-status";
 import {
   type ControlEntry,
   getControlName,
@@ -516,12 +517,15 @@ export const ControlsPanelControlGroup = React.memo(
     return withControlTargetBoundary({
       entries,
       node: withCompoundControlSectionDivider({
-        children: withControlLabelHelp({
-          children: node,
+        children: withControlFieldStatus({ // zee-fork: E12
+          children: withControlLabelHelp({
+            children: node,
+            control,
+            label: name,
+            providerKey: id,
+            sectionTitle,
+          }),
           control,
-          label: name,
-          providerKey: id,
-          sectionTitle,
         }),
         control,
       }),

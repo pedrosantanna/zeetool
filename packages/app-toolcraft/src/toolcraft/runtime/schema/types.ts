@@ -496,6 +496,8 @@ export type ToolcraftControlLayoutGroupSchema = {
 };
 
 export type ToolcraftControlSectionSchemaBase<TControl extends ToolcraftControlSchema> = {
+  /** zee-fork: E12 buttons in the section header, handled through `onSectionAction`. */
+  actions?: readonly { id: string; label: string }[];
   actionGroup?: "primary" | "secondary";
   controls: Record<string, TControl>;
   /** Tooltip-only product context shown by the runtime-owned section help icon. */

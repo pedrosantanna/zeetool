@@ -16,6 +16,8 @@ export type PanelProps = {
   contentRef?: React.Ref<HTMLDivElement>;
   contentTransitionSuppressionKey?: unknown;
   defaultCollapsed?: boolean;
+  /** zee-fork: E13 a host slot under the panel title (tabs, status). */
+  header?: React.ReactNode;
   onCollapsedChange?: (collapsed: boolean) => void;
   onResetControls?: () => void;
   stickyFooterActive?: boolean;
@@ -30,6 +32,7 @@ export function Panel({
   contentRef,
   contentTransitionSuppressionKey,
   defaultCollapsed = false,
+  header,
   onCollapsedChange,
   onResetControls,
   stickyFooterActive = false,
@@ -73,6 +76,9 @@ export function Panel({
         onToggleCollapsed={toggleCollapsed}
         title={title}
       />
+      {resolvedCollapsed || header === undefined || header === null ? null : (
+        <div className="shrink-0" data-slot="toolcraft-panel-header-slot">{/* zee-fork: E13 */}{header}</div>
+      )}
       {resolvedCollapsed ? null : (
         <PanelContentSurface
           ref={contentRef}

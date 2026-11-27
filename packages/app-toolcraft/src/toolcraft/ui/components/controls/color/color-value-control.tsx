@@ -16,7 +16,9 @@ import {
   getSwatchColorValue,
 } from "./color-value-utils";
 import {
+  cancelControlHistoryGroup,
   createControlHistoryGroupId,
+  endControlHistoryGroup,
   type ControlChangeMeta,
   type ControlValueChangeHandler,
 } from "../control-types";
@@ -52,6 +54,9 @@ export function ColorValueControl({
   );
   const [previewColor, setPreviewColor] = React.useState(color);
   const liveHistoryGroupRef = React.useRef<string | null>(null);
+  // zee-fork: E10 color at the start and now of the open group.
+  const groupStartColorRef = React.useRef(color);
+  const latestColorRef = React.useRef(color);
 
   React.useEffect(() => {
     setDraftColor(getHexDraftValue(color, showHash));
@@ -59,22 +64,37 @@ export function ColorValueControl({
   }, [color, showHash]);
 
   function getLiveHistoryMeta(): ControlChangeMeta {
+    if (liveHistoryGroupRef.current === null) {
+      groupStartColorRef.current = color; // zee-fork: E10
+    }
     liveHistoryGroupRef.current ??= createControlHistoryGroupId(`color:${label}`);
 
     return {
       history: "merge",
       historyGroup: liveHistoryGroupRef.current,
+      phase: "live", // zee-fork: E10
     };
   }
 
   function finishLiveHistoryGroup(): void {
-    liveHistoryGroupRef.current = null;
+    endControlHistoryGroup(liveHistoryGroupRef, latestColorRef.current, onColorChange); // zee-fork: E10
+  }
+
+  // zee-fork: E10 Escape in the hex field restores the color the group started from.
+  function cancelLiveHistoryGroup(): void {
+    if (liveHistoryGroupRef.current === null) return;
+    const start = groupStartColorRef.current;
+    setPreviewColor(start);
+    setDraftColor(getHexDraftValue(start, showHash));
+    latestColorRef.current = start;
+    cancelControlHistoryGroup(liveHistoryGroupRef, start, onColorChange);
   }
 
   function commitColor(nextColor: string, meta?: ControlChangeMeta): void {
     const normalizedColor = nextColor.toUpperCase();
     setPreviewColor(normalizedColor);
     setDraftColor(getHexDraftValue(normalizedColor, showHash));
+    latestColorRef.current = normalizedColor; // zee-fork: E10
     onColorChange(normalizedColor, meta);
   }
 
@@ -140,7 +160,7 @@ export function ColorValueControl({
               event.preventDefault();
               setDraftColor(getHexDraftValue(color, showHash));
               setPreviewColor(color);
-              finishLiveHistoryGroup();
+              cancelLiveHistoryGroup(); // zee-fork: E10
               event.currentTarget.blur();
             }
           }}

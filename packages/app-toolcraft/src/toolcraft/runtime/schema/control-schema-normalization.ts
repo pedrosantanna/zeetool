@@ -57,6 +57,40 @@ function assertRequiredControlStringField(
   }
 }
 
+// zee-fork: E12 host fields: a status marker and field actions must be well formed.
+function assertControlHostFields(control: ToolcraftControlSchema): void {
+  const status: unknown = control.status;
+  const fieldActions: unknown = control.fieldActions;
+
+  if (status !== undefined) {
+    const candidate = status as { label?: unknown; tone?: unknown };
+
+    if (candidate.tone !== "override" || typeof candidate.label !== "string" || !candidate.label.trim()) {
+      throw new Error(
+        `Toolcraft control validation [control-status]: status of "${control.target}" needs tone "override" and a non-empty label.`,
+      );
+    }
+  }
+
+  if (fieldActions !== undefined) {
+    const valid =
+      Array.isArray(fieldActions) &&
+      fieldActions.every(
+        (action) =>
+          typeof action?.id === "string" &&
+          action.id.trim() !== "" &&
+          typeof action.label === "string" &&
+          action.label.trim() !== "",
+      );
+
+    if (!valid) {
+      throw new Error(
+        `Toolcraft control validation [control-field-actions]: fieldActions of "${control.target}" must be { id, label } entries with non-empty strings.`,
+      );
+    }
+  }
+}
+
 function assertControlRuntimeBoundary(control: ToolcraftControlSchema): void {
   const assetKind: unknown = control.assetKind;
   const controlType: unknown = control.type;
@@ -400,6 +434,7 @@ function normalizeControlSchema(
     `control target "${controlSnapshot.target}"`,
   );
   assertControlRuntimeBoundary(controlSnapshot);
+  assertControlHostFields(controlSnapshot); // zee-fork: E12
   assertFileDropHardMaxItems(controlSnapshot);
   assertFileDropVariant(controlSnapshot);
 

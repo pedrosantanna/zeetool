@@ -13,6 +13,7 @@ import {
 
 import {
   createControlHistoryGroupId,
+  endControlHistoryGroup,
   type ControlChangeMeta,
   type ControlValueChangeHandler,
   type GradientStop,
@@ -59,8 +60,15 @@ type GradientStopsControllerOptions = {
   trackRef: RefObject<HTMLDivElement | null>;
 };
 
+type GradientValue = {
+  angle: number;
+  gradientType: GradientType;
+  stops: readonly GradientStop[];
+};
+
 type GradientStopActionsOptions = GradientStopsControllerOptions & {
   activeStop: GradientStop | null;
+  latestLiveRef: MutableRefObject<GradientValue | undefined>; // zee-fork: E10
   setSelectedIndex: Dispatch<SetStateAction<number | null>>;
 };
 
@@ -68,6 +76,7 @@ function useGradientStopActions({
   activeStop,
   angle,
   gradientType,
+  latestLiveRef,
   onValueChange,
   setSelectedIndex,
   stops,
@@ -85,6 +94,8 @@ function useGradientStopActions({
       gradientType: nextGradient.gradientType ?? gradientType,
       stops: nextGradient.stops ?? stops,
     };
+
+    if (meta?.phase === "live") latestLiveRef.current = nextValue; // zee-fork: E10
 
     if (meta) {
       onValueChange?.(nextValue, meta);
@@ -157,21 +168,39 @@ function getGradientDragHistoryMeta(
   return {
     history: "merge",
     historyGroup: dragHistoryGroupRef.current,
+    phase: "live", // zee-fork: E10
   };
+}
+
+// zee-fork: E10 a drag that moved closes its group with one 'end'.
+function finishGradientDrag(
+  dragHistoryGroupRef: MutableRefObject<string | null>,
+  latestLiveRef: MutableRefObject<GradientValue | undefined>,
+  onValueChange: GradientStopsControllerOptions["onValueChange"],
+): void {
+  const latest = latestLiveRef.current;
+
+  latestLiveRef.current = undefined;
+  if (latest) endControlHistoryGroup(dragHistoryGroupRef, latest, onValueChange);
+  dragHistoryGroupRef.current = null;
 }
 
 function useGradientStopDragWindowEvents({
   actions,
   dragHistoryGroupRef,
   draggingIndex,
+  latestLiveRef,
   name,
+  onValueChange,
   setDraggingIndex,
   trackRef,
 }: {
   actions: GradientStopActions;
   dragHistoryGroupRef: MutableRefObject<string | null>;
   draggingIndex: number | null;
+  latestLiveRef: MutableRefObject<GradientValue | undefined>;
   name: string;
+  onValueChange: GradientStopsControllerOptions["onValueChange"];
   setDraggingIndex: Dispatch<SetStateAction<number | null>>;
   trackRef: RefObject<HTMLDivElement | null>;
 }): void {
@@ -197,7 +226,7 @@ function useGradientStopDragWindowEvents({
     function stopDragging(): void {
       playControlDragEndSound();
       setDraggingIndex(null);
-      dragHistoryGroupRef.current = null;
+      finishGradientDrag(dragHistoryGroupRef, latestLiveRef, onValueChange); // zee-fork: E10
     }
 
     const unsubscribeMove = subscribeBrowserWindowEvent("pointermove", handlePointerMove);
@@ -218,12 +247,14 @@ export function useGradientStopsController(
   const { stops, trackRef } = options;
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const dragHistoryGroupRef = useRef<string | null>(null);
+  const latestLiveRef = useRef<GradientValue | undefined>(undefined); // zee-fork: E10
   const [selectedIndex, setSelectedIndex] = useState<number | null>(0);
   const activeStop =
     selectedIndex === null ? null : (stops[selectedIndex] ?? null);
   const actions = useGradientStopActions({
     ...options,
     activeStop,
+    latestLiveRef,
     setSelectedIndex,
   });
   const selectStop = useGradientStopSelectionSound(
@@ -235,7 +266,9 @@ export function useGradientStopsController(
     actions,
     dragHistoryGroupRef,
     draggingIndex,
+    latestLiveRef,
     name: options.name,
+    onValueChange: options.onValueChange,
     setDraggingIndex,
     trackRef,
   });
@@ -325,7 +358,7 @@ export function useGradientStopsController(
     setDraggingIndex: (nextIndex: number | null) => {
       setDraggingIndex(nextIndex);
       if (nextIndex === null) {
-        dragHistoryGroupRef.current = null;
+        finishGradientDrag(dragHistoryGroupRef, latestLiveRef, options.onValueChange); // zee-fork: E10
       }
     },
     setSelectedIndex,

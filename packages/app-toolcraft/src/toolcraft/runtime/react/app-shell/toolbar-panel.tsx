@@ -22,13 +22,17 @@ import { useToolcraftHistory, requestToolcraftHistory } from './history-scope';
 
 export type ToolbarPanelProps = {
   className?: string;
+  /** zee-fork: E14 host items after the built-in ones. */
+  end?: React.ReactNode;
+  /** zee-fork: E14 host items before the built-in ones. */
+  start?: React.ReactNode;
   framed?: boolean;
   onPanelStateChange?: PanelStateChange;
   panelPlacement?: PanelPlacement;
   panelState?: ToolcraftPanelState;
 };
 
-type ToolbarIconButtonProps = {
+export type ToolbarIconButtonProps = {
   active?: boolean;
   children: React.ReactNode;
   className?: string;
@@ -56,7 +60,8 @@ function ToolbarDivider(): React.JSX.Element {
   );
 }
 
-function ToolbarIconButton({
+// zee-fork: E14 exported so a host toolbar item looks like the built-in ones.
+export function ToolbarIconButton({
   active = false,
   children,
   className,
@@ -101,6 +106,8 @@ function ToolbarIconButton({
 
 export function ToolbarPanel({
   className,
+  end,
+  start,
   framed = true,
   onPanelStateChange,
   panelPlacement,
@@ -138,6 +145,7 @@ export function ToolbarPanel({
       data-toolcraft-inspect-toolbar="true"
       data-panel-id="toolbar"
     >
+      {start /* zee-fork: E14 */}
       {historyEnabled ? (
         <>
           <ToolbarIconButton
@@ -207,6 +215,7 @@ export function ToolbarPanel({
           <TargetIcon />
         </ToolbarIconButton>
       ) : null}
+      {end /* zee-fork: E14 */}
     </PanelSurface>
   );
 

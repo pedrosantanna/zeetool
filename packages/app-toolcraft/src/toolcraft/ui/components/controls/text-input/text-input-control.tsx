@@ -6,6 +6,7 @@ import { ControlFieldLabel } from "../../control-layout";
 import { Field, Input } from "../../primitives";
 import {
   createControlHistoryGroupId,
+  endControlHistoryGroup,
   type ControlChangeMeta,
   type ControlValueChangeHandler,
 } from "../control-types";
@@ -61,6 +62,7 @@ function TextInputControlField({
   const valueRef = React.useRef(value);
   const defaultValueRef = React.useRef(defaultValue ?? value);
   const liveHistoryGroupRef = React.useRef<string | null>(null);
+  const latestTextRef = React.useRef(value); // zee-fork: E10
 
   React.useEffect(() => {
     valueRef.current = value;
@@ -77,16 +79,18 @@ function TextInputControlField({
     return {
       history: "merge",
       historyGroup: liveHistoryGroupRef.current,
+      phase: "live", // zee-fork: E10
     };
   }
 
   function finishLiveHistoryGroup(): void {
-    liveHistoryGroupRef.current = null;
+    endControlHistoryGroup(liveHistoryGroupRef, latestTextRef.current, onValueChange); // zee-fork: E10
   }
 
   function updateValue(nextValue: string): void {
     if (disabled) return;
     setCurrentValue(nextValue);
+    latestTextRef.current = nextValue; // zee-fork: E10
 
     if (!commitOnBlur) {
       onValueChange?.(nextValue, getLiveHistoryMeta());

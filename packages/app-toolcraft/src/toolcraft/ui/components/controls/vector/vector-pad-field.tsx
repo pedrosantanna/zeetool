@@ -7,7 +7,9 @@ import { ControlFieldLabel } from "../../control-layout";
 import { Field } from "../../primitives";
 import { VectorAxisValue } from "./vector-axis-value";
 import {
+  cancelControlHistoryGroup,
   createControlHistoryGroupId,
+  endControlHistoryGroup,
   type ControlChangeMeta,
 } from "../control-types";
 import type {
@@ -62,6 +64,7 @@ export function VectorPadField({
   const shiftAxisRef = React.useRef<VectorPadAxis | null>(null);
   const dragStartRef = React.useRef<VectorPadDragStart | null>(null);
   const liveHistoryGroupRef = React.useRef<string | null>(null);
+  const latestVectorRef = React.useRef<VectorControlValue>({ x, y }); // zee-fork: E10
   const resetX = formatVectorPadCoordinate(defaultValue?.x);
   const resetY = formatVectorPadCoordinate(defaultValue?.y);
   const accessibleName = name || "Vector";
@@ -72,6 +75,7 @@ export function VectorPadField({
   ) => {
     const next = { x: locks.x ? x : nextX, y: locks.y ? y : nextY };
     if (Number(next.x) === Number(x) && Number(next.y) === Number(y)) return;
+    latestVectorRef.current = next; // zee-fork: E10
     if (meta) {
       onValueChange?.(next, meta);
       return;
@@ -92,6 +96,7 @@ export function VectorPadField({
     return {
       history: "merge",
       historyGroup: liveHistoryGroupRef.current,
+      phase: "live", // zee-fork: E10
     };
   }
 
@@ -142,10 +147,21 @@ export function VectorPadField({
     setIsPointerDragging(false);
     shiftAxisRef.current = null;
     dragStartRef.current = null;
-    liveHistoryGroupRef.current = null;
+    // zee-fork: E10 pointer up closes the group; pointercancel (via cancelPointerDrag) restores the start.
+    endControlHistoryGroup(liveHistoryGroupRef, latestVectorRef.current, onValueChange);
     if (dragStart?.element.hasPointerCapture?.(dragStart.pointerId)) {
       dragStart.element.releasePointerCapture(dragStart.pointerId);
     }
+  }
+
+  // zee-fork: E10 Escape or pointercancel restores the value the drag started from and sends one 'cancel'.
+  function cancelPointerDrag(): void {
+    const dragStart = dragStartRef.current;
+    if (dragStart) {
+      latestVectorRef.current = dragStart.value;
+      cancelControlHistoryGroup(liveHistoryGroupRef, dragStart.value, onValueChange);
+    }
+    stopPointerDrag();
   }
 
   function finishPointerDrag(event: React.PointerEvent<HTMLButtonElement>): void {
@@ -191,7 +207,8 @@ export function VectorPadField({
           updateVector(resetX, resetY);
         }}
         onLostPointerCapture={finishPointerDrag}
-        onPointerCancel={finishPointerDrag}
+        onKeyDown={(event) => { if (event.key === "Escape") cancelPointerDrag(); }} // zee-fork: E10
+        onPointerCancel={cancelPointerDrag} // zee-fork: E10
         onPointerDown={(event) => {
           if (fullyLocked || event.button > 0 || dragStartRef.current) return;
           event.preventDefault();

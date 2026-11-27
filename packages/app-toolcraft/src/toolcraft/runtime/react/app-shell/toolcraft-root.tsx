@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ToolcraftControlEditContext, type ToolcraftControlEdit } from "./toolcraft-control-edit-context";
 import { ToolcraftHistoryContext, createRuntimeHistoryPort, requestToolcraftHistory } from './history-scope';
 
 import type { ToolcraftHistoryPort } from "../../composition/history-port";
@@ -37,10 +38,16 @@ export type ToolcraftContextValue = {
 
 export const ToolcraftContext = React.createContext<ToolcraftContextValue | null>(null);
 
+export type { ToolcraftControlEdit };
+
 export type ToolcraftRootProps = {
   children: React.ReactNode;
   /** zee-fork: E3 a host-owned history (e.g. file-text undo) replaces the runtime's value history. */
   historyPort?: ToolcraftHistoryPort;
+  /** zee-fork: E15 registers the runtime Cmd+Z / Cmd+Shift+Z handler; default true without a historyPort, false with one. */
+  historyShortcuts?: boolean;
+  /** zee-fork: E10 called for every control edit with its gesture phase. */
+  onControlEdit?: (edit: ToolcraftControlEdit) => void;
   initialState?: ToolcraftInitialState;
   modelPresentation?: ToolcraftModelPresentationMode;
   persistenceAuthority?: "runtime" | "external";
@@ -115,8 +122,10 @@ function isRedoShortcut(event: KeyboardEvent): boolean {
 export function ToolcraftRoot({
   children,
   historyPort,
+  historyShortcuts,
   initialState,
   modelPresentation,
+  onControlEdit,
   persistenceAuthority = "runtime",
   rendererPipelineRegistration,
   schema,
@@ -134,8 +143,16 @@ export function ToolcraftRoot({
       schema,
       mergeToolcraftInitialState(persistenceBootstrap.initialState, initialState),
     );
-    return createToolcraftExternalStore(state);
+    return createToolcraftExternalStore(state, { recordHistory: historyPort === undefined }); // zee-fork: E15
   });
+  // zee-fork: E10 a stable emitter, so a new host callback never re-renders every control.
+  const onControlEditRef = React.useRef(onControlEdit);
+  onControlEditRef.current = onControlEdit;
+  const emitControlEdit = React.useCallback(
+    (edit: ToolcraftControlEdit) => onControlEditRef.current?.(edit),
+    [],
+  );
+  const runtimeHistoryShortcuts = historyShortcuts ?? historyPort === undefined; // zee-fork: E15
   const store = owner;
   const history = React.useMemo(() => historyPort ?? createRuntimeHistoryPort(store), [historyPort, store]);
   const state = React.useSyncExternalStore(store.subscribe, store.getState, store.getState);
@@ -153,7 +170,7 @@ export function ToolcraftRoot({
   );
 
   React.useEffect(() => {
-    if (!schema.toolbar.history || typeof document === "undefined") {
+    if (!schema.toolbar.history || !runtimeHistoryShortcuts || typeof document === "undefined") {
       return undefined;
     }
 
@@ -179,14 +196,16 @@ export function ToolcraftRoot({
     return () => {
       document.removeEventListener("keydown", handleDocumentKeyDown);
     };
-  }, [history, schema.toolbar.history]);
+  }, [history, runtimeHistoryShortcuts, schema.toolbar.history]);
 
   const workspace = (
     <ToolcraftStoreContext.Provider value={store}>
         <ToolcraftSourceAssetProvider store={store}>
           {/* zee-fork: E106 the runtime export owner/provider is pruned */}
           <ToolcraftHistoryContext.Provider value={history}>
-            <ToolcraftContext.Provider value={value}>{children}</ToolcraftContext.Provider>
+            <ToolcraftControlEditContext.Provider value={emitControlEdit}>
+              <ToolcraftContext.Provider value={value}>{children}</ToolcraftContext.Provider>
+            </ToolcraftControlEditContext.Provider>
           </ToolcraftHistoryContext.Provider>
         </ToolcraftSourceAssetProvider>
     </ToolcraftStoreContext.Provider>

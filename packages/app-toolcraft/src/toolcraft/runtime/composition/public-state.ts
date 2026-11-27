@@ -113,6 +113,18 @@ export function toolcraftReducer(state: ToolcraftState, command: ToolcraftComman
 export { createToolcraftState } from "../state/create-template-state";
 export { decodeToolcraftCollectionFieldValue } from "../state/collection-control-state";
 
-export function createToolcraftExternalStore(state: ToolcraftState) {
-  return createStore(state, toolcraftReducer);
+export function createToolcraftExternalStore(
+  state: ToolcraftState,
+  options: { recordHistory?: boolean } = {},
+) {
+  if (options.recordHistory !== false) return createStore(state, toolcraftReducer);
+
+  // zee-fork: E15 a host owns undo: the reducer's history patches are dropped, the rest of every transition is kept.
+  const reduceWithoutHistory = (current: ToolcraftState, command: ToolcraftCommand): ToolcraftState => {
+    const next = toolcraftReducer(current, command);
+
+    return next.history === current.history ? next : { ...next, history: current.history };
+  };
+
+  return createStore(state, reduceWithoutHistory);
 }

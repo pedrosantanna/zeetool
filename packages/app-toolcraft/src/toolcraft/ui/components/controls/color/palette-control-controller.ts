@@ -146,6 +146,8 @@ export function usePaletteControlController({
 
       onValueChangeRef.current?.(nextValue, {
         ...historyMeta,
+        // zee-fork: E10 the palette's own 'live' and 'commit' stages are the gesture phases
+        ...(historyMeta ? { phase: stage === "live" ? ("live" as const) : ("end" as const) } : {}),
         stage,
         hex,
       });

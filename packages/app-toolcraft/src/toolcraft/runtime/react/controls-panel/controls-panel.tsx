@@ -42,7 +42,9 @@ import {
 import { getControlsPanelTargetDependencies } from "./conditions/control-condition-dependencies";
 import type { ControlsPanelSetControlValue } from "./layout/controls-panel-control-group";
 import { ControlsPanelSectionNavigation } from "./layout/controls-panel-section-navigation";
-import { useControlsPanelScroll } from "./layout/use-controls-panel-scroll";
+import { useControlsPanelScroll, type ToolcraftScrollMemory } from "./layout/use-controls-panel-scroll";
+import { ControlsPanelHostActionsContext } from "./layout/controls-panel-host-actions-context";
+import { ToolcraftControlEditContext } from "../app-shell/toolcraft-control-edit-context";
 import {
   type ControlEntry,
   countControlsByType,
@@ -56,10 +58,20 @@ export type {
   ToolcraftPanelActionHandler,
 } from "./actions/controls-panel-actions";
 
+export type { ToolcraftScrollMemory };
+
 export type ControlsPanelProps = {
   className?: string;
   controlRenderers?: ToolcraftControlRendererMap;
   framed?: boolean;
+  /** zee-fork: E13 rendered under the panel title. */
+  header?: React.ReactNode;
+  /** zee-fork: E12 a field's overflow-menu or context-menu action. */
+  onFieldAction?: (target: string, actionId: string) => void;
+  /** zee-fork: E12 a section header action. */
+  onSectionAction?: (sectionId: string, actionId: string) => void;
+  /** zee-fork: E11 host-owned scroll position, so it survives a remount. */
+  scrollMemory?: ToolcraftScrollMemory;
   onPanelAction?: ToolcraftPanelActionHandler;
   onPanelStateChange?: PanelStateChange;
   panelPlacement?: PanelPlacement;
@@ -192,6 +204,10 @@ export function ControlsPanel({
   className,
   controlRenderers,
   framed = true,
+  header,
+  onFieldAction,
+  onSectionAction,
+  scrollMemory,
   onPanelAction,
   onPanelStateChange,
   panelPlacement,
@@ -204,7 +220,20 @@ export function ControlsPanel({
   const dispatch = useToolcraftDispatch();
   const store = useToolcraftStore();
   const theme = React.useContext(ToolcraftThemeContext);
-  const contentRef = useControlsPanelScroll();
+  const contentRef = useControlsPanelScroll(scrollMemory); // zee-fork: E11
+  const emitControlEdit = React.useContext(ToolcraftControlEditContext); // zee-fork: E10
+  // zee-fork: E12 stable context value; the latest handlers are read at call time.
+  const hostHandlersRef = React.useRef({ onFieldAction, onSectionAction });
+  hostHandlersRef.current = { onFieldAction, onSectionAction };
+  const hostActions = React.useMemo(
+    () => ({
+      onFieldAction: (target: string, actionId: string) =>
+        hostHandlersRef.current.onFieldAction?.(target, actionId),
+      onSectionAction: (sectionId: string, actionId: string) =>
+        hostHandlersRef.current.onSectionAction?.(sectionId, actionId),
+    }),
+    [],
+  );
   const schema = store.getCommittedState().schema;
   const controlsPanel = React.useMemo(
     () => schema.panels.controls && sections
@@ -275,8 +304,15 @@ export function ControlsPanel({
         type: "controls.setValue",
         value,
       });
+      // zee-fork: E10 report the edit with its gesture phase; no phase and no merge group is a discrete change.
+      emitControlEdit?.({
+        group: meta?.historyGroup ?? null,
+        phase: meta?.phase ?? (meta?.history === "merge" ? "live" : "discrete"),
+        target,
+        value,
+      });
     },
-    [dispatchCommand],
+    [dispatchCommand, emitControlEdit],
   );
   const handleSectionCollapsedChange = React.useCallback(
     (sectionId: string, collapsed: boolean): void => {
@@ -304,6 +340,7 @@ export function ControlsPanel({
         : [],
   );
   const panel = (
+    <ControlsPanelHostActionsContext.Provider value={hostActions}>
     <div
       className="relative w-fit shrink-0"
       data-toolcraft-controls-panel-shell=""
@@ -317,6 +354,7 @@ export function ControlsPanel({
         )}
         collapsed={resolvedPanelState.collapsed}
         contentRef={contentRef}
+        header={header} // zee-fork: E13
         contentTransitionSuppressionKey={
           selection.keyframeControlsEnabled ? "keyframes" : "plain"
         }
@@ -371,6 +409,7 @@ export function ControlsPanel({
         rootElement={navigationRootElement}
       />
     </div>
+    </ControlsPanelHostActionsContext.Provider>
   );
 
   if (placement === "surface") {

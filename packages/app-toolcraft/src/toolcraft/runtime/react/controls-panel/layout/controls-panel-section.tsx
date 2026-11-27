@@ -27,6 +27,7 @@ import {
 } from "../keyframes/controls-panel-keyframes";
 import type { ActionControlRunAction } from "../renderers/controls-panel-action-renderer";
 import { formatControlValueLabel } from "../values/controls-panel-values";
+import { ControlsPanelHostActionsContext } from "./controls-panel-host-actions-context";
 import {
   ControlsPanelControlGroup,
   type ControlsPanelSetControlValue,
@@ -289,21 +290,38 @@ export const ControlsPanelSection = React.memo(function ControlsPanelSection({
     ? getControlsPanelSectionHeaderKeyframeEntry(entries, section.title)
     : null;
   const headerKeyframeTarget = headerKeyframeEntry?.[1].target ?? null;
+  const { onSectionAction } = React.useContext(ControlsPanelHostActionsContext); // zee-fork: E12
+  const sectionActions = section.actions ?? [];
 
   return (
     <PanelSection
       data-toolcraft-controls-section-anchor={sectionNavigationId}
       action={
-        isSectionCollapsible || headerKeyframeTarget ? (
-          <ControlsPanelSectionHeaderAction
-            dispatchCommand={dispatchCommand}
-            entries={entries}
-            headerKeyframeTarget={headerKeyframeTarget}
-            keyframesSupported={keyframesSupported}
-            renderedSectionTitle={section.title}
-            resetEnabled={isSectionCollapsible}
-            sectionControls={section.controls}
-          />
+        isSectionCollapsible || headerKeyframeTarget || sectionActions.length > 0 ? (
+          <>
+            {/* zee-fork: E12 host buttons in the section header */}
+            {sectionActions.map((action) => (
+              <Button
+                data-toolcraft-section-action={action.id}
+                key={action.id}
+                onClick={() => onSectionAction?.(section.id, action.id)}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {action.label}
+              </Button>
+            ))}
+            <ControlsPanelSectionHeaderAction
+              dispatchCommand={dispatchCommand}
+              entries={entries}
+              headerKeyframeTarget={headerKeyframeTarget}
+              keyframesSupported={keyframesSupported}
+              renderedSectionTitle={section.title}
+              resetEnabled={isSectionCollapsible}
+              sectionControls={section.controls}
+            />
+          </>
         ) : undefined
       }
       actionGroup={actionGroup}
