@@ -1,29 +1,27 @@
 # Zee Tool
 
-Zee Tool is an open-source toolkit for AI-assisted production of 3D assets: illustrations, game characters, UI icons, animated loops and the 3D files behind them. It is built on Three.js and has a simplified, Figma-like interface. Agents build meshes, rigs, animations and shaders through skills; you fine-tune the result in the UI; everything lives as plain files in the repository where the tool runs.
+Make 3D illustrations, characters, icons and short animated loops with an AI agent, then fine-tune them by hand in a small Figma-like editor.
+
+You ask your agent (Claude Code, Codex, Cursor or any other that reads skill files) for "a felt-style delivery box" or "a stylized character waving". The agent writes plain files into a `zee/` folder in your project. Zee Tool opens those files in the browser, where you can move the camera, change the style, tweak materials and scrub the timeline. Every change you make is saved back to the same files, so the agent and you always work on one copy.
 
 | | | |
 | --- | --- | --- |
 | ![Toon torus](docs/media/toon-torus.png) | ![CSG bracket](docs/media/csg-bracket.png) | ![Stylized character](docs/media/hero-stylized.png) |
-| Toon shader preset | Procedural CSG | Generated character |
+| Toon shader preset | Shape built from primitives | Generated character |
 
-Committed screenshots, rendered with `zee-tool render` from the fixture workspace in `packages/app/e2e/fixtures/workspace`.
+> **Status:** early and moving fast. It works end to end (create, edit, render, export), but file formats and the UI still change between versions, and it is not on npm yet.
 
-## Features
+## What you can make
 
-- **Objects**: `*.object.json` files with a mesh (GLB or procedural), materials, an optional rig, deformers and their own animations.
-- **Styles**: twenty looks (illustration, felt, clay, riso, hologram and more) that set material, lights, shadow, background and post in one field.
-- **Materials and shaders**: built-in TSL presets (pbr, toon, pixel, matcap, clay, glass), custom TSL modules, and node-graph materials.
-- **Procedural CSG**: build meshes from primitives, boolean operations, transforms and extrusions.
-- **Scenes, lighting and timeline**: compose object instances with cameras, lighting presets, environment, post effects and keyframed tracks.
-- **Characters and animation**: parametric rigged humanoids (style, height, build), procedural loops (idle, walk, run, jump, wave, dance), GLB clips, retargeting by a VRM-style bone map.
-- **Render**: PNG, WebP and JPG stills, MP4 and WebM video, and GIF from named presets, headless through Chromium.
-- **Export**: GLB, glTF, OBJ, STL, PLY and USDZ, with web optimization. FBX through a local Blender (recipe in the `zee-export` skill).
-- **Extension and eject**: `zee.config.ts` adds material, render and video presets and validation budgets; `zee-tool eject` copies the app into `zee/app/` when you need to change it.
+- **Objects**: meshes from a GLB file or built from primitives with boolean cuts, extrusions and transforms.
+- **Characters**: rigged humanoids you shape by height, build and style, with ready loops (idle, walk, run, jump, wave, dance).
+- **Scenes**: several objects together, with cameras, lighting presets, environment, post effects and keyframed animation.
+- **Images and video**: PNG, WebP and JPG stills, MP4 and WebM video and GIFs, in social and professional formats.
+- **3D files**: GLB, glTF, OBJ, STL, PLY and USDZ, optimized for the web. FBX goes through Blender (the `zee-export` skill explains how).
 
 ## Styles
 
-A style is a whole look in one field, `look.style`: material, lights, ground shadow, background and post processing together. Twenty ship with the engine, from `source` (your own materials, untouched) to flat illustration, felt, riso print and a hologram. Each one has its own parameters in `look.params`, tuned in the Visual tab or in the file, and a fit recipe for the geometry and camera it suits (`zee-style`). Switching style never changes the mesh or the object file's other data.
+A style is a complete look in one setting: material, lights, ground shadow, background and post processing. Twenty come built in. Switching style never touches the mesh, so you can try a dozen looks on the same object in a minute.
 
 | | | | |
 | --- | --- | --- | --- |
@@ -38,69 +36,92 @@ A style is a whole look in one field, `look.style`: material, lights, ground sha
 | ![Hatch](docs/media/styles/hatch.jpg) | ![Wire](docs/media/styles/wire.jpg) | ![Hologram](docs/media/styles/hologram.jpg) | ![Ocean](docs/media/styles/ocean.jpg) |
 | [`hatch`](skills/zee-style/references/styles.md#hatch-hatch) | [`wire`](skills/zee-style/references/styles.md#wire-wire) | [`hologram`](skills/zee-style/references/styles.md#hologram-hologram) | [`ocean`](skills/zee-style/references/styles.md#ocean-ocean) |
 
-The same test set in every style: a scene of three shapes, the walking character, a delivery box and a textured GLB. Rendered with `pnpm styles:sheet` (`scripts/style-sheet.mjs`) and scaled to 800 px. Set one from the CLI with `npx zee-tool style <id|path> --style felt`.
+Each tile is the same test set (three shapes, a walking character, a box and a textured model) in one style. Every style has its own parameters, which you can change in the editor or in the file.
 
-## Quick start
+## Try it
 
-In the repository where you want the assets:
-
-```bash
-npx zee-tool init      # creates zee/ with the skills and a config file
-npx zee-tool dev       # opens the app on http://localhost:3002
-```
-
-Rendering and exporting need Chromium: run `npx playwright install chromium`, or set `ZEE_CHROMIUM_PATH` to an existing Chromium or Chrome binary.
-
-From source (Node 22 or newer, pnpm 10):
+You need Node 22 or newer and pnpm 10.
 
 ```bash
+git clone https://github.com/pedrosantanna/zeetool.git
+cd zeetool
 pnpm install
-pnpm dev               # app on http://localhost:3002, workspace in examples/zee (a copy of the init template)
+pnpm dev
 ```
 
-## Use it with agents
+The editor opens on http://localhost:3002 with a sample workspace from `examples/zee/`.
 
-Zee Tool ships harness-agnostic skills in `skills/` (`zee-object`, `zee-mesh`, `zee-shader`, `zee-style`, `zee-render`, `zee-scene`, `zee-rig`, `zee-animate`, `zee-character`, `zee-export`, `zee-ui`). `init` copies them to `zee/skills/`. Agents work through those files and the `zee-tool` CLI, never through the browser.
+To render images, video or GIFs from the command line you also need Chromium: run `npx playwright install chromium`, or point `ZEE_CHROMIUM_PATH` at a Chrome or Chromium you already have.
 
-- **Claude Code**: copy or symlink the skills into `.claude/skills/`, for example `ln -s ../../zee/skills/zee-object .claude/skills/zee-object` for each skill (or copy `zee/skills/*`).
-- **Codex, Cursor and others**: point the agent at the `zee/skills/` folder, following that tool's own documentation for skills or rules. The skills are plain Markdown with a `SKILL.md` per folder.
+### In your own project
 
-See `skills/README.md` for what each skill does.
-
-## Repository layout
-
-```
-packages/engine   Three.js core: schemas, shader presets, rig, deformers, animation, exporters, renderer
-packages/app      the UI (React, Vite, Tailwind, Base UI) with its own shell
-packages/cli      the zee-tool binary
-skills/           SKILL.md files for agents
-examples/zee/     workspace used by pnpm dev (a copy of the init template)
-assets/base/      redistributed CC0 base assets, each with a license
-docs/             design spec, REFERENCES.md, media
-scripts/          fixtures, doc generation, packaging check
-```
-
-A user workspace (`zee/`) holds `objects/`, `scenes/`, `shaders/`, `presets/`, `renders/`, `exports/`, `skills/` and `zee.config.ts`.
-
-## Development
+Once the package is published, these two commands will set up a `zee/` folder in any repository and open the editor on it:
 
 ```bash
-pnpm install
-pnpm typecheck         # tsc -b across packages
-pnpm test              # vitest, all packages
-pnpm test:e2e          # Playwright, packages/app
-pnpm build             # engine, cli, app
-pnpm docs:schema       # regenerate skills/*/references/*.md
-pnpm fixtures          # regenerate cube.glb fixtures
-pnpm pack:check        # build, pack and install the packages in a fresh project
+npx zee-tool init
+npx zee-tool dev
 ```
 
-The design document is `docs/superpowers/specs/2026-11-24-zee-tool-design.md`; `CLAUDE.md` has the rules for agents working on this repository.
+Until then, build the CLI from this repository (`pnpm build`) and run `node <path-to-zeetool>/packages/cli/bin/zee-tool.mjs init` inside your project.
 
-## Credits
+## Working with an agent
 
-Every external library and asset is listed with its license in [docs/REFERENCES.md](docs/REFERENCES.md).
+Zee Tool teaches agents through skills: one folder per topic with a `SKILL.md` in plain Markdown. They cover objects, meshes, shaders, styles, scenes, rigs, animation, characters, rendering, export and the editor. `init` copies them into `zee/skills/`.
+
+For Claude Code, link or copy them into `.claude/skills/`:
+
+```bash
+mkdir -p .claude/skills && cp -R zee/skills/zee-* .claude/skills/
+```
+
+For Codex, Cursor and other tools, point the agent at `zee/skills/` the way that tool loads skills or rules. Agents only touch files and the `zee-tool` command line; they never click around in the browser. [`skills/README.md`](skills/README.md) lists what each skill does.
+
+A typical round looks like this:
+
+1. You ask the agent for something ("a clay mug with a chipped rim, three-quarter view").
+2. The agent writes `zee/objects/mug.object.json` and its mesh.
+3. The editor reloads it right away. You adjust the camera, the style or a color.
+4. You ask for a render (`npx zee-tool render mug --preset instagram-post`) or an export, and the files land in `zee/renders/` or `zee/exports/`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `zee-tool init` | Creates the `zee/` workspace with skills and a config file |
+| `zee-tool dev` | Opens the editor on the workspace |
+| `zee-tool validate` | Checks every object file and its mesh |
+| `zee-tool render` | Renders an object or scene to an image, video or GIF |
+| `zee-tool export` | Exports to GLB, glTF, OBJ, STL, PLY or USDZ |
+| `zee-tool style` | Sets the style of an object from the command line |
+| `zee-tool eject` | Copies the editor's source into `zee/app/` so you can change it |
+
+`zee.config.ts` in your workspace adds your own material, render and video presets and size budgets, so most projects never need to eject.
+
+## Inside the repository
+
+```
+packages/engine         the 3D core on Three.js: file formats, shaders, styles, rigs, animation, render and export
+packages/app            the editor (React, Vite, Tailwind)
+packages/app-toolcraft  a fork of the Toolcraft runtime that the next editor is being built on
+packages/cli            the zee-tool command
+skills/                 the agent skills
+examples/zee/           the sample workspace used by pnpm dev
+docs/                   design notes, credits, screenshots
+```
+
+Rendering uses WebGPU with a WebGL2 fallback, and every shader is a TSL node material, so it runs the same in the editor and in headless renders.
+
+## Contributing
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm test:e2e
+pnpm build
+```
+
+The design document lives in `docs/superpowers/specs/2026-11-24-zee-tool-design.md`. [`CLAUDE.md`](CLAUDE.md) has the conventions for anyone (human or agent) changing the code. New dependencies and assets need an entry with their license in [`docs/REFERENCES.md`](docs/REFERENCES.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Redistributed assets keep their own licenses next to them in `assets/base/`.
+MIT, see [LICENSE](LICENSE). Every library and asset Zee Tool uses is credited with its license in [`docs/REFERENCES.md`](docs/REFERENCES.md).
