@@ -1,6 +1,7 @@
 import { Color, Material as BaseMaterial, type Material, Mesh, SkinnedMesh, type Texture } from 'three'
 import { float, texture, uniform, vec3, vertexColor } from 'three/tsl'
 import type { NodeMaterial } from 'three/webgpu'
+import { partOf } from '../../parts.js'
 import type { AnyNode, StyleSource } from '../types.js'
 
 /** The authored state of every material slot of `mesh` (one entry per slot of a multi-material mesh). */
@@ -15,6 +16,7 @@ export function styleSource(mesh: Mesh, material: Material, slot = 0): StyleSour
   const color = m.color instanceof Color ? m.color.clone() : new Color(0xbfbfbf)
   const map = m.map && (m.map as Texture).isTexture ? m.map : null
   const geometry = mesh.geometry
+  const part = partOf(mesh, material.name)
   return {
     color,
     map,
@@ -28,6 +30,8 @@ export function styleSource(mesh: Mesh, material: Material, slot = 0): StyleSour
     slot,
     material,
     mesh,
+    part: part.key,
+    tag: part.tag,
   }
 }
 

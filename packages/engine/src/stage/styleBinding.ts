@@ -7,6 +7,8 @@ import { normalizeStyleId, type StyleId } from '../styles/ids.js'
 import '../styles/runtime/index.js'
 import { getStyleFactory } from '../styles/runtime/registry.js'
 import { styleSource } from '../styles/runtime/shared/material.js'
+import '../styles/surfaces/runtime/index.js'
+import { SurfaceRouter, type SurfaceRecord } from '../styles/surfaces/runtime/router.js'
 import type {
   StyleBackend,
   StyleContent,
@@ -16,6 +18,7 @@ import type {
   StyleQuality,
   StyleRuntime,
 } from '../styles/runtime/types.js'
+import type { StyleDef } from '../styles/params.js'
 import type { MaterialBinder, OwnRestyle } from './materialBinding.js'
 import { isZeeHelper } from './zeeHelper.js'
 
@@ -39,9 +42,19 @@ export interface StyleBindingState {
   extras: number
   background: boolean
   post: boolean
+  /** Surface runtimes alive (`look.surfaces`). */
+  surfaces: number
 }
 
 const emptyContent = (): StyleContent => ({ roots: [], groundY: 0, bounds: new Box3(), mode: 'object' })
+
+/** What the surface router needs to know about the applied style. */
+const stageOf = (def: StyleDef, active: StyleId | null) => ({
+  id: active ?? def.id,
+  // A style running as `source` (no runtime of its own) keeps every slot.
+  family: active === def.id ? (def.family ?? ('own' as const)) : ('own' as const),
+  ...(active === def.id && def.surface ? { surface: def.surface } : {}),
+})
 
 /**
  * Applies a style runtime to the stage: per-mesh material swap of the meshes' own materials (through every binder's
@@ -65,7 +78,16 @@ export class StyleBinding {
   /** The scene's own environment texture (scene file / HDRI); the style may override what `scene.environment` shows. */
   private sceneEnvironment: Texture | null = null
 
-  constructor(private readonly host: StyleBindingHost) {}
+  private readonly router: SurfaceRouter
+
+  constructor(private readonly host: StyleBindingHost) {
+    this.router = new SurfaceRouter({
+      uniforms: host.lookUniforms,
+      frame: host.post.styleFrame,
+      backend: host.backend,
+      invalidateMaterials: () => this.syncMaterials(),
+    })
+  }
 
   /** The runtime in use (test seam). */
   get current(): StyleRuntime | null {
@@ -74,7 +96,7 @@ export class StyleBinding {
 
   /** Material report lines: missing runtime (fallback to source), invalid parameters, runtime warnings. */
   get warnings(): string[] {
-    return [...this.runtimeWarnings, ...this.paramWarnings]
+    return [...this.runtimeWarnings, ...this.paramWarnings, ...this.router.warnings]
   }
 
   /** The restyler every binder should use (null without a look). */
@@ -126,6 +148,7 @@ export class StyleBinding {
       extras: this.extras.length,
       background: this.host.scene.backgroundNode != null,
       post: this.host.post.hasStylePost,
+      surfaces: this.router.count,
     }
   }
 
@@ -143,11 +166,13 @@ export class StyleBinding {
       this.paramWarnings = []
       return []
     }
+    const surfaces = (look as { surfaces?: SurfaceRecord }).surfaces
     const resolved = resolveLookStyle(look)
     this.paramWarnings = resolved.warnings
     const requested = normalizeStyleId(look.style) ?? 'source'
     if (this.runtime && requested === this.requested) {
       this.runtime.update(resolved.values, look, env)
+      if (this.router.configure(surfaces, stageOf(resolved.def, this.activeId), env)) this.syncMaterials()
       this.syncEnvironment()
       return this.warnings
     }
@@ -200,8 +225,8 @@ export class StyleBinding {
       next.setTime(this.time)
       this.mountStatic(next)
       next.attach?.(this.content)
-      this.syncExtras()
-    } else this.syncExtras()
+    }
+    this.router.configure(next ? surfaces : null, stageOf(resolved.def, next ? id : null), env)
     this.syncMaterials()
     this.syncPost()
     this.syncEnvironment()
@@ -228,6 +253,7 @@ export class StyleBinding {
     }
     if (!this.runtime) return
     this.runtime.attach?.(content)
+    this.router.collect(content)
     this.syncExtras()
     this.syncEnvironment()
   }
@@ -242,18 +268,21 @@ export class StyleBinding {
     const want = f.transparent ? null : bg
     if (this.host.scene.backgroundNode !== want) this.host.scene.backgroundNode = want
     rt?.frame?.(f)
+    this.router.frame(f)
   }
 
   setTime(t: number): void {
     this.time = t
     this.host.post.styleFrame.time.value = t
     this.runtime?.setTime(t)
+    this.router.setTime(t)
   }
 
   setQuality(q: StyleQuality): void {
     if (q === this.quality) return
     this.quality = q
     this.runtime?.setQuality(q)
+    this.router.setQuality(q)
   }
 
   get currentQuality(): StyleQuality {
@@ -278,6 +307,7 @@ export class StyleBinding {
     if (this.host.scene.backgroundNode) this.host.scene.backgroundNode = null
     this.host.post.setStylePost(null)
     this.syncEnvironment()
+    this.router.dispose()
     rt?.dispose()
   }
 
@@ -293,9 +323,9 @@ export class StyleBinding {
     }
   }
 
-  /** Puts the runtime's current `extras` in the scene and removes the ones it dropped. */
+  /** Puts the runtime's and the surfaces' current `extras` in the scene and removes the ones they dropped. */
   private syncExtras(): void {
-    const next = this.runtime?.extras ?? []
+    const next = [...(this.runtime?.extras ?? []), ...this.router.extras]
     for (const o of this.extras) if (!next.includes(o)) o.removeFromParent()
     for (const o of next) if (!o.parent) this.host.scene.add(o)
     this.extras = [...next]
@@ -305,10 +335,19 @@ export class StyleBinding {
     const rt = this.runtime
     this.restyler = rt
       ? {
-          materialFor: (mesh: Mesh, material: Material, slot: number) => (this.runtime === rt ? rt.materialFor(styleSource(mesh, material, slot)) : null),
+          materialFor: (mesh: Mesh, material: Material, slot: number) => {
+            if (this.runtime !== rt) return null
+            const source = styleSource(mesh, material, slot)
+            // The look's surface for the slot's part first; a slot routed to no surface gets the style's own material.
+            const routed = this.router.materialFor(source)
+            return routed !== undefined ? routed : rt.materialFor(source)
+          },
         }
       : null
     for (const b of this.host.binders()) b.setOwnRestyle(this.restyler)
+    // Every slot has been routed: drop the surface runtimes nothing uses and hand the others their meshes.
+    this.router.collect(this.content)
+    this.syncExtras()
   }
 
   private syncPost(): void {

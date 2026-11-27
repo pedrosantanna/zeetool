@@ -6,6 +6,7 @@ import type { Look } from '../../schema/look.js'
 import type { Vec3 } from '../../schema/common.js'
 import type { LookUniforms } from '../../shaders/lookUniforms.js'
 import type { StyleId } from '../ids.js'
+import type { PartTag } from '../parts.js'
 import type { EffectiveLook, StyleDef, StyleParamValues } from '../params.js'
 
 // TSL node types are too strict to spell out for every graph; runtimes return any node of the right shape.
@@ -42,6 +43,10 @@ export interface StyleSource {
   /** The authored material (do not mutate or dispose it). */
   material: Material
   mesh: Mesh
+  /** The part string of the slot (`userData.part`, e.g. `garment:sweater`, or a tagged slot name); null when untagged. */
+  part: string | null
+  /** The part's tag (`skin`, `hair`, `garment`, `footwear`, `accessory`, `prop`); null when untagged. See `styles/parts.ts`. */
+  tag: PartTag | null
 }
 
 /** What the Stage shows, at rest (part motions at their rest pose); given to `attach` when it changes. */

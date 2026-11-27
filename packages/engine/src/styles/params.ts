@@ -1,6 +1,7 @@
 // Node-safe parameter model of the styles: grouped parameter definitions, the light rig data the runtimes build
 // lights from, and the resolution of `look.params` (plus the legacy look fields) into one value per parameter.
 import { COLOR_PATTERN, type ParamValue } from '../schema/material.js'
+import type { SurfaceFamily, SurfaceId } from './surfaces/ids.js'
 import { autoDarkTone, LOOK_DEFAULTS, type Look, type LookBackground, type LookLight, type LookOutline } from '../schema/look.js'
 import { illustrationBackground } from '../model/palette.js'
 import type { StyleId } from './ids.js'
@@ -263,6 +264,13 @@ export interface StyleDef {
   lights?: readonly StyleLightSpec[]
   /** Named parameter sets (see `StylePreset`). */
   presets?: readonly StylePreset[]
+  /**
+   * The stage's family: `look.surfaces` may give parts any surface of the same family. Absent (`own`) for styles whose
+   * post depends on their own material (pixel grids, print separations, holograms): they keep every part.
+   */
+  family?: SurfaceFamily
+  /** The style's own material as a registered surface, when it is one (per-part parameter overrides need it). */
+  surface?: SurfaceId
 }
 
 /** Defaults for catalog stubs: automatic background, the look key light, a contact shadow, no outline. */
