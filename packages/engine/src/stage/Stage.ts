@@ -34,7 +34,7 @@ import { assignOutlineIds } from '../post/outline.js'
 import { pixelWorldSize } from '../post/outlineMath.js'
 import { azimuthOf, boundsWithShadow, illustrationTones, isoDirection, lightDirection } from '../lighting/illustration.js'
 import { PartMotion } from '../rig/entry.js'
-import { explodeShifts, PartExplode } from '../rig/explode.js'
+import { explodeParts, explodeShifts, PartExplode } from '../rig/explode.js'
 import { ZEE_ROOT_NAME } from '../rig/motions.js'
 import { autoDarkTone, type Look, resolveLook } from '../schema/look.js'
 import { createLookUniforms, type LookUniforms } from '../shaders/lookUniforms.js'
@@ -568,12 +568,13 @@ export class Stage {
     this.lookValue = file.look ? resolveLook(file.look) : null
     this.applyLook()
     this.refreshLookContent()
+    this.setupMotion(file)
+    this.syncExplode(true)
+    // Framed after the exploded view is built, so the spread parts are inside the frame.
     if (shouldFrameObject(opts)) {
       this.applyLookCamera()
       this.frameObject()
     }
-    this.setupMotion(file)
-    this.syncExplode(true)
     this.objectTime = 0
     const report = await this.applyMaterials(file.materials)
     return withProblems({ warnings: [...meshWarnings(next), ...deformWarnings, ...report.warnings, ...this.styles.warnings], error: report.error }, problems)
@@ -746,6 +747,13 @@ export class Stage {
     this.explode.setSpec(active ? spec : null)
     if (this.motion) this.motion.pose(this.motionClock)
     else this.explode.apply()
+  }
+
+  /** How many parts an exploded view would move: the parts of the loaded object, or the visible instances in a scene. */
+  get explodePartCount(): number {
+    if (this.modeValue === 'scene') return [...this.instances.values()].filter((e) => e.root.visible).length
+    const root = this.object ? motionRoot(this.object) : null
+    return root ? this.atRest(() => explodeParts(root).length) : 0
   }
 
   /** Scene mode: spreads the instance roots along `look.explode.axis` (after the timeline posed them, so it is a pure function of time). */
@@ -1229,6 +1237,18 @@ export class Stage {
 
   get styleQuality(): StyleQuality {
     return this.viewQuality
+  }
+
+  /**
+   * Compiles the shaders of what is in the stage now (`renderer.compileAsync`) without drawing, so the next render does
+   * not stall the page on first use. Best effort: a renderer or backend without it resolves at once.
+   */
+  async precompile(): Promise<void> {
+    try {
+      await this.renderer.compileAsync(this.scene, this.camera)
+    } catch {
+      // The render itself compiles whatever this missed.
+    }
   }
 
   /** Renders the current view at the preset's size and format (see render/renderImage.ts). */
@@ -1976,13 +1996,16 @@ export class Stage {
   // -------------------------------------------------------------------------------------------
 
   /**
-   * Points the camera at the bounding sphere of the object (at rest) and, with a flat look shadow, of its cast
-   * shadow too, keeping the view direction, with ~20 % margin.
+   * Points the camera at the bounding sphere of the object (at rest, with its exploded view when `look.explode` is
+   * active) and, with a flat look shadow, of its cast shadow too, keeping the view direction, with ~20 % margin.
    */
   private frameObject(): void {
     const obj = this.object
     if (!obj) return
-    const box = this.atRest(() => new Box3().setFromObject(obj))
+    const box = this.atRest(() => {
+      this.explode?.apply() // at rest the parts are assembled; the frame is of the spread ones
+      return new Box3().setFromObject(obj)
+    })
     if (box.isEmpty()) return
     const eff = this.lookValue ? (this.lookStyle?.effective ?? resolveLookStyle(this.lookValue).effective) : undefined
     if (eff && eff.shadow === 'flat') {

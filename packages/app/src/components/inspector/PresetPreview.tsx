@@ -146,6 +146,9 @@ class PreviewRenderer {
           this.failed.add(key)
           return
         }
+        // Shaders compile asynchronously first (the browser keeps presenting frames), so the render below does not stall the viewport.
+        await stage.precompile()
+        if (onlyWhileWanted && !this.wanted.has(key)) return
         const { blob } = await stage.renderImage(opaque ? { ...PREVIEW_PRESET, transparent: false } : PREVIEW_PRESET)
         this.urls.set(key, URL.createObjectURL(blob))
         for (const fn of this.listeners) fn()

@@ -9,6 +9,7 @@ import { Note, useEdit } from './controls'
 import { MotionSection } from './MotionSection'
 import { withOptional } from './lookModel'
 import type { StyleThumbSource } from './PresetPreview'
+import { ExplodeSection } from './ExplodeSection'
 import { StylePanel } from './StylePanel'
 
 /** What the object tabs need from the app: the file, its Stage, and the commit/reload/live plumbing of App.tsx. */
@@ -132,6 +133,11 @@ export function ObjectVisualTab(props: ObjectTabProps & { material: ReactNode; p
     onGestureChange,
   })
   const thumbs = useMemo<StyleThumbSource>(() => ({ file, baseUrl: props.previewBase ?? '/' }), [file.id, file.mesh, file.rig, file.deformers, props.previewBase]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The Stage loads the mesh after the file arrives: 0 parts means "not loaded yet", not "a single part".
+  const parts = useMemo(() => {
+    const n = stage?.explodePartCount
+    return typeof n === 'number' && n > 0 ? n : null
+  }, [stage, file.id, file.mesh, file.rig, file.deformers, externalChange]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <StylePanel
@@ -139,6 +145,7 @@ export function ObjectVisualTab(props: ObjectTabProps & { material: ReactNode; p
         thumbs={thumbs}
         note={file.materials.length > 0 ? <Note>A material under Advanced replaces the style's own shading.</Note> : undefined}
       />
+      <ExplodeSection edit={look} parts={parts} />
       <AdvancedSection id="visual" groups={[{ id: 'material', title: 'Material', content: props.material }]} />
     </>
   )

@@ -13,6 +13,7 @@ import { SceneBackgroundSection, SceneRigSection } from './LightSection'
 import { LookSection } from './LookSection'
 import type { Appearance } from './lookModel'
 import type { StyleThumbSource } from './PresetPreview'
+import { ExplodeSection } from './ExplodeSection'
 import { StylePanel } from './StylePanel'
 
 /** One field of the scene file with the scene tab's live/commit/reload plumbing. */
@@ -86,6 +87,7 @@ export function SceneVisualTab(props: SceneSectionProps) {
   return (
     <>
       <StylePanel edit={look} thumbs={thumbs} />
+      <ExplodeSection edit={look} parts={file.instances.length} noun="instances" />
       <SceneRigSection rig={rig} />
       <SceneBackgroundSection edit={env} />
       <AdvancedSection

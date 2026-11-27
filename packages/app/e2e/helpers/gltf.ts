@@ -128,3 +128,21 @@ export async function unrecognizedBonesGlb(): Promise<Uint8Array> {
   const io = await nodeIO()
   return io.writeBinary(doc)
 }
+
+/** A GLB of `count` unit boxes as separate top-level nodes stacked along Y, `gap` apart: an object whose parts an exploded view can spread. */
+export async function stackedBoxesGlb(count: number, gap: number): Promise<Uint8Array> {
+  const { Document } = await core()
+  const doc = new Document()
+  const buffer = doc.createBuffer()
+  const p: number[] = []
+  for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) for (const x of [-0.5, 0.5]) p.push(x, y, z)
+  // prettier-ignore
+  const idx = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]
+  const position = doc.createAccessor().setType('VEC3').setArray(new Float32Array(p)).setBuffer(buffer)
+  const indices = doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(idx)).setBuffer(buffer)
+  const material = doc.createMaterial('box').setBaseColorFactor([0.8, 0.5, 0.3, 1])
+  const mesh = doc.createMesh('box').addPrimitive(doc.createPrimitive().setAttribute('POSITION', position).setIndices(indices).setMaterial(material))
+  const scene = doc.createScene('scene')
+  for (let i = 0; i < count; i++) scene.addChild(doc.createNode(`part${i}`).setMesh(mesh).setTranslation([0, i * (1 + gap), 0]))
+  return (await nodeIO()).writeBinary(doc)
+}
